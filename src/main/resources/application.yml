@@ -1,0 +1,114 @@
+# Shared settings. Secrets only come from environment variables (on servers: /etc/asset-api/env through systemd
+# EnvironmentFile); never put them in this repository. Profiles: local, staging, prod.
+spring:
+  application:
+    name: asset-api
+  profiles:
+    default: local
+  datasource:
+    # The API connects as asset_app: not the table owner and no BYPASSRLS, so row-level security always applies
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/asset}
+    username: ${DB_USERNAME:asset_app}
+    password: ${DB_PASSWORD:}
+    hikari:
+      connection-init-sql: SET TIME ZONE 'UTC'
+  jpa:
+    database: POSTGRESQL
+    # Reads run in @Transactional(readOnly = true): the tenant context is set per transaction, never per request
+    open-in-view: false
+    show-sql: false
+    hibernate:
+      # Flyway owns the schema (src/main/resources/db/migration); Hibernate only checks the entities match it
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # Migrations run as asset_owner, which owns the schema
+    user: ${DB_MIGRATION_USERNAME:asset_owner}
+    password: ${DB_MIGRATION_PASSWORD:}
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${PORT:8080}
+  servlet:
+    context-path: /api/v1
+  # real client IPs behind Nginx (X-Forwarded-For), for audit entries, sessions and rate limits
+  forward-headers-strategy: native
+  error:
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  web-url: ${APP_WEB_URL:http://localhost:4200}
+
+# CORS: the web app's origin(s), comma-separated
+client:
+  url: ${CLIENT_URL:http://localhost:4200}
+
+system:
+  no-reply:
+    email: ${MAIL_FROM:no-reply@asset.local}
+  company-name: ${COMPANY_NAME:Asset Register}
+
+fixedregister:
+  mail:
+    # smtp (default; Mailpit locally), resend or postmark
+    provider: ${MAIL_PROVIDER:smtp}
+    reply-to: ${MAIL_REPLY_TO:}
+    resend:
+      api-key: ${RESEND_API_KEY:}
+    postmark:
+      server-token: ${POSTMARK_SERVER_TOKEN:}
+
+auth:
+  jwt:
+    # RS256 signing key (PKCS#8 PEM) and its key id; without a key an ephemeral one is generated (local only)
+    private-key: ${JWT_PRIVATE_KEY:}
+    key-id: ${JWT_KEY_ID:local}
+  access-token-ttl: PT15M
+  refresh-token-ttl: P30D
+  refresh-cookie:
+    secure: true
+    same-site: Strict
+
+notification:
+  log-codes: false
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+# Routes that need no access token (paths after the context path /api/v1)
+public:
+  routes:
+    simple:
+      - /auth/signup
+      - /auth/login
+      - /auth/refresh
+      - /auth/logout
+      - /auth/password/forgot
+      - /auth/password/reset
+      - /reference/regions
+      - /actuator/health
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /swagger-ui.html
+    regex: []

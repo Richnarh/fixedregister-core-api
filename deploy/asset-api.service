@@ -1,0 +1,14 @@
+# /etc/systemd/system/asset-api.service
+[Unit]
+Description=Asset API
+After=network.target
+
+[Service]
+User=assetapi
+EnvironmentFile=/etc/asset-api/env
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/asset-api/asset-api.jar --spring.profiles.active=prod
+Restart=on-failure
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+name: API
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      # Tests start their own embedded PostgreSQL 16 (zonky), so no database service is needed
+      - name: Build and test
+        run: ./mvnw -B verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: asset-api
+          path: target/asset-api.jar
+
+  deploy-staging:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.STAGING_HOST != ''
+    needs: build
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: asset-api
+      - name: Copy the JAR and restart
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          HOST: ${{ vars.STAGING_HOST }}
+          USER: ${{ vars.STAGING_USER }}
+        run: |
+          install -m 600 /dev/null key && printf '%s\n' "$SSH_KEY" > key
+          ssh-keyscan -H "$HOST" >> known_hosts
+          scp -i key -o UserKnownHostsFile=known_hosts asset-api.jar "$USER@$HOST:/opt/asset-api/asset-api.jar.new"
+          ssh -i key -o UserKnownHostsFile=known_hosts "$USER@$HOST" \
+            'cd /opt/asset-api && cp -f asset-api.jar asset-api.jar.prev 2>/dev/null; mv asset-api.jar.new asset-api.jar && sudo systemctl restart asset-api'

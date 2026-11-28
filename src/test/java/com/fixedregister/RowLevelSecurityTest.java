@@ -1,0 +1,150 @@
+package com.fixedregister;
+
+import com.fixedregister.support.TestDatabases;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.sql.*;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The database-level cross-tenant suite: connected as asset_app with organisation A set, no tenant table returns a
+ * row of organisation B, and a row for B cannot be written. Without any organisation set, nothing is visible.
+ */
+class RowLevelSecurityTest {
+    private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
+            "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
+            "idempotency_key", "org_counter");
+
+    private static String url;
+    private static final UUID ORG_A = UUID.randomUUID();
+    private static final UUID ORG_B = UUID.randomUUID();
+    private static final UUID USER_A = UUID.randomUUID();
+    private static final UUID USER_B = UUID.randomUUID();
+    private static final UUID BRANCH_B = UUID.randomUUID();
+
+    @BeforeAll
+    static void seed() throws SQLException {
+        url = TestDatabases.createMigrated("asset_rls");
+        // seeded as the owner-superuser, which row-level security does not restrict
+        try (Connection c = TestDatabases.connectAsOwner(url); Statement s = c.createStatement()) {
+            for (Object[] o : new Object[][]{{ORG_A, "ORG-AAAAAA", USER_A, "a@example.test"}, {ORG_B, "ORG-BBBBBB", USER_B, "b@example.test"}}) {
+                s.execute("INSERT INTO app_user (id, email) VALUES ('" + o[2] + "', '" + o[3] + "')");
+                s.execute("INSERT INTO organisation (id, code, name, region_code) VALUES ('" + o[0] + "', '" + o[1] + "', 'Org', 'GA')");
+            }
+            for (Object[] b : new Object[][]{{UUID.randomUUID(), ORG_A, USER_A}, {BRANCH_B, ORG_B, USER_B}}) {
+                s.execute("INSERT INTO branch (id, organisation_id, label, path, depth, name, type) VALUES ('"
+                        + b[0] + "', '" + b[1] + "', 'b1', 'b1', 1, 'Head office', 'HEAD_OFFICE')");
+                s.execute("INSERT INTO membership (id, organisation_id, user_id, role_code, home_branch_id) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + b[2] + "', 'OWNER', '" + b[0] + "')");
+                s.execute("INSERT INTO audit_log (id, organisation_id, actor_type, action) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', 'SYSTEM', 'TEST')");
+                s.execute("INSERT INTO org_counter (id, organisation_id, name, value) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', 'branch_label', 1)");
+            }
+        }
+    }
+
+    @Test
+    void organisationACannotReadAnyRowOfOrganisationB() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_A, USER_A);
+            for (String table : TENANT_TABLES) {
+                String column = table.equals("organisation") ? "id" : "organisation_id";
+                assertEquals(0, count(c, "SELECT count(*) FROM " + table + " WHERE " + column + " = '" + ORG_B + "'"),
+                        table + " leaks organisation B's rows");
+            }
+            assertEquals(1, count(c, "SELECT count(*) FROM branch"), "A sees its own branch");
+            c.rollback();
+        }
+    }
+
+    @Test
+    void organisationACannotWriteRowsForOrganisationB() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_A, USER_A);
+            SQLException insert = assertThrows(SQLException.class, () -> exec(c,
+                    "INSERT INTO branch (id, organisation_id, label, path, depth, name, type) VALUES ('"
+                            + UUID.randomUUID() + "', '" + ORG_B + "', 'b9', 'b9', 1, 'Intruder', 'BRANCH')"));
+            assertTrue(insert.getMessage().contains("row-level security"), insert.getMessage());
+            c.rollback();
+
+            bind(c, ORG_A, USER_A);
+            assertEquals(0, update(c, "UPDATE branch SET name = 'Changed' WHERE id = '" + BRANCH_B + "'"));
+            assertEquals(0, update(c, "DELETE FROM branch WHERE id = '" + BRANCH_B + "'"));
+            c.rollback();
+        }
+    }
+
+    @Test
+    void withoutATenantNothingIsVisible() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            for (String table : TENANT_TABLES) {
+                assertEquals(0, count(c, "SELECT count(*) FROM " + table), table + " is visible without a tenant");
+            }
+            // a setting used earlier on the connection reads as '' afterwards: still nothing, and no cast error
+            bind(c, ORG_A, USER_A);
+            c.commit();
+            assertEquals(0, count(c, "SELECT count(*) FROM branch"));
+            c.rollback();
+        }
+    }
+
+    @Test
+    void auditLogIsAppendOnlyForTheApp() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_A, USER_A);
+            assertThrows(SQLException.class, () -> exec(c, "UPDATE audit_log SET action = 'X'"));
+            c.rollback();
+            bind(c, ORG_A, USER_A);
+            assertThrows(SQLException.class, () -> exec(c, "DELETE FROM audit_log"));
+            c.rollback();
+        }
+    }
+
+    @Test
+    void aUserSeesTheirOwnMembershipsInOtherOrganisationsOnly() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, null, USER_B);
+            assertEquals(1, count(c, "SELECT count(*) FROM membership"));
+            assertEquals(1, count(c, "SELECT count(*) FROM organisation"), "the switcher lists B's own organisation");
+            assertEquals(0, count(c, "SELECT count(*) FROM branch"));
+            c.rollback();
+        }
+    }
+
+    private static void bind(Connection c, UUID org, UUID user) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT set_config('app.current_org', ?, true), set_config('app.current_user', ?, true)")) {
+            ps.setString(1, org == null ? "" : org.toString());
+            ps.setString(2, user == null ? "" : user.toString());
+            ps.execute();
+        }
+    }
+
+    private static long count(Connection c, String sql) throws SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getLong(1);
+        }
+    }
+
+    private static void exec(Connection c, String sql) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            st.execute(sql);
+        }
+    }
+
+    private static int update(Connection c, String sql) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            return st.executeUpdate(sql);
+        }
+    }
+}

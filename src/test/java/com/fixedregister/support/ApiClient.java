@@ -1,0 +1,81 @@
+package com.fixedregister.support;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.Optional;
+
+/** A small JSON client for the API under test. */
+public final class ApiClient {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final String base;
+
+    public ApiClient(int port) {
+        this.base = "http://localhost:" + port + "/api/v1";
+    }
+
+    public record Response(int status, JsonNode body, HttpResponse<String> raw) {
+        public JsonNode data() {
+            return body.path("data");
+        }
+
+        public String error() {
+            return body.path("error").asString();
+        }
+
+        /** The refresh cookie the response set, if any. */
+        public Optional<String> refreshCookie() {
+            return raw.headers().allValues("set-cookie").stream()
+                    .filter(c -> c.startsWith("asset_rt="))
+                    .map(c -> c.substring("asset_rt=".length(), c.indexOf(';')))
+                    .filter(v -> !v.isEmpty())
+                    .findFirst();
+        }
+    }
+
+    public Response get(String path, String token) {
+        return send("GET", path, token, null, null);
+    }
+
+    public Response post(String path, String token, Object body) {
+        return send("POST", path, token, body, null);
+    }
+
+    public Response patch(String path, String token, Object body) {
+        return send("PATCH", path, token, body, null);
+    }
+
+    public Response put(String path, String token, Object body) {
+        return send("PUT", path, token, body, null);
+    }
+
+    public Response refresh(String refreshCookie) {
+        return send("POST", "/auth/refresh", null, null, refreshCookie);
+    }
+
+    public Response send(String method, String path, String token, Object body, String refreshCookie) {
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
+                    .header("Content-Type", "application/json")
+                    .header("X-Requested-With", "test")
+                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                            : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+            if (token != null) b.header("Authorization", "Bearer " + token);
+            if (refreshCookie != null) b.header("Cookie", "asset_rt=" + refreshCookie);
+            HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            JsonNode json = r.body() == null || r.body().isBlank() ? JSON.createObjectNode() : JSON.readTree(r.body());
+            return new Response(r.statusCode(), json, r);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+}

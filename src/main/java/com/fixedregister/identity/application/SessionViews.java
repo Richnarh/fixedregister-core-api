@@ -1,0 +1,86 @@
+package com.fixedregister.identity.application;
+
+import com.fixedregister.access.application.AccessService;
+import com.fixedregister.access.application.BranchScope;
+import com.fixedregister.access.application.PermissionCatalog;
+import com.fixedregister.access.domain.Membership;
+import com.fixedregister.factory.CrudService;
+import com.fixedregister.identity.api.AuthRecords.*;
+import com.fixedregister.identity.domain.AppUser;
+import com.fixedregister.organisation.api.BranchDTO;
+import com.fixedregister.organisation.domain.Branch;
+import com.fixedregister.organisation.domain.Organisation;
+import com.fixedregister.utils.JavaUtils;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Builds the session view returned by sign-in and {@code GET /me}: who the person is, the active organisation and
+ * membership, and where they land: their active branch is the last branch they used if they can still reach it
+ * (and it is open), otherwise their home branch.
+ */
+@Service
+public class SessionViews {
+    private final CrudService cs;
+    private final AccessService access;
+    private final PermissionCatalog permissions;
+
+    public SessionViews(CrudService cs, AccessService access, PermissionCatalog permissions) {
+        this.cs = cs;
+        this.access = access;
+        this.permissions = permissions;
+    }
+
+    /** Needs a transaction bound to the membership's organisation. */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public SessionView build(AppUser user, Membership membership) {
+        Organisation organisation = cs.getById(Organisation.class, membership.getOrganisationId());
+        BranchScope scope = access.computeScope(membership.getId());
+        List<Branch> reachable = reachableBranches(membership.getOrganisationId(), scope);
+
+        Branch home = cs.findById(Branch.class, membership.getHomeBranchId()).orElse(null);
+        Branch active = null;
+        if (membership.getLastActiveBranchId() != null) {
+            active = reachable.stream().filter(b -> b.getId().equals(membership.getLastActiveBranchId())).findFirst().orElse(null);
+        }
+        if (active == null) active = home;
+
+        return new SessionView(
+                new UserView(user.getId(), user.getEmail(), user.getFullName(), user.isEmailVerified(),
+                        user.getPhoneE164(), user.getPhoneVerifiedAt() != null, user.isMfaEnabled()),
+                new OrganisationView(organisation.getId(), organisation.getCode(), organisation.getName(),
+                        organisation.getStatus().name(), organisation.getVerificationStatus().name()),
+                new MembershipView(membership.getId(), membership.getRoleCode(), membership.getBranchScope().name(),
+                        List.copyOf(permissions.permissionsOf(membership.getRoleCode()))),
+                dto(home), dto(active),
+                reachable.stream().map(SessionViews::dto).toList());
+    }
+
+    /** The open branches the scope reaches, by path (so the tree order is kept). */
+    private List<Branch> reachableBranches(UUID organisationId, BranchScope scope) {
+        if (scope.all()) {
+            return Branch.query(cs.getEm())
+                    .where(Branch._organisationId, organisationId)
+                    .andWhere(Branch._status, Branch.Status.ACTIVE)
+                    .orderByAsc(Branch._path)
+                    .list();
+        }
+        if (scope.paths().isEmpty()) return List.of();
+        return Branch.query(cs.getEm())
+                .nativeQuery("""
+                        SELECT * FROM branch
+                        WHERE organisation_id = :org AND status = 'ACTIVE' AND path <@ ANY(CAST(:paths AS ltree[]))
+                        ORDER BY path""")
+                .param("org", organisationId)
+                .param("paths", scope.sqlArray())
+                .list();
+    }
+
+    private static BranchDTO dto(Branch branch) {
+        return branch == null ? null : JavaUtils.copyNonNull(branch, new BranchDTO());
+    }
+}

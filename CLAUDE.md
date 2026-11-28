@@ -1,0 +1,63 @@
+# asset-api: notes for coding sessions
+
+Spring Boot 4 / Java 25 / PostgreSQL 16 API for the fixed asset register (Phase 0 and 1: foundations and core
+platform). The design follows the Bluekios API: the `exception`, `factory`, `utils`, `records` and `entities`
+packages were carried over from it and adapted.
+
+## Layout
+
+- `config`, `exception`, `factory`, `utils`, `records`, `entities`: shared foundations.
+- Business modules, each split into `api` (controllers, DTOs), `application` (services) and `domain` (entities):
+  `identity`, `organisation`, `access`, `reference`, plus `audit` and `notification`.
+- Modules call each other through application services only, never another module's entities directly for writes.
+
+## Data access
+
+Use the reusable classes in `com.fixedregister.factory` by default:
+
+- **`CrudService`**: save, find, get, delete and count on JPA entities.
+- **`QueryBuilder<T>`**: fluent JPA queries, e.g. `Branch.query(em).where(...).andWhereIn(...).list()`.
+- **`Pagination<T>`**: every paged list. It returns `PagedResult`, so don't hand-write `LIMIT`/`OFFSET` paging.
+
+For raw SQL, use `cs.sql(sql)` / `QueryBuilder.nativeQuery(sql)` with `.param(...)`, then `.list()`, `.update()`,
+`.scalar()` or `.count()`. Accepted uses: ltree operators (`<@`, `@>`, `subpath`), `ON CONFLICT` upserts (counters,
+organisation codes), bulk updates of a subtree, and the append-only audit insert.
+
+If one of these classes is missing something you need, improve the class. Don't work around it.
+
+## Entities
+
+- Every entity extends `BaseModel` (UUID v7 `id`, `@Version version`, `deleted_at`) through `Auditable`
+  (`created_at/by`, `updated_at/by`; the "by" is the signed-in person's email).
+- Tenant tables extend `OrganisationRecord` (`organisation_id` as Hibernate `@TenantId`).
+- Each entity has `public static final String _field` names and a static `query(EntityManager)`.
+- DTOs are separate classes; copy with `JavaUtils.copyNonNull(source, target, READ_ONLY...)`.
+
+## Tenant isolation (do not weaken)
+
+- PostgreSQL row-level security on every tenant table (V6). The API connects as `asset_app` (not the owner,
+  no BYPASSRLS).
+- `TenantTransactionManager` sets `app.current_org` / `app.current_user` on every transaction from the token.
+  All reads are `@Transactional(readOnly = true)`; a query outside a transaction sees no tenant rows.
+- Flows with no token (sign-up, sign-in, refresh) bind the organisation themselves with `TenantSession.bind`.
+  `SystemContext.run` is for the rare signed-in flow that crosses organisations (switch organisation).
+- Another organisation's id always answers 404, never 403.
+- `RowLevelSecurityTest` and `ApiFlowTest` are release blockers.
+
+## API conventions
+
+- Paths under `/api/v1`; responses are `ApiResponse<T>` (`success`, `message`, `statusCode`, `data`, `error`).
+  `error` carries a stable code (`BRANCH_CYCLE`, `VERSION_CONFLICT`, ...); validation field errors go in `data`.
+- Throw `ApiError(status, message, CODE)`; `RateLimited` for 429 with `Retry-After`.
+- Writes send the `version` they read; a mismatch is 409 `VERSION_CONFLICT`.
+- Permissions: `@PreAuthorize("@access.can('BRANCH_MANAGE', #id)")` checks the role and the branch scope.
+
+## Database migrations
+
+Flyway, `src/main/resources/db/migration`, forward only. Never edit an applied migration; add the next `V<n>__`.
+New tenant tables need: `organisation_id`, the base columns, an entry in the RLS loop (or their own policy) and
+the cross-tenant test list in `RowLevelSecurityTest`.
+
+## Build
+
+`./mvnw verify` (JDK 25; set `JAVA_HOME` to it). Tests start an embedded PostgreSQL 16, no Docker needed.

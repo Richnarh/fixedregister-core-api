@@ -1,0 +1,20 @@
+# Local development: PostgreSQL 16 on this machine, Mailpit on localhost:1025, http (no TLS).
+# Create the roles once with scripts/db/create-roles.sql; the passwords below are local-only defaults.
+spring:
+  datasource:
+    password: ${DB_PASSWORD:asset_app_local}
+  flyway:
+    password: ${DB_MIGRATION_PASSWORD:asset_owner_local}
+
+auth:
+  refresh-cookie:
+    # the local web app runs on http://localhost:4200
+    secure: false
+
+notification:
+  # codes and links are logged so you can work without Mailpit (never in staging or production)
+  log-codes: true
+
+logging:
+  level:
+    com.fixedregister: DEBUG

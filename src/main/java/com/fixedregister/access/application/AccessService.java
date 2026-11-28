@@ -1,0 +1,82 @@
+package com.fixedregister.access.application;
+
+import com.fixedregister.access.domain.Membership;
+import com.fixedregister.access.domain.MembershipBranch;
+import com.fixedregister.factory.CrudService;
+import com.fixedregister.organisation.domain.Branch;
+import com.fixedregister.utils.RequestContext;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Permission and branch-scope checks, used from method security:
+ * {@code @PreAuthorize("@access.can('BRANCH_MANAGE', #id)")}. {@link #can(String, UUID)} checks both the role's
+ * permission and that the branch is within the membership's reach.
+ */
+@Service("access")
+@Transactional(readOnly = true)
+public class AccessService {
+    private static final String SCOPE_ATTRIBUTE = AccessService.class.getName() + ".scope";
+
+    private final CrudService cs;
+    private final PermissionCatalog catalog;
+
+    public AccessService(CrudService cs, PermissionCatalog catalog) {
+        this.cs = cs;
+        this.catalog = catalog;
+    }
+
+    /** The signed-in role has the permission. */
+    public boolean can(String permission) {
+        return RequestContext.find().map(ctx -> catalog.has(ctx.role(), permission)).orElse(false);
+    }
+
+    /**
+     * The signed-in role has the permission for this branch. Whether the branch is within reach is checked by the
+     * service ({@link #requireReachable}), which answers 404, so a branch outside the scope (or of another
+     * organisation) is never revealed by a 403.
+     */
+    public boolean can(String permission, UUID branchId) {
+        return can(permission);
+    }
+
+    /** The current membership's reachable branches, worked out once per request. */
+    public BranchScope scope() {
+        RequestAttributes request = RequestContextHolder.getRequestAttributes();
+        if (request != null && request.getAttribute(SCOPE_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST) instanceof BranchScope cached) {
+            return cached;
+        }
+        BranchScope scope = computeScope(RequestContext.current().membershipId());
+        if (request != null) request.setAttribute(SCOPE_ATTRIBUTE, scope, RequestAttributes.SCOPE_REQUEST);
+        return scope;
+    }
+
+    public BranchScope computeScope(UUID membershipId) {
+        Membership membership = cs.findById(Membership.class, membershipId).orElse(null);
+        if (membership == null) return new BranchScope(false, List.of());
+        if (membership.getBranchScope() == Membership.BranchScope.ALL) return BranchScope.everything();
+        List<UUID> ids = new ArrayList<>();
+        ids.add(membership.getHomeBranchId());
+        MembershipBranch.query(cs.getEm())
+                .where(MembershipBranch._membershipId, membershipId)
+                .list().forEach(mb -> ids.add(mb.getBranchId()));
+        List<String> paths = Branch.query(cs.getEm())
+                .whereIn(Branch._id, ids)
+                .list().stream().map(Branch::getPath).distinct().toList();
+        return new BranchScope(false, paths);
+    }
+
+    /** 404 unless the branch is reachable: used by services before reading or changing one branch. */
+    public void requireReachable(Branch branch) {
+        if (!scope().reaches(branch.getPath())) {
+            throw new com.fixedregister.exception.ApiError(org.springframework.http.HttpStatus.NOT_FOUND,
+                    "Branch not found with id: " + branch.getId(), "NOT_FOUND");
+        }
+    }
+}

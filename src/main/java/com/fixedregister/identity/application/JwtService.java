@@ -1,0 +1,125 @@
+package com.fixedregister.identity.application;
+
+import com.fixedregister.utils.AppTime;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwsHeader;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.LocatorAdapter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.security.*;
+import java.security.interfaces.RSAPrivateCrtKey;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAPublicKeySpec;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+
+/**
+ * Signs and reads access tokens: JWTs signed RS256, 15 minutes, with a key id ({@code kid}) so keys can be rotated.
+ * <p>
+ * Claims: {@code sub} (user), {@code org} (active organisation), {@code mbr} (membership), {@code role},
+ * {@code amr} (sign-in methods), {@code auth_time}, {@code jti}.
+ * <p>
+ * The key pair comes from {@code auth.jwt.private-key} (PKCS#8, PEM or bare base64). Without one an ephemeral key is
+ * generated at startup, which is only fit for local use: tokens stop working on restart.
+ */
+@Service
+public class JwtService {
+    private static final Logger log = LoggerFactory.getLogger(JwtService.class);
+    public static final String ISSUER = "asset-api";
+
+    private final PrivateKey privateKey;
+    private final String keyId;
+    private final Map<String, PublicKey> publicKeys = new HashMap<>();
+    private final Duration accessTokenTtl;
+
+    public JwtService(@Value("${auth.jwt.private-key:}") String privateKeyPem,
+                      @Value("${auth.jwt.key-id:local}") String keyId,
+                      @Value("${auth.access-token-ttl:PT15M}") Duration accessTokenTtl) {
+        this.keyId = keyId;
+        this.accessTokenTtl = accessTokenTtl;
+        try {
+            KeyPair pair = privateKeyPem == null || privateKeyPem.isBlank() ? ephemeral() : fromPem(privateKeyPem);
+            this.privateKey = pair.getPrivate();
+            this.publicKeys.put(keyId, pair.getPublic());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("auth.jwt.private-key is not a valid RSA PKCS#8 key", e);
+        }
+    }
+
+    public record AccessClaims(UUID userId, UUID organisationId, UUID membershipId, String role,
+                               List<String> amr, Instant authTime, String jti) {
+    }
+
+    public Duration accessTokenTtl() {
+        return accessTokenTtl;
+    }
+
+    public String issue(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr, Instant authTime) {
+        Instant now = AppTime.now().toInstant();
+        return Jwts.builder()
+                .header().keyId(keyId).and()
+                .issuer(ISSUER)
+                .subject(userId.toString())
+                .claim("org", organisationId.toString())
+                .claim("mbr", membershipId.toString())
+                .claim("role", role)
+                .claim("amr", amr)
+                .claim("auth_time", authTime.getEpochSecond())
+                .id(UUID.randomUUID().toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(accessTokenTtl)))
+                .signWith(privateKey, Jwts.SIG.RS256)
+                .compact();
+    }
+
+    /** Verifies signature, issuer and expiry, and reads the claims. Throws on anything invalid. */
+    public AccessClaims parse(String token) {
+        Claims claims = Jwts.parser()
+                .keyLocator(new LocatorAdapter<Key>() {
+                    @Override
+                    protected Key locate(JwsHeader header) {
+                        PublicKey key = publicKeys.get(header.getKeyId());
+                        if (key == null) throw new io.jsonwebtoken.security.SecurityException("Unknown key id");
+                        return key;
+                    }
+                })
+                .requireIssuer(ISSUER)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+        @SuppressWarnings("unchecked")
+        List<String> amr = claims.get("amr", List.class);
+        Number authTime = claims.get("auth_time", Number.class);
+        return new AccessClaims(
+                UUID.fromString(claims.getSubject()),
+                UUID.fromString(claims.get("org", String.class)),
+                UUID.fromString(claims.get("mbr", String.class)),
+                claims.get("role", String.class),
+                amr == null ? List.of() : amr,
+                authTime == null ? null : Instant.ofEpochSecond(authTime.longValue()),
+                claims.getId());
+    }
+
+    private static KeyPair ephemeral() throws GeneralSecurityException {
+        log.warn("auth.jwt.private-key is not set: using an ephemeral signing key (local use only)");
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
+
+    private static KeyPair fromPem(String pem) throws GeneralSecurityException {
+        String base64 = pem.replaceAll("-----(BEGIN|END) PRIVATE KEY-----", "").replaceAll("\\s", "");
+        KeyFactory factory = KeyFactory.getInstance("RSA");
+        PrivateKey key = factory.generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(base64)));
+        if (!(key instanceof RSAPrivateCrtKey crt)) {
+            throw new InvalidKeyException("Expected an RSA private key with CRT parameters");
+        }
+        PublicKey pub = factory.generatePublic(new RSAPublicKeySpec(crt.getModulus(), crt.getPublicExponent()));
+        return new KeyPair(pub, key);
+    }
+}

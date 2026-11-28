@@ -1,0 +1,16 @@
+# Staging: separate database and roles; real email to a test list. Every secret comes from /etc/asset-api/env.
+spring:
+  datasource:
+    url: ${DB_URL}
+    password: ${DB_PASSWORD}
+  flyway:
+    password: ${DB_MIGRATION_PASSWORD}
+
+auth:
+  jwt:
+    private-key: ${JWT_PRIVATE_KEY}
+    key-id: ${JWT_KEY_ID}
+
+springdoc:
+  swagger-ui:
+    enabled: true

@@ -1,0 +1,147 @@
+package com.fixedregister.config;
+
+import com.fixedregister.access.application.MembershipGuard;
+import com.fixedregister.access.application.PermissionCatalog;
+import com.fixedregister.identity.application.JwtService;
+import com.fixedregister.utils.ApiResponse;
+import com.fixedregister.utils.RequestContext;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.util.AntPathMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/**
+ * Authenticates requests from the access token. The organisation, membership and role come only from the token,
+ * never from the URL or the body. The security principal is the user id; the {@link RequestContext} travels in the
+ * authentication details, with a {@code ROLE_*} authority and one authority per permission.
+ * <p>
+ * After the token checks out, {@link MembershipGuard} confirms the membership is still active, its role unchanged
+ * and the organisation not suspended.
+ */
+@Component
+public class JwtAuthenticationFilter extends OncePerRequestFilter {
+    private final JwtService jwtService;
+    private final RouteConfig routeConfig;
+    private final MembershipGuard membershipGuard;
+    private final PermissionCatalog permissions;
+    private final JsonMapper json = JsonMapper.builder().findAndAddModules().build();
+
+    private final AntPathMatcher pathMatcher = new AntPathMatcher();
+
+    public JwtAuthenticationFilter(JwtService jwtService, RouteConfig routeConfig, MembershipGuard membershipGuard,
+                                   PermissionCatalog permissions) {
+        this.jwtService = jwtService;
+        this.routeConfig = routeConfig;
+        this.membershipGuard = membershipGuard;
+        this.permissions = permissions;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+            throws ServletException, IOException {
+        if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String token = extractToken(request);
+
+        if (isPublic(request.getMethod(), path)) {
+            // Public routes always run in the system context, even when a token is sent: sign-up, sign-in and
+            // refresh bind the organisation they act on themselves.
+            filterChain.doFilter(request, response);
+            return;
+        }
+
+        if (token == null) {
+            write(response, HttpStatus.UNAUTHORIZED, "Sign in to continue.", "UNAUTHENTICATED");
+            return;
+        }
+
+        RequestContext ctx;
+        try {
+            ctx = toContext(jwtService.parse(token));
+        } catch (Exception e) {
+            write(response, HttpStatus.UNAUTHORIZED, "Invalid or expired token", "TOKEN_INVALID");
+            return;
+        }
+
+        authenticate(ctx);
+        String denial = membershipGuard.denialFor(ctx);
+        if (denial != null) {
+            SecurityContextHolder.clearContext();
+            // PERMISSIONS_CHANGED: the web app refreshes silently and retries; the others sign the person out
+            HttpStatus status = MembershipGuard.PERMISSIONS_CHANGED.equals(denial) ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+            write(response, status, switch (denial) {
+                case MembershipGuard.ORGANISATION_SUSPENDED -> "This organisation is suspended.";
+                case MembershipGuard.PERMISSIONS_CHANGED -> "Your permissions changed. Refreshing your session.";
+                default -> "You no longer have access to this organisation.";
+            }, denial);
+            return;
+        }
+        filterChain.doFilter(request, response);
+    }
+
+    private static RequestContext toContext(JwtService.AccessClaims claims) {
+        return new RequestContext(claims.userId(), claims.organisationId(), claims.membershipId(), claims.role(),
+                claims.amr(), claims.authTime());
+    }
+
+    private void authenticate(RequestContext ctx) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
+        authorities.add(new SimpleGrantedAuthority("ROLE_" + ctx.role()));
+        permissions.permissionsOf(ctx.role()).forEach(p -> authorities.add(new SimpleGrantedAuthority(p)));
+        UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(ctx.userId().toString(), null, authorities);
+        auth.setDetails(ctx);
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private static String extractToken(HttpServletRequest request) {
+        String header = request.getHeader("Authorization");
+        if (header != null && header.startsWith("Bearer ")) {
+            String token = header.substring(7).trim();
+            return token.isEmpty() ? null : token;
+        }
+        return null;
+    }
+
+    boolean isPublic(String method, String path) {
+        for (String pattern : routeConfig.getSimple()) {
+            if (pathMatcher.match(pattern, path)) return true;
+        }
+        for (String regex : routeConfig.getRegex()) {
+            if (Pattern.matches(regex, path)) return true;
+        }
+        if (routeConfig.getMethods() != null) {
+            List<String> patterns = routeConfig.getMethods().get(method.toUpperCase());
+            if (patterns != null) {
+                for (String pattern : patterns) {
+                    if (pathMatcher.match(pattern, path)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void write(HttpServletResponse response, HttpStatus status, String message, String code) throws IOException {
+        response.setStatus(status.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getWriter().write(json.writeValueAsString(ApiResponse.error(message, status, code)));
+    }
+}
