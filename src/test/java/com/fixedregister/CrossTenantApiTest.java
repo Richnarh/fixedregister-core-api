@@ -102,7 +102,9 @@ class CrossTenantApiTest {
         for (Map.Entry<String, JsonNode> path : paths.properties()) {
             String template = path.getKey();
             // the platform console has its own sign-in and is not tenant data (PlatformConsoleTest covers it)
-            if (!template.contains("{") || template.startsWith("/platform/")) continue;
+            // setup steps are named (phone, branches, ...), not ids: they act on the caller's own account and
+            // organisation only (PhoneBackupAndSetupTest covers them)
+            if (!template.contains("{") || template.startsWith("/platform/") || template.startsWith("/setup/steps/")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);
                 String url = fill(template);

@@ -109,6 +109,10 @@ auth:
 notification:
   log-codes: false
 
+sms:
+  # log (local only) or none; a real gateway (Hubtel, mNotify, Arkesel, ...) is added in SmsConfig once chosen
+  provider: ${SMS_PROVIDER:none}
+
 platform:
   # the console's own connection, as the asset_platform role (blank username: the console is off)
   datasource:
@@ -157,6 +161,7 @@ public:
       - /auth/apple
       - /auth/link/confirm
       - /auth/mfa/verify
+      - /auth/mfa/send
       # the platform console: its own tokens, checked by PlatformGuard
       - /platform/**
       # the local file store's signed links (the signature is the permission)

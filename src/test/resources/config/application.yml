@@ -17,3 +17,6 @@ storage:
 platform:
   datasource:
     username: ""
+
+sms:
+  provider: log

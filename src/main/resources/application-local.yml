@@ -20,6 +20,9 @@ notification:
   # codes and links are logged so you can work without Mailpit (never in staging or production)
   log-codes: true
 
+sms:
+  provider: log
+
 logging:
   level:
     com.fixedregister: DEBUG

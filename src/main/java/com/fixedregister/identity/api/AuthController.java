@@ -31,10 +31,13 @@ public class AuthController {
     private final AuthCookies cookies;
     private final com.fixedregister.identity.application.PasswordResetService passwordResets;
     private final com.fixedregister.identity.application.AuthLimits limits;
+    private final com.fixedregister.identity.application.MfaService mfaService;
 
     public AuthController(AuthService authService, OAuthService oauthService, MeService meService, AuthCookies cookies,
                           com.fixedregister.identity.application.PasswordResetService passwordResets,
-                          com.fixedregister.identity.application.AuthLimits limits) {
+                          com.fixedregister.identity.application.AuthLimits limits,
+                          com.fixedregister.identity.application.MfaService mfaService) {
+        this.mfaService = mfaService;
         this.authService = authService;
         this.oauthService = oauthService;
         this.meService = meService;
@@ -69,6 +72,14 @@ public class AuthController {
         if (response.isMfaChallenge()) return "Enter the code from your authenticator app.";
         if (response.isEnrolOnly()) return "Your organisation requires two-factor authentication. Set it up to continue.";
         return "Signed in";
+    }
+
+    @PostMapping("/mfa/send")
+    @Operation(summary = "During a two-step sign-in: send a code by sms or email (when the person has that backup)")
+    public ResponseEntity<ApiResponse<com.fixedregister.identity.application.OneTimeCodes.Sent>> sendMfaCode(
+            @Valid @RequestBody com.fixedregister.identity.api.MfaRecords.SendCodeRequest request, HttpServletRequest http) {
+        limits.signin(http, "mfa-send");
+        return ResponseEntity.ok(ApiResponse.success("Code sent", HttpStatus.OK, mfaService.sendChallengeCode(request.challengeId(), request.method())));
     }
 
     @PostMapping("/mfa/verify")

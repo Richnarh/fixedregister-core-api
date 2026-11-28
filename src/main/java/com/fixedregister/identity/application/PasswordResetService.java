@@ -144,7 +144,7 @@ public class PasswordResetService {
         tokens.revokeAllOf(user.getId());
         cs.flush();
         audit.recordForUser(user.getId(), "PASSWORD_RESET", null);
-        mailer.sendSecurityNotice(user.getEmail(), user.getFullName(),
+        mailer.sendSecurityNotice(user.contactEmail(), user.getFullName(),
                 "Your password was changed, and you were signed out on every device.");
     }
 

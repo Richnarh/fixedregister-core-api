@@ -51,6 +51,29 @@ public class MeService {
         return me();
     }
 
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
+    /** Marks one of the person's own setup-wizard steps skipped, or resumes it ({@code app_user.setup_progress}). */
+    @Transactional
+    public void setSetupStepSkipped(String key, boolean skipped) {
+        AppUser user = cs.getById(AppUser.class, CurrentUser.id());
+        tools.jackson.databind.node.ObjectNode node;
+        try {
+            node = JSON.readTree(user.getSetupProgress()) instanceof tools.jackson.databind.node.ObjectNode o ? o : JSON.createObjectNode();
+        } catch (RuntimeException e) {
+            node = JSON.createObjectNode();
+        }
+        java.util.Set<String> keys = new java.util.TreeSet<>();
+        node.path("skipped").forEach(k -> keys.add(k.asString()));
+        if (skipped) keys.add(key);
+        else keys.remove(key);
+        tools.jackson.databind.node.ArrayNode list = node.putArray("skipped");
+        keys.forEach(list::add);
+        user.setSetupProgress(JSON.writeValueAsString(node));
+        cs.save(user);
+        cs.flush();
+    }
+
     /** The organisations the person belongs to, for the switcher. */
     public List<OrganisationChoice> organisations() {
         RequestContext ctx = RequestContext.current();

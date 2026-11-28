@@ -41,6 +41,15 @@ public final class AuthRecords {
     public record VerifyEmailRequest(@Size(max = 6) String code, @Size(max = 128) String token) {
     }
 
+    public record PhoneRequest(@jakarta.validation.constraints.NotBlank @Size(max = 32) String phone) {
+    }
+
+    public record WorkEmailRequest(@jakarta.validation.constraints.NotBlank @Email @Size(max = 254) String email) {
+    }
+
+    public record OneTimeCodeRequest(@jakarta.validation.constraints.NotBlank @Size(max = 10) String code) {
+    }
+
     public record UpdateProfileRequest(@Size(min = 1, max = 160) String fullName) {
     }
 
@@ -90,8 +99,12 @@ public final class AuthRecords {
                               BranchDTO homeBranch, BranchDTO activeBranch, List<BranchDTO> accessibleBranches) {
     }
 
+    /**
+     * {@code workEmail}: the verified work email of an Apple relay user (notices go there); {@code workEmailNeeded}:
+     * the person signs in with a relay address and has not given one yet.
+     */
     public record UserView(UUID id, String email, String fullName, boolean emailVerified, String phoneE164,
-                           boolean phoneVerified, boolean mfaEnabled) {
+                           boolean phoneVerified, boolean mfaEnabled, String workEmail, boolean workEmailNeeded) {
     }
 
     public record OrganisationView(UUID id, String code, String name, String status, String verificationStatus) {

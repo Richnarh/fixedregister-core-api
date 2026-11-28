@@ -81,6 +81,36 @@ public class Mailer {
                 .send());
     }
 
+    /** The code that confirms a work email address (Apple relay users). */
+    public void sendWorkEmailCode(String to, String fullName, String code) {
+        if (logCodes) log.info("[local] work email code for {}: {}", to, code);
+        codeEmail(to, fullName, "Confirm your work email", "Your code to confirm this work email is " + code
+                + ".\n\nThe code is valid for 15 minutes. If you didn't ask for this, ignore this email.");
+    }
+
+    /** A sign-in code of the email factor. */
+    public void sendSignInCode(String to, String fullName, String code) {
+        if (logCodes) log.info("[local] sign-in code for {}: {}", to, code);
+        codeEmail(to, fullName, "Your sign-in code", "Your sign-in code is " + code + ".\n\nThe code is valid for 5 minutes. "
+                + "If you aren't signing in, someone may know your password: change it now.");
+    }
+
+    /** The code that turns on email sign-in codes. */
+    public void sendFactorCode(String to, String fullName, String code) {
+        if (logCodes) log.info("[local] email factor code for {}: {}", to, code);
+        codeEmail(to, fullName, "Turn on email sign-in codes", "Your code to turn on email sign-in codes is " + code
+                + ".\n\nThe code is valid for 5 minutes.");
+    }
+
+    private void codeEmail(String to, String fullName, String subject, String body) {
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject(subject)
+                .textContent("Hello " + name + ",\n\n" + body)
+                .send());
+    }
+
     /** The invitation link; {@code token} is the raw token the accept page posts back. */
     public void sendInvitation(String to, String organisationName, String inviterName, String roleName, String token) {
         String link = appUrl + "/invite/" + token;

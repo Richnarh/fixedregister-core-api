@@ -24,9 +24,15 @@ public class MeController {
     private final MfaService mfaService;
     private final AuthService authService;
     private final com.fixedregister.config.AuthCookies cookies;
+    private final com.fixedregister.identity.application.PhoneService phones;
+    private final com.fixedregister.identity.application.WorkEmailService workEmails;
 
     public MeController(MeService meService, MfaService mfaService, AuthService authService,
-                        com.fixedregister.config.AuthCookies cookies) {
+                        com.fixedregister.config.AuthCookies cookies,
+                        com.fixedregister.identity.application.PhoneService phones,
+                        com.fixedregister.identity.application.WorkEmailService workEmails) {
+        this.phones = phones;
+        this.workEmails = workEmails;
         this.meService = meService;
         this.mfaService = mfaService;
         this.authService = authService;
@@ -85,6 +91,60 @@ public class MeController {
     public ResponseEntity<ApiResponse<MfaRecords.MfaStatus>> removeFactor(@PathVariable java.util.UUID factorId,
                                                                           @Valid @RequestBody MfaRecords.CodeRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Factor removed", HttpStatus.OK, mfaService.removeFactor(factorId, request.code())));
+    }
+
+    @PostMapping("/phone")
+    @Operation(summary = "Send a code by SMS to a phone number (E.164; Ghana numbers may be typed as 024 123 4567)")
+    public ResponseEntity<ApiResponse<com.fixedregister.identity.application.OneTimeCodes.Sent>> phone(@Valid @RequestBody PhoneRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Code sent", HttpStatus.OK, phones.start(request.phone())));
+    }
+
+    @PostMapping("/phone/verify")
+    @Operation(summary = "Verify the phone number with the SMS code; returns the profile")
+    public ResponseEntity<ApiResponse<SessionView>> verifyPhone(@Valid @RequestBody OneTimeCodeRequest request) {
+        phones.verify(request.code());
+        return ResponseEntity.ok(ApiResponse.success("Phone number verified", HttpStatus.OK, meService.me()));
+    }
+
+    @PostMapping("/work-email")
+    @Operation(summary = "Apple relay users: send a code to a work email")
+    public ResponseEntity<ApiResponse<com.fixedregister.identity.application.OneTimeCodes.Sent>> workEmail(@Valid @RequestBody WorkEmailRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Code sent", HttpStatus.OK, workEmails.start(request.email())));
+    }
+
+    @PostMapping("/work-email/verify")
+    @Operation(summary = "Verify the work email with the emailed code; returns the profile")
+    public ResponseEntity<ApiResponse<SessionView>> verifyWorkEmail(@Valid @RequestBody OneTimeCodeRequest request) {
+        workEmails.verify(request.code());
+        return ResponseEntity.ok(ApiResponse.success("Work email verified", HttpStatus.OK, meService.me()));
+    }
+
+    @PostMapping("/mfa/sms")
+    @Operation(summary = "Turn on text message codes as a backup: sends a code to the verified phone (needs a recent sign-in)")
+    public ResponseEntity<ApiResponse<MfaRecords.BackupSetup>> smsFactor() {
+        return ResponseEntity.ok(ApiResponse.success("Code sent", HttpStatus.OK,
+                mfaService.startBackup(com.fixedregister.identity.domain.MfaFactor.Type.SMS)));
+    }
+
+    @PostMapping("/mfa/sms/confirm")
+    @Operation(summary = "Confirm text message codes with the code sent")
+    public ResponseEntity<ApiResponse<MfaRecords.MfaStatus>> confirmSms(@Valid @RequestBody OneTimeCodeRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Text message codes are on", HttpStatus.OK,
+                mfaService.confirmBackup(com.fixedregister.identity.domain.MfaFactor.Type.SMS, request.code())));
+    }
+
+    @PostMapping("/mfa/email")
+    @Operation(summary = "Turn on email codes as a backup: sends a code to the contact email (needs a recent sign-in)")
+    public ResponseEntity<ApiResponse<MfaRecords.BackupSetup>> emailFactor() {
+        return ResponseEntity.ok(ApiResponse.success("Code sent", HttpStatus.OK,
+                mfaService.startBackup(com.fixedregister.identity.domain.MfaFactor.Type.EMAIL)));
+    }
+
+    @PostMapping("/mfa/email/confirm")
+    @Operation(summary = "Confirm email codes with the code sent")
+    public ResponseEntity<ApiResponse<MfaRecords.MfaStatus>> confirmEmail(@Valid @RequestBody OneTimeCodeRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Email codes are on", HttpStatus.OK,
+                mfaService.confirmBackup(com.fixedregister.identity.domain.MfaFactor.Type.EMAIL, request.code())));
     }
 
     @PutMapping("/active-branch")

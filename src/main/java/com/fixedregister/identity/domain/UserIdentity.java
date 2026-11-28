@@ -28,6 +28,7 @@ public class UserIdentity extends BaseModel {
     @Column(name = "provider_email", columnDefinition = "citext")
     private String providerEmail;
 
+    public static final String _privateRelay = "privateRelay";
     @Column(name = "is_private_relay", nullable = false)
     private boolean privateRelay;
 

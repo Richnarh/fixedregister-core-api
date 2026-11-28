@@ -29,7 +29,10 @@ public class SessionViews {
     private final AccessService access;
     private final PermissionCatalog permissions;
 
-    public SessionViews(CrudService cs, AccessService access, PermissionCatalog permissions) {
+    private final WorkEmailService workEmails;
+
+    public SessionViews(CrudService cs, AccessService access, PermissionCatalog permissions, WorkEmailService workEmails) {
+        this.workEmails = workEmails;
         this.cs = cs;
         this.access = access;
         this.permissions = permissions;
@@ -51,7 +54,9 @@ public class SessionViews {
 
         return new SessionView(
                 new UserView(user.getId(), user.getEmail(), user.getFullName(), user.isEmailVerified(),
-                        user.getPhoneE164(), user.getPhoneVerifiedAt() != null, user.isMfaEnabled()),
+                        user.getPhoneE164(), user.getPhoneVerifiedAt() != null, user.isMfaEnabled(),
+                        user.getNotificationEmailVerifiedAt() == null ? null : user.getNotificationEmail(),
+                        workEmails.needsWorkEmail(user)),
                 new OrganisationView(organisation.getId(), organisation.getCode(), organisation.getName(),
                         organisation.getStatus().name(), organisation.getVerificationStatus().name()),
                 new MembershipView(membership.getId(), membership.getRoleCode(), membership.getBranchScope().name(),

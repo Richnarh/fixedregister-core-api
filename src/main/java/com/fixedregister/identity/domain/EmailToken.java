@@ -7,11 +7,11 @@ import jakarta.persistence.*;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** An emailed code and link (verify email, reset password, link an account). Only hashes are stored. */
+/** An emailed code and link (verify email, reset password, link an account, confirm a work email). Only hashes are stored. */
 @Entity
 @Table(name = "email_token")
 public class EmailToken extends BaseModel {
-    public enum Purpose { VERIFY, RESET, LINK }
+    public enum Purpose { VERIFY, RESET, LINK, WORK_EMAIL }
 
     public static final String _userId = "userId";
     @Column(name = "user_id", nullable = false)
@@ -21,6 +21,11 @@ public class EmailToken extends BaseModel {
     @Enumerated(EnumType.STRING)
     @Column(name = "purpose", nullable = false)
     private Purpose purpose;
+
+    /** The address a {@link Purpose#WORK_EMAIL} code confirms. */
+    public static final String _email = "email";
+    @Column(name = "email", columnDefinition = "citext")
+    private String email;
 
     public static final String _tokenHash = "tokenHash";
     @Column(name = "token_hash", nullable = false, unique = true)
@@ -98,6 +103,14 @@ public class EmailToken extends BaseModel {
 
     public void setUsedAt(OffsetDateTime usedAt) {
         this.usedAt = usedAt;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
     }
 
     public static QueryBuilder<EmailToken> query(EntityManager em) {

@@ -44,7 +44,17 @@ public final class MfaRecords {
     public record RecoveryCodes(List<String> recoveryCodes) {
     }
 
-    public record FactorView(UUID id, String type, boolean confirmed, OffsetDateTime createdAt, OffsetDateTime lastUsedAt) {
+    /** {@code destination}: where an SMS or email factor's codes go, masked (null for the authenticator). */
+    public record FactorView(UUID id, String type, boolean confirmed, OffsetDateTime createdAt, OffsetDateTime lastUsedAt,
+                             String destination) {
+    }
+
+    /** A backup factor waiting for its code: where the code went and the timers, in seconds. */
+    public record BackupSetup(UUID factorId, String type, String destination, long expiresIn, long resendIn) {
+    }
+
+    /** Ask for a sign-in code by {@code sms} or {@code email} for an open challenge. */
+    public record SendCodeRequest(@NotBlank @Size(max = 200) String challengeId, @NotBlank @Size(max = 10) String method) {
     }
 
     public record MfaStatus(boolean enabled, List<FactorView> factors, int recoveryCodesLeft) {

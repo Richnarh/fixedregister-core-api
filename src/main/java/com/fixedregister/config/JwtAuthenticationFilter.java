@@ -50,7 +50,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     static boolean supportBlocked(String method, String path) {
         return path.equals("/me") || path.startsWith("/me/") || path.startsWith("/auth/") || path.startsWith("/support-grants")
                 || path.startsWith("/invitations") || path.startsWith("/organisation/transfer-ownership")
-                || path.startsWith("/organisation/security-policy") || path.startsWith("/platform");
+                || path.startsWith("/organisation/security-policy") || path.startsWith("/platform")
+                || path.equals("/setup") || path.startsWith("/setup/");
     }
 
     /** All an enrol-only token may do: see and set up two-factor authentication. */

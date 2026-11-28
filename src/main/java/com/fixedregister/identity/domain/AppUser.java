@@ -51,6 +51,18 @@ public class AppUser extends BaseModel {
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
 
+    /** A work email (Apple relay users), used for notices and email codes once verified. */
+    @Column(name = "notification_email", columnDefinition = "citext")
+    private String notificationEmail;
+
+    @Column(name = "notification_email_verified_at")
+    private OffsetDateTime notificationEmailVerifiedAt;
+
+    /** JSON: the person's own setup-wizard steps they skipped. */
+    @Column(name = "setup_progress", nullable = false, columnDefinition = "jsonb")
+    @org.hibernate.annotations.ColumnTransformer(write = "?::jsonb")
+    private String setupProgress = "{}";
+
     /** Access tokens issued before this are refused (set by a password reset). */
     @Column(name = "sessions_revoked_at")
     private OffsetDateTime sessionsRevokedAt;
@@ -153,6 +165,35 @@ public class AppUser extends BaseModel {
 
     public void setLastLoginAt(OffsetDateTime lastLoginAt) {
         this.lastLoginAt = lastLoginAt;
+    }
+
+    public String getNotificationEmail() {
+        return notificationEmail;
+    }
+
+    public void setNotificationEmail(String notificationEmail) {
+        this.notificationEmail = notificationEmail;
+    }
+
+    public OffsetDateTime getNotificationEmailVerifiedAt() {
+        return notificationEmailVerifiedAt;
+    }
+
+    public void setNotificationEmailVerifiedAt(OffsetDateTime notificationEmailVerifiedAt) {
+        this.notificationEmailVerifiedAt = notificationEmailVerifiedAt;
+    }
+
+    public String getSetupProgress() {
+        return setupProgress;
+    }
+
+    public void setSetupProgress(String setupProgress) {
+        this.setupProgress = setupProgress;
+    }
+
+    /** Where notices and email codes go: the verified work email if there is one, else the sign-in email. */
+    public String contactEmail() {
+        return notificationEmail != null && notificationEmailVerifiedAt != null ? notificationEmail : email;
     }
 
     public static QueryBuilder<AppUser> query(EntityManager em) {

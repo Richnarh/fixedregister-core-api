@@ -10,7 +10,7 @@ Deviations made on purpose are listed at the end.
 |---|---|---|
 | 1 | Organisations A and B fully isolated; automated cross-tenant suite | **Done** in code: RLS at database level (`RowLevelSecurityTest`) and the generated API suite over every OpenAPI endpoint with an id (`CrossTenantApiTest`: A's token, B's ids, 404, B unchanged). No staging yet. |
 | 2 | Sign up with email/password, Google or Apple → new organisation, default branch, Owner | **Done** (Google and Apple verified against a fake key server in tests; real client ids still to be registered) |
-| 3 | Owner completes the wizard: phone, 2FA, 3-level tree, invite a user who accepts | **Partial**: 2FA (authenticator app and recovery codes), tree and invite/accept done; phone verification and `GET /setup/progress` not started. |
+| 3 | Owner completes the wizard: phone, 2FA, 3-level tree, invite a user who accepts | **Done** (`PhoneBackupAndSetupTest`, `TwoFactorSignInTest`, `MembersAndInvitationsTest`); SMS goes through a logging sender until a gateway is chosen. |
 | 4 | Owner requires 2FA for Admins; enrol-only token at next sign-in | **Done** (`TwoFactorPolicyTest`) |
 | 5 | Branch-limited user sees only their subtree, lands in it; every member has a home branch | **Done** |
 | 6 | Every create, update and delete in the audit log with actor, time, IP, changed values | **Done** for organisation data (Hibernate listener, `{ field: [old, new] }`, `@AuditIgnore` secrets), plus explicit security events (`AuditLogTest`). |
@@ -49,7 +49,26 @@ Deviations made on purpose are listed at the end.
 - Done: authenticator app (160-bit secret encrypted with AES-256-GCM, `otpauth://` URI and key, ±1 step, codes never replayed), 10 single-use recovery codes shown once and regenerable, removing a factor (recent sign-in and a current code; the last one turns 2FA off), `GET /me/mfa`.
 - Done: organisation 2FA policy (`NONE`, `ADMINS` = Owner and Admin, `EVERYONE`) set by the Owner with a recent sign-in, audited, newly covered members emailed; the Owner must have 2FA before requiring it of themselves. A covered person without 2FA gets an enrol-only access token at sign-in (also on switching organisation; no refresh token) that reaches only `GET /me/mfa`, `/me/mfa/totp/setup` and `/me/mfa/totp/confirm`; confirming completes the sign-in with full tokens. Full sessions of newly covered people end at their next request or refresh (`MFA_ENROLMENT_REQUIRED`). Removing the last factor is refused while any organisation's policy requires it; a lost or new phone is handled by setting up a new authenticator and confirming it with a current or recovery code, which replaces the old one. Where a policy applies, the session itself must have passed 2FA (`mfa` in its sign-in methods): otherwise switching into the organisation asks for a code, and refresh or the next request sends the person to sign in again.
 - Done also: logo upload (PNG or JPG, at most 2 MB, through a pre-signed link; the organisation carries a 5-minute `logoUrl`).
-- Not started: `GET /setup/progress`, phone verification and SMS sender, SMS and email backup factors, work email for Apple relay users.
+- Done (carry-over item 9):
+  - **Phone verification:** `POST /me/phone` and `/me/phone/verify`. Numbers are E.164 through libphonenumber, with Ghana as the default region, and must be mobile numbers.
+  - **Code rules:** 6-digit codes, valid 5 minutes, 5 attempts, a resend after 60 seconds and 3 sends every 15 minutes. These count per person, channel and purpose, on rows that deleting a factor does not remove. Only salted hashes are stored.
+  - **Changing the number:** the account's number changes only once the new one is verified. It needs a recent sign-in, and a new number ends the SMS backup.
+  - **SmsSender gateway:** `SmsSender` with `TextMessages`, which sends after commit. `sms.provider` is `log` (local and tests; the text is shown only with `notification.log-codes`) or `none` (the default, which answers `SMS_UNAVAILABLE`). The `log` provider is refused in staging and production.
+  - **SMS and email backup factors:** `POST /me/mfa/sms` and `/me/mfa/email`, each with `/confirm`. Both need a recent sign-in and a confirmed authenticator (`AUTHENTICATOR_REQUIRED`). SMS needs a verified phone; email needs a verified address.
+  - **Backup codes at sign-in:** the challenge's `methods` list them, `POST /auth/mfa/send {challengeId, method}` sends a code for that challenge only, and `POST /auth/mfa/verify` accepts it. Removing the last authenticator removes the backups.
+  - **Work email for Apple relay users:** `POST /me/work-email` and `/verify`, with a recent sign-in. The verified address becomes the contact email for notices and email codes; a new one ends the email backup. The profile shows `workEmail` and `workEmailNeeded`.
+  - **Setup progress:** `GET /setup/progress` returns `{steps: [{key, scope, done, skipped, required, skippable}], percent, finished}`. Each person has `phone`, `two_factor` and, for relay users, `work_email`. Owners and Admins also have `organisation_details`, `branches` and `invite_users`. `PUT /setup/steps/{key} {state: SKIPPED|OPEN|DONE}` skips or resumes a step, and `DONE` confirms the branch review only. `two_factor` cannot be skipped when the organisation's policy covers the person.
+- Decisions where the spec is silent:
+  - the step keys above;
+  - a step is done from the data itself (details: logo, registration number, TIN or digital address; branches: more than one, or the review confirmed; invitations: at least one sent);
+  - `percent` counts done steps only;
+  - work-email codes live 15 minutes, because email is slower than SMS;
+  - wrong codes when confirming a new backup count only against that code, not the account lock, since that step already needs a recent sign-in;
+  - the step-up checks for replacing or removing an authenticator accept an authenticator or recovery code, not SMS or email codes.
+- Accepted limits:
+  - one person may receive up to 3 SMS per purpose (phone, backup set-up, sign-in) in 15 minutes;
+  - code hashes are SHA-256 with stored salts, like email tokens, so a reader of the database could brute-force a live 6-digit code within its 5 minutes; an HMAC with a server key is a later hardening;
+  - a real SMS gateway (Hubtel, mNotify or Arkesel) is still to be chosen (open decision).
 
 ### Organisations, branch hierarchy, roles and permissions
 - Done: organisation codes (ORG- + 6 Crockford Base32, retried on collision), several organisations per person with the switcher, always one Owner, ownership transfer; branch labels from the counter, ltree paths with GiST index, subtree and ancestors, depth cap 5, move with cycle and depth checks in one statement, audit entry, close only without open sub-branches, closed branches read only, reopen, last open branch cannot close, Head office at sign-up, branch types; the permission matrix; Admin cannot grant Owner; branch scope all/selected, worked out once per request, `@access.can(...)`; home branch required and always reachable; landing branch and `homeBranch` / `activeBranch` / `accessibleBranches` on sign-in and `/me`; `PUT /me/active-branch`; members with a closed home branch flagged (`needsHomeBranch`); invitations with role, home branch and extra branches, 7-day hashed link, accept as new or existing user, revoke, resend, every step audited.
@@ -74,7 +93,7 @@ Deviations made on purpose are listed at the end.
 | `GET, PATCH /me`, `GET /me/organisations`, `PUT /me/active-branch` | Done |
 | `GET, DELETE /me/sessions[/{id}]` | Done, at `/auth/sessions` |
 | `POST /me/mfa/totp/setup`, `/me/mfa/totp/confirm`, `/me/mfa/recovery-codes`, `DELETE /me/mfa/{factorId}` | Done (plus `GET /me/mfa`) |
-| `POST /me/mfa/sms`, `/me/mfa/email`, `/me/phone*`, `GET /setup/progress` | Not started |
+| `POST /me/mfa/sms`, `/me/mfa/email`, `/me/phone*`, `GET /setup/progress` | Done (plus `/confirm` for each factor, `POST /auth/mfa/send`, `POST /me/work-email*`, `PUT /setup/steps/{key}`) |
 | `GET, PATCH /organisation`, `POST /organisation/transfer-ownership` | Done |
 | `PUT /organisation/security-policy` | Done |
 | `POST /organisation/logo-upload`, `POST /organisation/verification` | Done (plus `PUT`/`DELETE /organisation/logo`, `POST /organisation/verification/upload`, `GET /organisation/verification`) |
