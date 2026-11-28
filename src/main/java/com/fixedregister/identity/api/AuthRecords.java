@@ -41,6 +41,10 @@ public final class AuthRecords {
     public record VerifyEmailRequest(@Size(max = 6) String code, @Size(max = 128) String token) {
     }
 
+    /** Re-confirm who you are: the current password, or a code from the authenticator app (or a recovery code). */
+    public record ReconfirmRequest(@Size(max = 128) String password, @Size(max = 20) String code) {
+    }
+
     public record PhoneRequest(@jakarta.validation.constraints.NotBlank @Size(max = 32) String phone) {
     }
 
@@ -118,10 +122,12 @@ public final class AuthRecords {
      * only when the person is new ({@code SIGNUP_DETAILS_REQUIRED} asks for them); Apple sends the name only on the
      * first sign-in, so the app passes it as {@code fullName}.
      */
+    /** {@code nonce}: the one from {@code POST /auth/oauth/nonce} that was passed to Google or Apple. */
     public record OAuthRequest(@NotBlank @Size(max = 8192) String idToken,
                                @Size(min = 2, max = 160) String organisationName,
                                @Size(max = 4) String regionCode,
-                               @Size(max = 160) String fullName) {
+                               @Size(max = 160) String fullName,
+                               @Size(max = 128) String nonce) {
     }
 
     /** Confirm linking with the current password, or the code emailed when linking was asked for. */

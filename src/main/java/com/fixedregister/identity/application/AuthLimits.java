@@ -23,12 +23,15 @@ public class AuthLimits {
     private final int signinPerIpPerMinute;
     private final int signupPerHour;
     private final int resetPerHour;
+    private final int noncePerMinute;
 
     public AuthLimits(RateLimiter limiter,
                       @Value("${auth.rate-limits.signin-per-minute:5}") int signinPerMinute,
                       @Value("${auth.rate-limits.signin-per-ip-per-minute:30}") int signinPerIpPerMinute,
                       @Value("${auth.rate-limits.signup-per-hour:3}") int signupPerHour,
-                      @Value("${auth.rate-limits.password-reset-per-hour:10}") int resetPerHour) {
+                      @Value("${auth.rate-limits.password-reset-per-hour:10}") int resetPerHour,
+                      @Value("${auth.rate-limits.nonce-per-minute:20}") int noncePerMinute) {
+        this.noncePerMinute = noncePerMinute;
         this.limiter = limiter;
         this.signinPerMinute = signinPerMinute;
         this.signinPerIpPerMinute = signinPerIpPerMinute;
@@ -47,6 +50,12 @@ public class AuthLimits {
     public void signup(HttpServletRequest http) {
         limiter.consume(RateLimiter.bucket("signup", http.getRemoteAddr()), signupPerHour, Duration.ofHours(1),
                 "Too many sign-ups from this network. Try again later.");
+    }
+
+    /** Nonces for Google and Apple sign-in: per IP (default 20 a minute). */
+    public void nonce(HttpServletRequest http) {
+        limiter.consume(RateLimiter.bucket("nonce", http.getRemoteAddr()), noncePerMinute, Duration.ofMinutes(1),
+                "Too many sign-in attempts. Wait a minute and try again.");
     }
 
     public void passwordReset(HttpServletRequest http) {

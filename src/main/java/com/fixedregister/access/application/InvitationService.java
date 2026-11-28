@@ -212,7 +212,8 @@ public class InvitationService {
             if (request.provider() == null) {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "Say which provider the ID token is from.", "PROVIDER_REQUIRED");
             }
-            identity = oauth.verify(request.provider(), request.idToken());
+            identity = oauth.verify(request.provider(), request.idToken(), request.nonce(),
+                    com.fixedregister.config.AuthCookies.readNonceBinding(http));
             if (!identity.email().equalsIgnoreCase(invitation.getEmail())) {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "This invitation is for " + invitation.getEmail()
                         + ". Sign in with that account.", "EMAIL_MISMATCH");
@@ -249,6 +250,8 @@ public class InvitationService {
         }
         String fullName = request.fullName() != null ? request.fullName() : invitation.getFullName();
         if (identity != null) {
+            // every check has passed: the token's nonce is used up now, so a retry after an error can send it again
+            oauth.useNonce(request.nonce(), com.fixedregister.config.AuthCookies.readNonceBinding(http));
             // links the identity to the existing account, or creates the account
             user = oauth.userForInvitation(identity, fullName);
         } else if (user == null) {

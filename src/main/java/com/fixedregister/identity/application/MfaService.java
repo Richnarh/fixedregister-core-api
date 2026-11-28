@@ -415,6 +415,20 @@ public class MfaService {
         return email.charAt(0) + "***" + email.substring(at);
     }
 
+    /**
+     * Re-confirmation with a current authenticator or recovery code (a recovery code is used up). Wrong codes count
+     * towards the account lock, as at sign-in. Returns the method used.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public String checkCurrentCode(AppUser user, String code, UUID organisationId) {
+        try {
+            return requireCodeOrRecovery(user, code, organisationId);
+        } catch (ApiError wrong) {
+            failures.countFailure(user, AppTime.now(), "mfa");
+            throw wrong;
+        }
+    }
+
     // ---- the sign-in challenge
 
     /** A view of an issued challenge: the client sends {@code challengeId} back with a code. */

@@ -78,6 +78,8 @@ fixedregister:
 
 auth:
   oauth:
+    # every Google and Apple ID token must carry a nonce from POST /auth/oauth/nonce
+    require-nonce: ${OAUTH_REQUIRE_NONCE:true}
     google:
       # web, Android and iOS client ids, comma-separated; Google sign-in is off while blank
       client-ids: ${GOOGLE_CLIENT_IDS:}
@@ -162,6 +164,7 @@ public:
       - /auth/link/confirm
       - /auth/mfa/verify
       - /auth/mfa/send
+      - /auth/oauth/nonce
       # the platform console: its own tokens, checked by PlatformGuard
       - /platform/**
       # the local file store's signed links (the signature is the permission)

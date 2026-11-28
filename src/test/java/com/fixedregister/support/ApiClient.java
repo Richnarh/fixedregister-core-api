@@ -60,6 +60,11 @@ public final class ApiClient {
     }
 
     public Response send(String method, String path, String token, Object body, String refreshCookie) {
+        return send(method, path, token, body, refreshCookie, null);
+    }
+
+    /** {@code cookies}: more cookies to send, as a Cookie header value ("name=value; name2=value2"). */
+    public Response send(String method, String path, String token, Object body, String refreshCookie, String cookies) {
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path))
                     .header("Content-Type", "application/json")
@@ -67,7 +72,9 @@ public final class ApiClient {
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                             : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
             if (token != null) b.header("Authorization", "Bearer " + token);
-            if (refreshCookie != null) b.header("Cookie", "asset_rt=" + refreshCookie);
+            String cookie = refreshCookie == null ? null : "asset_rt=" + refreshCookie;
+            if (cookies != null) cookie = cookie == null ? cookies : cookie + "; " + cookies;
+            if (cookie != null) b.header("Cookie", cookie);
             HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
             String text = r.body() == null ? "" : r.body().trim();
             JsonNode json = text.startsWith("{") || text.startsWith("[") ? JSON.readTree(text) : JSON.createObjectNode();

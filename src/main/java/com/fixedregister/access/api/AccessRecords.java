@@ -60,7 +60,8 @@ public final class AccessRecords {
                                           @Size(max = 128) String password,
                                           com.fixedregister.identity.domain.UserIdentity.Provider provider,
                                           @Size(max = 8192) String idToken,
-                                          @Size(max = 160) String fullName) {
+                                          @Size(max = 160) String fullName,
+                                          @Size(max = 128) String nonce) {
     }
 
     // ---- members

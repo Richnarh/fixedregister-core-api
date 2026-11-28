@@ -76,6 +76,18 @@ public final class FakeIdentityProvider {
                 "is_private_email", String.valueOf(email.endsWith("@privaterelay.appleid.com"))), 600);
     }
 
+    /** A Google token carrying a nonce (as the client passed it to Google). */
+    public String google(String subject, String email, String nonce) {
+        return token(GOOGLE_ISSUER, GOOGLE_CLIENT, subject, Map.of("email", email, "email_verified", true, "name", "Gina Google",
+                "nonce", nonce), 600);
+    }
+
+    /** An Apple token carrying a nonce claim, which native apps set to the SHA-256 of the nonce. */
+    public String apple(String subject, String email, String nonceClaim) {
+        return token(APPLE_ISSUER, APPLE_CLIENT, subject, Map.of("email", email, "email_verified", "true",
+                "is_private_email", String.valueOf(email.endsWith("@privaterelay.appleid.com")), "nonce", nonceClaim), 600);
+    }
+
     /** A token with any issuer, audience, claims and lifetime (negative for an expired token). */
     public String token(String issuer, String audience, String subject, Map<String, Object> claims, long ttlSeconds) {
         Instant now = Instant.now();

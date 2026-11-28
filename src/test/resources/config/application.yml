@@ -1,11 +1,15 @@
 # Test-only overrides (loaded on top of src/main/resources/application.yml). The suites sign in and sign up many
 # times from one address; SecurityRoutesTest sets the real limits back for itself.
 auth:
+  oauth:
+    # the older sign-in tests use ID tokens without a nonce; NonceAndReconfirmTest turns it on
+    require-nonce: false
   rate-limits:
     signin-per-minute: 10000
     signin-per-ip-per-minute: 10000
     signup-per-hour: 10000
     password-reset-per-hour: 10000
+    nonce-per-minute: 10000
 
 # files the tests upload stay inside the build folder
 storage:

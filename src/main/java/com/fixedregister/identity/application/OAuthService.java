@@ -62,19 +62,22 @@ public class OAuthService {
 
     @Transactional(noRollbackFor = ApiError.class)
     public OAuthResult signIn(UserIdentity.Provider provider, OAuthRequest request, HttpServletRequest http) {
-        VerifiedIdentity id = verifier.verify(provider, request.idToken());
+        String binding = com.fixedregister.config.AuthCookies.readNonceBinding(http);
+        VerifiedIdentity id = verifier.verify(provider, request.idToken(), request.nonce(), binding);
         List<String> amr = List.of(amr(provider));
 
         UserIdentity known = findIdentity(provider, id.subject());
         if (known != null) {
             AppUser user = cs.getById(AppUser.class, known.getUserId());
             requireUsable(user);
+            verifier.useNonce(request.nonce(), binding);
             return signedIn(auth.signInWith(user, amr, http));
         }
 
         AppUser existing = auth.findUser(id.email());
         if (existing != null) {
             requireUsable(existing);
+            verifier.useNonce(request.nonce(), binding);
             return linkRequired(existing, id);
         }
 
@@ -83,6 +86,7 @@ public class OAuthService {
                     JavaUtils.trimToNull(request.fullName()) != null ? request.fullName().trim() : id.name(), null);
         }
         String region = auth.checkRegion(request.regionCode());
+        verifier.useNonce(request.nonce(), binding);
         AppUser user = createUser(id, request.fullName());
         Membership owner = auth.startOrganisation(user, request.organisationName(), region);
         return signedIn(auth.signInTo(user, owner, amr, http));
@@ -163,8 +167,16 @@ public class OAuthService {
         return findIdentity(id.provider(), id.subject()) != null;
     }
 
-    public VerifiedIdentity verify(UserIdentity.Provider provider, String idToken) {
-        return verifier.verify(provider, idToken);
+    /** Verifies an ID token and checks its nonce without using it up: call {@link #useNonce} before granting anything. */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = ApiError.class)
+    public VerifiedIdentity verify(UserIdentity.Provider provider, String idToken, String nonce, String binding) {
+        return verifier.verify(provider, idToken, nonce, binding);
+    }
+
+    /** Uses up the nonce of a token verified with {@link #verify}. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void useNonce(String nonce, String binding) {
+        verifier.useNonce(nonce, binding);
     }
 
     // ---- helpers

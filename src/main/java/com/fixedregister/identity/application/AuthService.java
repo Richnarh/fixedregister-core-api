@@ -244,6 +244,83 @@ public class AuthService implements MfaService.FailureCounter {
         return signIn(user, membership, amr, AppTime.now().toInstant(), http);
     }
 
+    // ---- re-confirmation
+
+    /**
+     * Re-confirms the signed-in person with their password or a current authenticator (or recovery) code, for the
+     * sensitive actions that need a sign-in within {@code RequestContext.RECENT_AUTH}. Returns a new access token with
+     * a fresh sign-in time; the session's refresh token takes it too, so a refresh within the window keeps it. Wrong
+     * answers count towards the account lock; the count is not cleared here (only a completed sign-in clears it).
+     * <p>
+     * It needs the live session behind the access token (its refresh cookie, this person and organisation, not
+     * revoked or expired): an access token alone cannot be extended, so signing out still ends a session. The sign-in
+     * methods come from that session, never from the access token. 401 {@code SESSION_ENDED} without one.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public AuthResponse reconfirm(com.fixedregister.identity.api.AuthRecords.ReconfirmRequest request, String rawRefreshToken) {
+        com.fixedregister.utils.RequestContext ctx = com.fixedregister.utils.RequestContext.current();
+        AppUser user = cs.getById(AppUser.class, ctx.userId());
+        OffsetDateTime now = AppTime.now();
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
+            throw new RateLimited("Too many failed attempts. Try again in a few minutes.", Duration.between(now, user.getLockedUntil()).toSeconds());
+        }
+        RefreshToken session = liveSession(rawRefreshToken, user.getId(), ctx.organisationId());
+        String password = request.password() == null || request.password().isEmpty() ? null : request.password();
+        String code = JavaUtils.trimToNull(request.code());
+        List<String> amr = new java.util.ArrayList<>(amrOf(session));
+        String method;
+        if (password != null) {
+            if (user.getPasswordHash() == null) {
+                passwordEncoder.matches(password, dummyHash);
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Your account has no password. Confirm with a code from your authenticator app.",
+                        "PASSWORD_NOT_SET");
+            }
+            if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+                countFailure(user, now, "reconfirm");
+                throw new ApiError(HttpStatus.UNAUTHORIZED, "The password is not right.", "INVALID_PASSWORD");
+            }
+            method = "pwd";
+            if (!amr.contains("pwd")) amr.add("pwd");
+        } else if (code != null) {
+            if (!user.isMfaEnabled()) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Two-factor authentication is not on. Confirm with your password.", "MFA_NOT_ENABLED");
+            }
+            method = mfa.checkCurrentCode(user, code, ctx.organisationId());
+            if (!amr.contains(MFA)) amr.add(MFA);
+        } else {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Enter your password or a code from your authenticator app.", "REAUTH_METHOD_REQUIRED");
+        }
+        Membership membership = cs.getById(Membership.class, ctx.membershipId());
+        Instant authTime = now.toInstant();
+        String access = tokens.accessOnly(membership, amr, authTime);
+        session.setAuthTime(now);
+        session.setAmr(String.join(",", amr));
+        cs.save(session);
+        cs.flush();
+        audit.record(ctx.organisationId(), user.getId(), "REAUTHENTICATED", "app_user", user.getId(), Map.of("method", method));
+        return AuthResponse.signedIn(access, tokens.accessTokenSeconds(), sessions.build(user, membership));
+    }
+
+    /**
+     * The session's current refresh token, locked: the cookie's token, or the family's newest one when the cookie
+     * was just rotated (within the refresh grace window, as two tabs may race). 401 {@code SESSION_ENDED} otherwise.
+     */
+    private RefreshToken liveSession(String rawRefreshToken, UUID userId, UUID organisationId) {
+        RefreshToken token = rawRefreshToken == null ? null : RefreshToken.query(cs.getEm())
+                .where(RefreshToken._tokenHash, JavaUtils.sha256(rawRefreshToken))
+                .forUpdate()
+                .execute();
+        OffsetDateTime now = AppTime.now();
+        if (token != null && token.getRevokedAt() != null && token.getReplacedById() != null
+                && token.getRevokedAt().isAfter(now.minus(REFRESH_GRACE))) {
+            token = tokens.activeHead(token.getFamilyId());
+        }
+        if (token == null || !token.isActive(now) || !token.getUserId().equals(userId) || !token.getOrganisationId().equals(organisationId)) {
+            throw new ApiError(HttpStatus.UNAUTHORIZED, "Your session has ended. Sign in again.", "SESSION_ENDED");
+        }
+        return token;
+    }
+
     // ---- refresh, sign-out, switch
 
     /** Rotates the refresh token and issues a new access token, with the membership's current role. */

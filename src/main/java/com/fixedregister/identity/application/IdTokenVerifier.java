@@ -39,13 +39,20 @@ public class IdTokenVerifier {
     }
 
     private final Map<UserIdentity.Provider, Provider> providers = new EnumMap<>(UserIdentity.Provider.class);
+    /** Every ID token must carry a nonce this API issued (on unless turned off for old tests). */
+    private final boolean requireNonce;
+    private final NonceService nonces;
 
     public IdTokenVerifier(@Value("${auth.oauth.google.client-ids:}") String googleClientIds,
                            @Value("${auth.oauth.google.jwks-uri:https://www.googleapis.com/oauth2/v3/certs}") String googleJwks,
                            @Value("${auth.oauth.google.issuers:https://accounts.google.com,accounts.google.com}") String googleIssuers,
                            @Value("${auth.oauth.apple.client-ids:}") String appleClientIds,
                            @Value("${auth.oauth.apple.jwks-uri:https://appleid.apple.com/auth/keys}") String appleJwks,
-                           @Value("${auth.oauth.apple.issuers:https://appleid.apple.com}") String appleIssuers) {
+                           @Value("${auth.oauth.apple.issuers:https://appleid.apple.com}") String appleIssuers,
+                           @Value("${auth.oauth.require-nonce:true}") boolean requireNonce,
+                           NonceService nonces) {
+        this.requireNonce = requireNonce;
+        this.nonces = nonces;
         register(UserIdentity.Provider.GOOGLE, googleClientIds, googleJwks, googleIssuers);
         register(UserIdentity.Provider.APPLE, appleClientIds, appleJwks, appleIssuers);
     }
@@ -54,8 +61,14 @@ public class IdTokenVerifier {
         return providers.containsKey(provider);
     }
 
-    /** Verifies the token; 401 {@code ID_TOKEN_INVALID} for anything wrong with it. */
-    public VerifiedIdentity verify(UserIdentity.Provider provider, String idToken) {
+    /**
+     * Verifies the token and its nonce; 401 {@code ID_TOKEN_INVALID} for anything wrong with the token and
+     * {@code NONCE_INVALID} for a missing, unknown, used or expired nonce. The ID token's {@code nonce} claim is the
+     * nonce itself or its SHA-256 in hex (Apple's native apps hash it). The nonce is checked, not used up: the
+     * caller calls {@link #useNonce} once the token is about to grant something, so a sign-up that first comes back
+     * for the organisation's details can send the same token again.
+     */
+    public VerifiedIdentity verify(UserIdentity.Provider provider, String idToken, String nonce, String binding) {
         Provider p = providers.get(provider);
         if (p == null) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Sign-in with " + display(provider) + " is not available.", "PROVIDER_DISABLED");
@@ -68,6 +81,7 @@ public class IdTokenVerifier {
             throw invalid(provider);
         }
         if (claims.getIssuer() == null || !p.issuers().contains(claims.getIssuer())) throw invalid(provider);
+        checkNonce(stringClaim(claims, "nonce"), nonce, binding);
 
         String email = stringClaim(claims, "email");
         boolean verified = boolClaim(claims, "email_verified");
@@ -82,6 +96,24 @@ public class IdTokenVerifier {
     }
 
     // ---- helpers
+
+    private void checkNonce(String claim, String nonce, String binding) {
+        String given = nonce == null || nonce.isBlank() ? null : nonce.trim();
+        if (!requireNonce && claim == null && given == null) return;
+        if (claim == null || given == null) throw NonceService.invalid();
+        boolean matches = com.fixedregister.utils.JavaUtils.constantTimeEquals(claim, given)
+                || com.fixedregister.utils.JavaUtils.constantTimeEquals(claim.toLowerCase(Locale.ROOT), com.fixedregister.utils.JavaUtils.sha256(given));
+        if (!matches) throw NonceService.invalid();
+        nonces.requireUsable(given, binding);
+    }
+
+    /** Uses up the nonce of a verified token (in the caller's transaction); nothing to do when nonces are off and none was sent. */
+    public void useNonce(String nonce, String binding) {
+        String given = nonce == null || nonce.isBlank() ? null : nonce.trim();
+        if (given == null && !requireNonce) return;
+        if (given == null) throw NonceService.invalid();
+        nonces.consume(given, binding);
+    }
 
     private record Provider(DefaultJWTProcessor<SecurityContext> processor, Set<String> issuers) {
     }

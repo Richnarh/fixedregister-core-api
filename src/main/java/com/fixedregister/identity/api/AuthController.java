@@ -32,12 +32,15 @@ public class AuthController {
     private final com.fixedregister.identity.application.PasswordResetService passwordResets;
     private final com.fixedregister.identity.application.AuthLimits limits;
     private final com.fixedregister.identity.application.MfaService mfaService;
+    private final com.fixedregister.identity.application.NonceService nonces;
 
     public AuthController(AuthService authService, OAuthService oauthService, MeService meService, AuthCookies cookies,
                           com.fixedregister.identity.application.PasswordResetService passwordResets,
                           com.fixedregister.identity.application.AuthLimits limits,
-                          com.fixedregister.identity.application.MfaService mfaService) {
+                          com.fixedregister.identity.application.MfaService mfaService,
+                          com.fixedregister.identity.application.NonceService nonces) {
         this.mfaService = mfaService;
+        this.nonces = nonces;
         this.authService = authService;
         this.oauthService = oauthService;
         this.meService = meService;
@@ -72,6 +75,24 @@ public class AuthController {
         if (response.isMfaChallenge()) return "Enter the code from your authenticator app.";
         if (response.isEnrolOnly()) return "Your organisation requires two-factor authentication. Set it up to continue.";
         return "Signed in";
+    }
+
+    @PostMapping("/oauth/nonce")
+    @Operation(summary = "A single-use nonce (10 minutes) to pass to Google or Apple; send it back with the ID token")
+    public ResponseEntity<ApiResponse<com.fixedregister.identity.application.NonceService.Nonce>> nonce(HttpServletRequest http,
+                                                                                                         HttpServletResponse response) {
+        limits.nonce(http);
+        com.fixedregister.identity.application.NonceService.Issued issued = nonces.issue();
+        // the binding secret stays in an HttpOnly cookie: only this client can finish the sign-in with the nonce
+        cookies.setNonceBinding(response, issued.binding(), java.time.Duration.ofSeconds(issued.nonce().expiresIn()));
+        return ResponseEntity.ok(ApiResponse.success("Nonce issued", HttpStatus.OK, issued.nonce()));
+    }
+
+    @PostMapping("/reconfirm")
+    @Operation(summary = "Confirm it's you (password, or an authenticator or recovery code) before a sensitive action; returns a fresh access token")
+    public ResponseEntity<ApiResponse<AuthResponse>> reconfirm(@Valid @RequestBody ReconfirmRequest request, HttpServletRequest http) {
+        limits.signin(http, "reconfirm:" + RequestContext.current().userId());
+        return ResponseEntity.ok(ApiResponse.success("Confirmed", HttpStatus.OK, authService.reconfirm(request, cookies.readRefresh(http))));
     }
 
     @PostMapping("/mfa/send")
