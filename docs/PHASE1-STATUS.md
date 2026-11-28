@@ -11,7 +11,7 @@ Deviations made on purpose are listed at the end.
 | 1 | Organisations A and B fully isolated; automated cross-tenant suite | **Partial**: RLS at database level (`RowLevelSecurityTest`) and hand-written API checks (`ApiFlowTest`, `MembersAndInvitationsTest`). The generated suite that calls every OpenAPI endpoint with A's token and B's ids is not built. No staging yet. |
 | 2 | Sign up with email/password, Google or Apple → new organisation, default branch, Owner | **Done** (Google and Apple verified against a fake key server in tests; real client ids still to be registered) |
 | 3 | Owner completes the wizard: phone, 2FA, 3-level tree, invite a user who accepts | **Partial**: 2FA (authenticator app and recovery codes), tree and invite/accept done; phone verification and `GET /setup/progress` not started. |
-| 4 | Owner requires 2FA for Admins; enrol-only token at next sign-in | **Partial**: sign-in asks every person with 2FA for a code; the organisation policy and enrol-only tokens are not built. |
+| 4 | Owner requires 2FA for Admins; enrol-only token at next sign-in | **Done** (`TwoFactorPolicyTest`) |
 | 5 | Branch-limited user sees only their subtree, lands in it; every member has a home branch | **Done** |
 | 6 | Every create, update and delete in the audit log with actor, time, IP, changed values | **Partial**: explicit entries for organisation, branch, membership, invitation and sign-in actions; the Hibernate listener that records every change is not built. |
 | 7 | Platform admin verifies an organisation but cannot open its data without a support grant | **Not started** (grants and policies for `asset_platform` exist in V7) |
@@ -43,7 +43,8 @@ Deviations made on purpose are listed at the end.
 
 ### Setup wizard, phone verification and 2FA
 - Done: authenticator app (160-bit secret encrypted with AES-256-GCM, `otpauth://` URI and key, ±1 step, codes never replayed), 10 single-use recovery codes shown once and regenerable, removing a factor (recent sign-in and a current code; the last one turns 2FA off), `GET /me/mfa`.
-- Not started: `GET /setup/progress`, phone verification and SMS sender, SMS and email backup factors, organisation 2FA policy and enrol-only tokens (and blocking 2FA removal under the policy), logo upload, work email for Apple relay users.
+- Done: organisation 2FA policy (`NONE`, `ADMINS` = Owner and Admin, `EVERYONE`) set by the Owner with a recent sign-in, audited, newly covered members emailed; the Owner must have 2FA before requiring it of themselves. A covered person without 2FA gets an enrol-only access token at sign-in (also on switching organisation; no refresh token) that reaches only `GET /me/mfa`, `/me/mfa/totp/setup` and `/me/mfa/totp/confirm`; confirming completes the sign-in with full tokens. Full sessions of newly covered people end at their next request or refresh (`MFA_ENROLMENT_REQUIRED`). Removing the last factor is refused while any organisation's policy requires it; a lost or new phone is handled by setting up a new authenticator and confirming it with a current or recovery code, which replaces the old one. Where a policy applies, the session itself must have passed 2FA (`mfa` in its sign-in methods): otherwise switching into the organisation asks for a code, and refresh or the next request sends the person to sign in again.
+- Not started: `GET /setup/progress`, phone verification and SMS sender, SMS and email backup factors, logo upload, work email for Apple relay users.
 
 ### Organisations, branch hierarchy, roles and permissions
 - Done: organisation codes (ORG- + 6 Crockford Base32, retried on collision), several organisations per person with the switcher, always one Owner, ownership transfer; branch labels from the counter, ltree paths with GiST index, subtree and ancestors, depth cap 5, move with cycle and depth checks in one statement, audit entry, close only without open sub-branches, closed branches read only, reopen, last open branch cannot close, Head office at sign-up, branch types; the permission matrix; Admin cannot grant Owner; branch scope all/selected, worked out once per request, `@access.can(...)`; home branch required and always reachable; landing branch and `homeBranch` / `activeBranch` / `accessibleBranches` on sign-in and `/me`; `PUT /me/active-branch`; members with a closed home branch flagged (`needsHomeBranch`); invitations with role, home branch and extra branches, 7-day hashed link, accept as new or existing user, revoke, resend, every step audited.
@@ -66,7 +67,8 @@ Deviations made on purpose are listed at the end.
 | `POST /me/mfa/totp/setup`, `/me/mfa/totp/confirm`, `/me/mfa/recovery-codes`, `DELETE /me/mfa/{factorId}` | Done (plus `GET /me/mfa`) |
 | `POST /me/mfa/sms`, `/me/mfa/email`, `/me/phone*`, `GET /setup/progress` | Not started |
 | `GET, PATCH /organisation`, `POST /organisation/transfer-ownership` | Done |
-| `POST /organisation/logo-upload`, `PUT /organisation/security-policy`, `POST /organisation/verification` | Not started |
+| `PUT /organisation/security-policy` | Done |
+| `POST /organisation/logo-upload`, `POST /organisation/verification` | Not started |
 | `GET /branches?view=tree|flat`, `POST /branches`, `GET, PATCH /branches/{id}`, `/move`, `/close`, `/reopen` | Done (plus `/branches/{id}/ancestors`) |
 | `GET /members`, `PATCH, DELETE /members/{id}` | Done (plus `GET /members/{id}`) |
 | `GET, POST /invitations`, `DELETE /invitations/{id}`, `POST /invitations/{id}/resend`, `POST /invitations/accept` | Done |

@@ -3,6 +3,7 @@ package com.fixedregister.identity.api;
 import com.fixedregister.identity.api.AuthRecords.*;
 import com.fixedregister.identity.application.MeService;
 import com.fixedregister.identity.application.MfaService;
+import com.fixedregister.identity.application.AuthService;
 import com.fixedregister.utils.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,10 +22,15 @@ import java.util.List;
 public class MeController {
     private final MeService meService;
     private final MfaService mfaService;
+    private final AuthService authService;
+    private final com.fixedregister.config.AuthCookies cookies;
 
-    public MeController(MeService meService, MfaService mfaService) {
+    public MeController(MeService meService, MfaService mfaService, AuthService authService,
+                        com.fixedregister.config.AuthCookies cookies) {
         this.meService = meService;
         this.mfaService = mfaService;
+        this.authService = authService;
+        this.cookies = cookies;
     }
 
     @GetMapping
@@ -59,8 +65,13 @@ public class MeController {
 
     @PostMapping("/mfa/totp/confirm")
     @Operation(summary = "Confirm the authenticator app with a first code; returns recovery codes once")
-    public ResponseEntity<ApiResponse<MfaRecords.TotpConfirmed>> totpConfirm(@Valid @RequestBody MfaRecords.CodeRequest request) {
-        return ResponseEntity.ok(ApiResponse.success("Two-factor authentication is on", HttpStatus.OK, mfaService.confirmTotp(request.code())));
+    public ResponseEntity<ApiResponse<MfaRecords.TotpConfirmed>> totpConfirm(@Valid @RequestBody MfaRecords.ConfirmTotpRequest request,
+                                                                             jakarta.servlet.http.HttpServletRequest http,
+                                                                             jakarta.servlet.http.HttpServletResponse response) {
+        // with an enrol-only token this also completes the held sign-in: full tokens and the refresh cookie
+        AuthService.EnrolmentResult result = authService.confirmTotp(request, http);
+        cookies.setRefresh(response, result.refreshToken());
+        return ResponseEntity.ok(ApiResponse.success("Two-factor authentication is on", HttpStatus.OK, result.confirmed()));
     }
 
     @PostMapping("/mfa/recovery-codes")

@@ -273,6 +273,13 @@ public class AuthService {
             tokens.revokeFamily(token.getFamilyId());
             throw new ApiError(HttpStatus.UNAUTHORIZED, "Your session has ended. Sign in again.", "REFRESH_INVALID");
         }
+        if (policyCovers(membership) && !amrOf(token).contains(MFA)) {
+            tokens.revokeFamily(token.getFamilyId());
+            throw user.isMfaEnabled()
+                    ? new ApiError(HttpStatus.UNAUTHORIZED, "Your organisation requires two-factor authentication. Sign in again.", "MFA_REQUIRED")
+                    : new ApiError(HttpStatus.UNAUTHORIZED, "Your organisation requires two-factor authentication. Sign in again to set it up.",
+                    "MFA_ENROLMENT_REQUIRED");
+        }
         TokenService.Issued issued = tokens.rotate(token, membership, http);
         cs.flush();
         return new SignedIn(response(issued, sessions.build(user, membership)), issued.refreshToken());
@@ -307,6 +314,21 @@ public class AuthService {
             throw new ApiError(HttpStatus.FORBIDDEN, "This organisation is suspended.", "ORGANISATION_SUSPENDED");
         }
         AppUser user = cs.getById(AppUser.class, userId);
+        if (organisation.getMfaPolicy().covers(membership.getRoleCode()) && !amr.contains(MFA)) {
+            if (user.isMfaEnabled()) {
+                // the session did not pass 2FA: answer a challenge for the new organisation first
+                MfaService.Challenge challenge = mfa.challenge(user, organisationId, amr);
+                cs.flush();
+                return new SignedIn(AuthResponse.mfaChallenge(challenge.challengeId(), challenge.methods()), null);
+            }
+            // set-up needs a recent sign-in; an older session signs in again instead
+            if (authTime == null || authTime.isBefore(AppTime.now().toInstant().minus(com.fixedregister.utils.RequestContext.RECENT_AUTH))) {
+                throw new ApiError(HttpStatus.UNAUTHORIZED, "This organisation requires two-factor authentication. Sign in again to set it up.",
+                        "REAUTH_REQUIRED");
+            }
+            audit.record(organisationId, userId, "ORGANISATION_SWITCHED", "organisation", organisationId, Map.of("mfaEnrolment", true));
+            return enrolOnly(membership, amr, authTime);
+        }
         TokenService.Issued issued = null;
         if (rawRefreshToken != null) {
             RefreshToken current = RefreshToken.query(cs.getEm())
@@ -524,10 +546,63 @@ public class AuthService {
             cs.flush();
             return new SignedIn(AuthResponse.mfaChallenge(challenge.challengeId(), challenge.methods()), null);
         }
+        if (!user.isMfaEnabled() && policyCovers(membership)) {
+            // the organisation requires 2FA and the person has none: they may only set it up (no refresh token)
+            return enrolOnly(membership, amr, authTime);
+        }
         recordSignIn(user, membership, String.join(",", amr));
         TokenService.Issued issued = tokens.start(membership, amr, authTime, http);
         cs.flush();
         return new SignedIn(response(issued, sessions.build(user, membership)), issued.refreshToken());
+    }
+
+    private static List<String> amrOf(RefreshToken token) {
+        return token.getAmr() == null || token.getAmr().isBlank() ? List.of() : java.util.Arrays.asList(token.getAmr().split(","));
+    }
+
+    /** What confirming an authenticator returns, and the refresh token when it completed a held sign-in. */
+    public record EnrolmentResult(com.fixedregister.identity.api.MfaRecords.TotpConfirmed confirmed, String refreshToken) {
+    }
+
+    /**
+     * Confirms an authenticator; with an enrol-only token (a sign-in held by the organisation's 2FA policy) the same
+     * transaction completes the sign-in, so the recovery codes and the tokens come back together or not at all.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public EnrolmentResult confirmTotp(com.fixedregister.identity.api.MfaRecords.ConfirmTotpRequest request, HttpServletRequest http) {
+        var confirmed = mfa.confirmTotp(request.code(), request.currentCode());
+        com.fixedregister.utils.RequestContext ctx = com.fixedregister.utils.RequestContext.current();
+        if (!ctx.enrolOnly()) return new EnrolmentResult(confirmed, null);
+        SignedIn signedIn = completeEnrolment(ctx, http);
+        return new EnrolmentResult(new com.fixedregister.identity.api.MfaRecords.TotpConfirmed(
+                confirmed.factorId(), confirmed.recoveryCodes(), signedIn.response()), signedIn.refreshToken());
+    }
+
+    /** Whether the membership's organisation requires two-factor authentication for its role. */
+    boolean policyCovers(Membership membership) {
+        Organisation organisation = cs.findById(Organisation.class, membership.getOrganisationId()).orElse(null);
+        return organisation != null && organisation.getMfaPolicy().covers(membership.getRoleCode());
+    }
+
+    private SignedIn enrolOnly(Membership membership, List<String> amr, Instant authTime) {
+        return new SignedIn(AuthResponse.enrolOnly(tokens.enrolOnly(membership, amr, authTime), tokens.accessTokenSeconds()), null);
+    }
+
+    /**
+     * Completes a sign-in that was held for enrolment, once the person has just confirmed an authenticator with an
+     * enrol-only token: the first factor came from that sign-in, the second from the confirmation.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    SignedIn completeEnrolment(com.fixedregister.utils.RequestContext ctx, HttpServletRequest http) {
+        if (!ctx.enrolOnly()) throw new IllegalStateException("not an enrol-only session");
+        AppUser user = cs.getById(AppUser.class, ctx.userId());
+        Membership membership = activeMembership(ctx.organisationId(), ctx.userId());
+        if (membership == null || !user.isMfaEnabled()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Your account is not part of an active organisation.", "NO_ORGANISATION");
+        }
+        List<String> amr = new java.util.ArrayList<>(ctx.amr());
+        if (!amr.contains(MFA)) amr.add(MFA);
+        return signIn(user, membership, amr, ctx.authTime() == null ? AppTime.now().toInstant() : ctx.authTime(), http);
     }
 
     private Membership activeMembership(UUID organisationId, UUID userId) {

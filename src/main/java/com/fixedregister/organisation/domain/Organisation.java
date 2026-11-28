@@ -16,7 +16,19 @@ public class Organisation extends BaseModel {
 
     public enum Status { ACTIVE, SUSPENDED }
 
-    public enum MfaPolicy { NONE, ADMINS, EVERYONE }
+    /** Who must use two-factor authentication: nobody, the Owner and Admins, or everyone. */
+    public enum MfaPolicy {
+        NONE, ADMINS, EVERYONE;
+
+        /** Whether a member with this role must use two-factor authentication. */
+        public boolean covers(String roleCode) {
+            return switch (this) {
+                case NONE -> false;
+                case ADMINS -> "OWNER".equals(roleCode) || "ADMIN".equals(roleCode);
+                case EVERYONE -> true;
+            };
+        }
+    }
 
     /** ORG- plus 6 Crockford Base32 characters, e.g. ORG-7F3K92. */
     public static final String _code = "code";

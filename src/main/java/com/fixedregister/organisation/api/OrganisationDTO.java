@@ -34,6 +34,11 @@ public class OrganisationDTO {
     private Long version;
     private OffsetDateTime createdAt;
 
+    /** {@code PUT /organisation/security-policy}: who must use two-factor authentication. */
+    public record SecurityPolicyRequest(@jakarta.validation.constraints.NotNull Organisation.MfaPolicy mfaPolicy,
+                                        @jakarta.validation.constraints.NotNull Long version) {
+    }
+
     public static final String[] READ_ONLY = {"id", "code", "logoKey", "verificationStatus", "status", "mfaPolicy",
             "version", "createdAt", "setupProgress", "settings", "createdBy", "updatedBy", "updatedAt", "deletedAt"};
 

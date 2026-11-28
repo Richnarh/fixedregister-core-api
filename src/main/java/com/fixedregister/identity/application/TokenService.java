@@ -70,6 +70,16 @@ public class TokenService {
         return new Issued(access, jwt.accessTokenTtl().toSeconds(), raw, token);
     }
 
+    /** An access token that only reaches two-factor setup, and no refresh token: the organisation requires 2FA. */
+    public String enrolOnly(Membership membership, List<String> amr, Instant authTime) {
+        return jwt.issue(membership.getUserId(), membership.getOrganisationId(), membership.getId(),
+                membership.getRoleCode(), amr, authTime, true);
+    }
+
+    public long accessTokenSeconds() {
+        return jwt.accessTokenTtl().toSeconds();
+    }
+
     /** The stored token for a raw value, locked for rotation; 401 when unknown. Callers check revocation, then expiry. */
     @Transactional(propagation = Propagation.MANDATORY)
     public RefreshToken lockForRotation(String raw) {

@@ -25,11 +25,59 @@ public class OrganisationService {
     private final CrudService cs;
     private final AuditService audit;
     private final ReferenceService reference;
+    private final com.fixedregister.notification.Mailer mailer;
 
-    public OrganisationService(CrudService cs, AuditService audit, ReferenceService reference) {
+    public OrganisationService(CrudService cs, AuditService audit, ReferenceService reference,
+                               com.fixedregister.notification.Mailer mailer) {
         this.cs = cs;
         this.audit = audit;
         this.reference = reference;
+        this.mailer = mailer;
+    }
+
+    /**
+     * Sets who must use two-factor authentication. Needs a sign-in within the last 10 minutes. The person setting it
+     * must already have 2FA when the new policy covers them, so they cannot lock themselves out. Members newly
+     * covered who have no 2FA are told by email; their sessions end at the next request and their next sign-in only
+     * lets them set it up.
+     */
+    @Transactional
+    public OrganisationDTO updateSecurityPolicy(Organisation.MfaPolicy policy, long version) {
+        com.fixedregister.utils.RequestContext ctx = com.fixedregister.utils.RequestContext.requireRecentAuth();
+        Organisation organisation = cs.getById(Organisation.class, ctx.organisationId());
+        if (version != organisation.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "The organisation was changed by someone else. Reload and try again.", "VERSION_CONFLICT");
+        }
+        Organisation.MfaPolicy previous = organisation.getMfaPolicy();
+        if (previous == policy) return toDto(organisation);
+        com.fixedregister.identity.domain.AppUser actor = cs.getById(com.fixedregister.identity.domain.AppUser.class, ctx.userId());
+        // the policy would end this very session otherwise
+        if (policy.covers(ctx.role()) && (!actor.isMfaEnabled() || !ctx.amr().contains("mfa"))) {
+            throw new ApiError(HttpStatus.CONFLICT, actor.isMfaEnabled()
+                    ? "Sign in again with your two-factor code first." : "Turn on two-factor authentication for yourself first.",
+                    "MFA_REQUIRED_FIRST");
+        }
+        organisation.setMfaPolicy(policy);
+        cs.save(organisation);
+        cs.flush();
+        audit.record(organisation.getId(), ctx.userId(), "SECURITY_POLICY_CHANGED", "organisation", organisation.getId(),
+                Map.of("mfaPolicy", List.of(previous.name(), policy.name())));
+
+        // native: members' emails live in app_user; only active members without 2FA whom the new policy covers
+        List<Object[]> affected = cs.getEm().createNativeQuery("""
+                        SELECT u.email::text, u.full_name, m.role_code
+                        FROM membership m JOIN app_user u ON u.id = m.user_id
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND NOT u.mfa_enabled""")
+                .setParameter("org", organisation.getId())
+                .getResultList();
+        for (Object[] row : affected) {
+            if (policy.covers((String) row[2]) && !previous.covers((String) row[2])) {
+                mailer.sendSecurityNotice((String) row[0], (String) row[1], organisation.getName()
+                        + " now requires two-factor authentication. The next time you sign in you will be asked to set up "
+                        + "an authenticator app.");
+            }
+        }
+        return toDto(organisation);
     }
 
     public OrganisationDTO current() {

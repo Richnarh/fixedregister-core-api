@@ -61,6 +61,8 @@ class TwoFactorSignInTest {
     String secret;
     String factorId;
     List<String> recoveryCodes;
+    /** The exact code that confirmed the authenticator (replaying it must fail, whatever the clock does). */
+    String confirmCode;
 
     @BeforeAll
     void client() {
@@ -79,7 +81,8 @@ class TwoFactorSignInTest {
         assertThat(setup.path("otpauthUri").asString()).startsWith("otpauth://totp/").contains("secret=" + secret);
 
         assertThat(api.post("/me/mfa/totp/confirm", token, Map.of("code", "000000")).error()).isEqualTo("CODE_INVALID");
-        JsonNode confirmed = api.post("/me/mfa/totp/confirm", token, Map.of("code", code(-1))).data();
+        confirmCode = code(-1);
+        JsonNode confirmed = api.post("/me/mfa/totp/confirm", token, Map.of("code", confirmCode)).data();
         recoveryCodes = confirmed.path("recoveryCodes").valueStream().map(JsonNode::asString).toList();
         assertThat(recoveryCodes).hasSize(10);
         assertThat(api.get("/me/mfa", token).data().path("recoveryCodesLeft").asInt()).isEqualTo(10);
@@ -98,7 +101,7 @@ class TwoFactorSignInTest {
         assertThat(first.data().path("methods").valueStream().map(JsonNode::asString).toList()).containsExactly("totp", "recovery_code");
 
         // the code used to confirm the app cannot be replayed
-        assertThat(api.post("/auth/mfa/verify", null, Map.of("challengeId", challenge, "code", code(-1))).error()).isEqualTo("CODE_INVALID");
+        assertThat(api.post("/auth/mfa/verify", null, Map.of("challengeId", challenge, "code", confirmCode)).error()).isEqualTo("CODE_INVALID");
         Response done = api.post("/auth/mfa/verify", null, Map.of("challengeId", challenge, "code", code(0)));
         assertThat(done.status()).isEqualTo(200);
         assertThat(done.data().path("accessToken").asString()).isNotBlank();

@@ -43,6 +43,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
+    /** All an enrol-only token may do: see and set up two-factor authentication. */
+    static final java.util.Set<String> ENROL_ONLY_ROUTES = java.util.Set.of(
+            "GET /me/mfa", "POST /me/mfa/totp/setup", "POST /me/mfa/totp/confirm");
+
     public JwtAuthenticationFilter(JwtService jwtService, RouteConfig routeConfig, MembershipGuard membershipGuard,
                                    PermissionCatalog permissions) {
         this.jwtService = jwtService;
@@ -82,15 +86,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        if (ctx.enrolOnly() && !ENROL_ONLY_ROUTES.contains(request.getMethod().toUpperCase() + " " + path)) {
+            write(response, HttpStatus.FORBIDDEN, "Set up two-factor authentication to continue.", MembershipGuard.MFA_ENROLMENT_REQUIRED);
+            return;
+        }
         authenticate(ctx);
         String denial = membershipGuard.denialFor(ctx);
         if (denial != null) {
             SecurityContextHolder.clearContext();
-            // PERMISSIONS_CHANGED: the web app refreshes silently and retries; the others sign the person out
-            HttpStatus status = MembershipGuard.PERMISSIONS_CHANGED.equals(denial) ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
+            // PERMISSIONS_CHANGED: the web app refreshes silently and retries; MFA_ENROLMENT_REQUIRED: it signs in
+            // again and gets an enrol-only token; the others sign the person out
+            HttpStatus status = MembershipGuard.PERMISSIONS_CHANGED.equals(denial) || MembershipGuard.MFA_REQUIRED.equals(denial)
+                    || MembershipGuard.MFA_ENROLMENT_REQUIRED.equals(denial) ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
             write(response, status, switch (denial) {
                 case MembershipGuard.ORGANISATION_SUSPENDED -> "This organisation is suspended.";
                 case MembershipGuard.PERMISSIONS_CHANGED -> "Your permissions changed. Refreshing your session.";
+                case MembershipGuard.MFA_ENROLMENT_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again to set it up.";
+                case MembershipGuard.MFA_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again with your code.";
                 default -> "You no longer have access to this organisation.";
             }, denial);
             return;
@@ -100,7 +112,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static RequestContext toContext(JwtService.AccessClaims claims) {
         return new RequestContext(claims.userId(), claims.organisationId(), claims.membershipId(), claims.role(),
-                claims.amr(), claims.authTime());
+                claims.amr(), claims.authTime(), claims.enrolOnly());
     }
 
     private void authenticate(RequestContext ctx) {

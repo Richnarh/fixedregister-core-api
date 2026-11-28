@@ -260,7 +260,8 @@ public class OAuthService {
     }
 
     private static OAuthResult signedIn(AuthService.SignedIn signedIn) {
-        OAuthOutcome outcome = signedIn.response().isMfaChallenge() ? OAuthOutcome.MFA_REQUIRED : OAuthOutcome.SIGNED_IN;
+        OAuthOutcome outcome = signedIn.response().isMfaChallenge() ? OAuthOutcome.MFA_REQUIRED
+                : signedIn.response().isEnrolOnly() ? OAuthOutcome.MFA_ENROLMENT_REQUIRED : OAuthOutcome.SIGNED_IN;
         return new OAuthResult(outcome, signedIn.response(), null, null, null, null, signedIn.refreshToken());
     }
 }

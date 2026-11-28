@@ -23,9 +23,11 @@ import java.util.UUID;
  * @param role           role code in the organisation, e.g. {@code OWNER}
  * @param amr            sign-in methods behind this session (e.g. {@code ["pwd"]})
  * @param authTime       when the person last proved who they are (step-up checks)
+ * @param enrolOnly      the token may only set up two-factor authentication: the organisation requires it and the
+ *                       person has none yet
  */
 public record RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role,
-                             List<String> amr, Instant authTime) {
+                             List<String> amr, Instant authTime, boolean enrolOnly) {
 
     public RequestContext {
         amr = amr == null ? List.of() : List.copyOf(amr);

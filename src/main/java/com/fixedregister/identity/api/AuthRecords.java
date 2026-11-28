@@ -46,14 +46,28 @@ public final class AuthRecords {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AuthResponse(String accessToken, String tokenType, Long expiresIn, SessionView session,
-                               Boolean mfaRequired, String challengeId, List<String> methods) {
+                               Boolean mfaRequired, String challengeId, List<String> methods,
+                               Boolean mfaEnrolmentRequired) {
 
         public static AuthResponse signedIn(String accessToken, long expiresIn, SessionView session) {
-            return new AuthResponse(accessToken, "Bearer", expiresIn, session, null, null, null);
+            return new AuthResponse(accessToken, "Bearer", expiresIn, session, null, null, null, null);
         }
 
         public static AuthResponse mfaChallenge(String challengeId, List<String> methods) {
-            return new AuthResponse(null, null, null, null, true, challengeId, methods);
+            return new AuthResponse(null, null, null, null, true, challengeId, methods, null);
+        }
+
+        /**
+         * The organisation requires two-factor authentication and the person has none: an access token that only
+         * reaches {@code /me/mfa} setup, and no refresh token. Confirming the authenticator completes the sign-in.
+         */
+        public static AuthResponse enrolOnly(String accessToken, long expiresIn) {
+            return new AuthResponse(accessToken, "Bearer", expiresIn, null, null, null, null, true);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isEnrolOnly() {
+            return Boolean.TRUE.equals(mfaEnrolmentRequired);
         }
 
         @com.fasterxml.jackson.annotation.JsonIgnore
@@ -95,7 +109,7 @@ public final class AuthRecords {
                                      @Size(max = 6) String code) {
     }
 
-    public enum OAuthOutcome { SIGNED_IN, MFA_REQUIRED, LINK_REQUIRED, SIGNUP_DETAILS_REQUIRED }
+    public enum OAuthOutcome { SIGNED_IN, MFA_REQUIRED, MFA_ENROLMENT_REQUIRED, LINK_REQUIRED, SIGNUP_DETAILS_REQUIRED }
 
     /**
      * The result of a Google or Apple sign-in: signed in ({@code auth}), or a next step. {@code LINK_REQUIRED}: an

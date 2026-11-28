@@ -30,6 +30,14 @@ public class OrganisationController {
         return ResponseEntity.ok(ApiResponse.success("Organisation retrieved successfully", HttpStatus.OK, organisationService.current()));
     }
 
+    @PutMapping("/security-policy")
+    @PreAuthorize("@access.can('SECURITY_POLICY_MANAGE')")
+    @Operation(summary = "Who must use two-factor authentication: NONE, ADMINS or EVERYONE (needs a recent sign-in)")
+    public ResponseEntity<ApiResponse<OrganisationDTO>> securityPolicy(@Valid @RequestBody OrganisationDTO.SecurityPolicyRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Security policy saved", HttpStatus.OK,
+                organisationService.updateSecurityPolicy(request.mfaPolicy(), request.version())));
+    }
+
     @PatchMapping
     @PreAuthorize("@access.can('ORG_MANAGE')")
     @Operation(summary = "Update organisation details (send the version read)")

@@ -52,8 +52,9 @@ public class JwtService {
         }
     }
 
+    /** {@code enrolOnly}: the token may only set up two-factor authentication (the organisation requires it). */
     public record AccessClaims(UUID userId, UUID organisationId, UUID membershipId, String role,
-                               List<String> amr, Instant authTime, String jti) {
+                               List<String> amr, Instant authTime, String jti, boolean enrolOnly) {
     }
 
     public Duration accessTokenTtl() {
@@ -61,8 +62,16 @@ public class JwtService {
     }
 
     public String issue(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr, Instant authTime) {
+        return issue(userId, organisationId, membershipId, role, amr, authTime, false);
+    }
+
+    /** An access token; with {@code enrolOnly} it reaches only the two-factor setup endpoints. */
+    public String issue(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr,
+                        Instant authTime, boolean enrolOnly) {
         Instant now = AppTime.now().toInstant();
-        return Jwts.builder()
+        var builder = Jwts.builder();
+        if (enrolOnly) builder.claim("enrol", true);
+        return builder
                 .header().keyId(keyId).and()
                 .issuer(ISSUER)
                 .subject(userId.toString())
@@ -92,7 +101,8 @@ public class JwtService {
                 claims.get("role", String.class),
                 amr == null ? List.of() : amr,
                 authTime == null ? null : Instant.ofEpochSecond(authTime.longValue()),
-                claims.getId());
+                claims.getId(),
+                Boolean.TRUE.equals(claims.get("enrol", Boolean.class)));
     }
 
     /**

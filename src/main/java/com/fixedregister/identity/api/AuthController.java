@@ -54,8 +54,13 @@ public class AuthController {
                                                            HttpServletRequest http, HttpServletResponse response) {
         AuthService.SignedIn signedIn = authService.login(request, http);
         cookies.setRefresh(response, signedIn.refreshToken());
-        return ResponseEntity.ok(ApiResponse.success(signedIn.response().isMfaChallenge()
-                ? "Enter the code from your authenticator app." : "Signed in", HttpStatus.OK, signedIn.response()));
+        return ResponseEntity.ok(ApiResponse.success(message(signedIn.response()), HttpStatus.OK, signedIn.response()));
+    }
+
+    static String message(AuthResponse response) {
+        if (response.isMfaChallenge()) return "Enter the code from your authenticator app.";
+        if (response.isEnrolOnly()) return "Your organisation requires two-factor authentication. Set it up to continue.";
+        return "Signed in";
     }
 
     @PostMapping("/mfa/verify")
@@ -92,6 +97,7 @@ public class AuthController {
         String message = switch (result.outcome()) {
             case SIGNED_IN -> "Signed in";
             case MFA_REQUIRED -> "Enter the code from your authenticator app.";
+            case MFA_ENROLMENT_REQUIRED -> "Your organisation requires two-factor authentication. Set it up to continue.";
             case LINK_REQUIRED -> "An account with this email exists. Confirm it to link your sign-in.";
             case SIGNUP_DETAILS_REQUIRED -> "Tell us your organisation name and region to finish signing up.";
         };

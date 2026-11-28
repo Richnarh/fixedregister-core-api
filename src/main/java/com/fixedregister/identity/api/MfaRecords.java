@@ -26,9 +26,19 @@ public final class MfaRecords {
     public record CodeRequest(@NotBlank @Size(max = 20) String code) {
     }
 
-    /** Recovery codes are returned once, when they are made. */
+    /**
+     * Confirm a new authenticator with its first {@code code}. When it replaces one (a new phone), also send
+     * {@code currentCode}: a code from the current authenticator, or a recovery code if the phone is lost.
+     */
+    public record ConfirmTotpRequest(@NotBlank @Size(max = 20) String code, @Size(max = 20) String currentCode) {
+    }
+
+    /**
+     * Recovery codes are returned once, when they are made. {@code auth} is set when the confirmation completed a
+     * sign-in that the organisation's 2FA policy held for enrolment.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TotpConfirmed(UUID factorId, List<String> recoveryCodes) {
+    public record TotpConfirmed(UUID factorId, List<String> recoveryCodes, AuthRecords.AuthResponse auth) {
     }
 
     public record RecoveryCodes(List<String> recoveryCodes) {

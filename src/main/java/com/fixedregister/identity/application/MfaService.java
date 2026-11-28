@@ -73,15 +73,9 @@ public class MfaService {
 
     @Transactional
     public TotpSetup startTotp() {
+        // with an authenticator already confirmed this stages its replacement (a new phone); confirming the new one
+        // needs a code from the current one or a recovery code, and swaps them
         AppUser user = cs.getById(AppUser.class, RequestContext.requireRecentAuth().userId());
-        boolean hasConfirmed = MfaFactor.query(cs.getEm())
-                .where(MfaFactor._userId, user.getId())
-                .andWhere(MfaFactor._type, MfaFactor.Type.TOTP)
-                .andWhereIsNotNull(MfaFactor._confirmedAt)
-                .count() > 0;
-        if (hasConfirmed) {
-            throw new ApiError(HttpStatus.CONFLICT, "You already have an authenticator app. Remove it first to set up another.", "TOTP_EXISTS");
-        }
         // an earlier unfinished setup is replaced
         MfaFactor.query(cs.getEm())
                 .where(MfaFactor._userId, user.getId())
@@ -100,8 +94,20 @@ public class MfaService {
 
     /** Confirms the authenticator with a first code; switches 2FA on. Recovery codes come back the first time only. */
     @Transactional(noRollbackFor = ApiError.class)
-    public TotpConfirmed confirmTotp(String code) {
-        AppUser user = cs.getById(AppUser.class, RequestContext.requireRecentAuth().userId());
+    public TotpConfirmed confirmTotp(String code, String currentCode) {
+        RequestContext ctx = RequestContext.requireRecentAuth();
+        AppUser user = cs.getById(AppUser.class, ctx.userId());
+        List<MfaFactor> current = MfaFactor.query(cs.getEm())
+                .where(MfaFactor._userId, user.getId())
+                .andWhere(MfaFactor._type, MfaFactor.Type.TOTP)
+                .andWhereIsNotNull(MfaFactor._confirmedAt)
+                .list();
+        if (!current.isEmpty()) {
+            if (JavaUtils.trimToNull(currentCode) == null) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Enter a code from your current authenticator, or a recovery code.", "CURRENT_CODE_REQUIRED");
+            }
+            requireCodeOrRecovery(user, currentCode, ctx.organisationId());
+        }
         MfaFactor factor = MfaFactor.query(cs.getEm())
                 .where(MfaFactor._userId, user.getId())
                 .andWhere(MfaFactor._type, MfaFactor.Type.TOTP)
@@ -120,6 +126,7 @@ public class MfaService {
         factor.setLastUsedStep(step.getAsLong());
         factor.setLastUsedAt(AppTime.now());
         cs.save(factor);
+        current.forEach(cs::delete);
         boolean firstFactor = !user.isMfaEnabled();
         user.setMfaEnabled(true);
         cs.save(user);
@@ -127,9 +134,12 @@ public class MfaService {
         // sessions started without the second factor end: every device signs in again with it
         tokens.revokeAllOf(user.getId());
         cs.flush();
-        audit.record(CurrentUser.organisationId(), user.getId(), "MFA_ENROLLED", "app_user", user.getId(), Map.of("type", "TOTP"));
-        mailer.sendSecurityNotice(user.getEmail(), user.getFullName(), "Two-factor authentication was turned on for your account.");
-        return new TotpConfirmed(factor.getId(), codes);
+        audit.record(ctx.organisationId(), user.getId(), current.isEmpty() ? "MFA_ENROLLED" : "MFA_REPLACED", "app_user",
+                user.getId(), Map.of("type", "TOTP"));
+        mailer.sendSecurityNotice(user.getEmail(), user.getFullName(), current.isEmpty()
+                ? "Two-factor authentication was turned on for your account."
+                : "Your authenticator app was replaced; the old one no longer works.");
+        return new TotpConfirmed(factor.getId(), codes, null);
     }
 
     /** New recovery codes (the old ones stop working); needs a recent sign-in and a current code. */
@@ -161,6 +171,10 @@ public class MfaService {
                 .andWhere(MfaFactor._userId, user.getId())
                 .execute();
         if (factor == null) throw new ApiError(HttpStatus.NOT_FOUND, "Factor not found with id: " + factorId, "NOT_FOUND");
+        if (factor.isConfirmed() && confirmedFactors(user.getId()) <= 1 && requiredByPolicy(user.getId())) {
+            throw new ApiError(HttpStatus.CONFLICT, "An organisation you belong to requires two-factor authentication. "
+                    + "Add another authenticator before removing this one.", "MFA_REQUIRED_BY_POLICY");
+        }
         if (factor.isConfirmed()) requireCodeOrRecovery(user, code, ctx.organisationId());
         cs.delete(factor);
         cs.flush();
@@ -334,6 +348,20 @@ public class MfaService {
                 .where(RecoveryCode._userId, userId)
                 .andWhereIsNull(RecoveryCode._usedAt)
                 .count();
+    }
+
+    /**
+     * Whether any organisation the person is an active member of requires two-factor authentication for their role.
+     * Their memberships and organisations are readable through the own_memberships and org_switcher policies.
+     */
+    private boolean requiredByPolicy(UUID userId) {
+        Long count = cs.sql("""
+                        SELECT count(*) FROM membership m JOIN organisation o ON o.id = m.organisation_id
+                        WHERE m.user_id = :user AND m.status = 'ACTIVE' AND o.status = 'ACTIVE'
+                          AND (o.mfa_policy = 'EVERYONE' OR (o.mfa_policy = 'ADMINS' AND m.role_code IN ('OWNER', 'ADMIN')))""")
+                .param("user", userId)
+                .scalar(Long.class);
+        return count != null && count > 0;
     }
 
     private long confirmedFactors(UUID userId) {
