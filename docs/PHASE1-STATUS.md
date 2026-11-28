@@ -8,12 +8,12 @@ Deviations made on purpose are listed at the end.
 
 | # | Criterion | Status |
 |---|---|---|
-| 1 | Organisations A and B fully isolated; automated cross-tenant suite | **Partial**: RLS at database level (`RowLevelSecurityTest`) and hand-written API checks (`ApiFlowTest`, `MembersAndInvitationsTest`). The generated suite that calls every OpenAPI endpoint with A's token and B's ids is not built. No staging yet. |
+| 1 | Organisations A and B fully isolated; automated cross-tenant suite | **Done** in code: RLS at database level (`RowLevelSecurityTest`) and the generated API suite over every OpenAPI endpoint with an id (`CrossTenantApiTest`: A's token, B's ids, 404, B unchanged). No staging yet. |
 | 2 | Sign up with email/password, Google or Apple → new organisation, default branch, Owner | **Done** (Google and Apple verified against a fake key server in tests; real client ids still to be registered) |
 | 3 | Owner completes the wizard: phone, 2FA, 3-level tree, invite a user who accepts | **Partial**: 2FA (authenticator app and recovery codes), tree and invite/accept done; phone verification and `GET /setup/progress` not started. |
 | 4 | Owner requires 2FA for Admins; enrol-only token at next sign-in | **Done** (`TwoFactorPolicyTest`) |
 | 5 | Branch-limited user sees only their subtree, lands in it; every member has a home branch | **Done** |
-| 6 | Every create, update and delete in the audit log with actor, time, IP, changed values | **Partial**: explicit entries for organisation, branch, membership, invitation and sign-in actions; the Hibernate listener that records every change is not built. |
+| 6 | Every create, update and delete in the audit log with actor, time, IP, changed values | **Done** for organisation data (Hibernate listener, `{ field: [old, new] }`, `@AuditIgnore` secrets), plus explicit security events (`AuditLogTest`). |
 | 7 | Platform admin verifies an organisation but cannot open its data without a support grant | **Not started** (grants and policies for `asset_platform` exist in V7) |
 | 8 | CI builds, tests and deploys to staging on merge to main | **Partial**: workflow in `.github/workflows/api.yml`; staging server, secrets and Nginx not set up. |
 
@@ -39,7 +39,8 @@ Deviations made on purpose are listed at the end.
 - Done: sign-up in one transaction with audit entry; password ≥ 10 characters and a common-password list (small list: extend before production); Argon2id; verification code and link (24 h); signed in straight away; inviting blocked until the email is verified; RS256 access tokens (15 min, `sub`, `org`, `mbr`, `role`, `amr`, `auth_time`, `jti`, `kid`); refresh tokens (256-bit, SHA-256 stored, 30-day sliding, rotation, family revoked on reuse, HttpOnly Secure SameSite=Strict cookie on `/api/v1/auth`, `X-Requested-With` required); switch organisation; lockout after 10 failures for 15 minutes; email codes 3 per 15 minutes; sessions list and revoke (at `/auth/sessions`, see deviations).
 - Done: Google and Apple sign-in and sign-up (ID tokens checked against the providers' JWKS for signature, issuer, audience, expiry and verified email; Apple private relay flagged; name taken on Apple's first sign-in); `LINK_REQUIRED` with confirmation by password or emailed code; `SIGNUP_DETAILS_REQUIRED`; two-step sign-in: every path (password, Google, Apple, link confirmation, accepting an invitation) returns `{ mfaRequired, challengeId, methods }` for a person with 2FA, and only `POST /auth/mfa/verify` with an authenticator or recovery code issues tokens (challenge: 5 minutes, 5 attempts, single use; `amr` gets `mfa`).
 - Partial: re-confirmation is "signed in within 10 minutes" (plus a current code for 2FA changes); no password re-entry path yet.
-- Not started: password reset, per-IP rate limits (5/min sign-in, 3/h sign-up), a grace window for refresh retries, ID-token nonces.
+- Done also: password reset (`POST /auth/password/forgot`, `/auth/password/reset`: 6-digit code or link, 1 hour, 5 attempts per code, 3 codes per 15 minutes, the same answer for unknown emails; a reset revokes every refresh token and refuses access tokens issued before it, keeps the sign-in lock, and caps wrong codes at 20 a day per person); rate limits shared across instances (`rate_limit_hit`, one locked check per bucket, applied before the request's transaction): sign-in 5 per minute per IP and email and 30 per minute per IP, sign-up 3 per hour per IP, reset requests 10 per hour per IP; emails are sent off the request thread, so timing reveals nothing; the common-password check (a word rule over 179 common words padded with digits or symbols, doubled or in leetspeak, plus 287 exact patterns such as digit runs and keyboard walks).
+- Not started: a grace window for refresh retries, ID-token nonces.
 
 ### Setup wizard, phone verification and 2FA
 - Done: authenticator app (160-bit secret encrypted with AES-256-GCM, `otpauth://` URI and key, ±1 step, codes never replayed), 10 single-use recovery codes shown once and regenerable, removing a factor (recent sign-in and a current code; the last one turns 2FA off), `GET /me/mfa`.
@@ -53,7 +54,8 @@ Deviations made on purpose are listed at the end.
 
 ### Audit log, platform admin and support access
 - Done: append-only table and writer; entries for the actions above and `REFRESH_TOKEN_REUSED`.
-- Not started: Hibernate listener with `@AuditIgnore`; sign-in failure, lock and 2FA events; `GET /audit-log` with filters and CSV; platform admin accounts, sign-in, organisation list, verification review, suspend/reactivate; support grants and sessions.
+- Done also: the Hibernate listener records every insert, update and delete of organisation data in the same transaction (`BRANCH_CREATE`, `MEMBERSHIP_UPDATE`, ...; `@AuditIgnore` values appear as `"changed"`); security events `SIGN_IN`, `SIGN_IN_FAILED`, `ACCOUNT_LOCKED`, `PASSWORD_RESET`, `MFA_ENROLLED`, `MFA_REPLACED`, `MFA_REMOVED`, `RECOVERY_CODE_USED`, `REFRESH_TOKEN_REUSED`, `SECURITY_POLICY_CHANGED`, `OWNERSHIP_TRANSFERRED` (events about a person go to every organisation they belong to); `GET /audit-log` (date, user, action, entity type and id filters) and `GET /audit-log/export` (CSV, at most 50,000 rows, formula-safe cells).
+- Not started: platform admin accounts, sign-in, organisation list, verification review, suspend/reactivate; support grants and sessions.
 
 ### API endpoints
 
@@ -61,7 +63,7 @@ Deviations made on purpose are listed at the end.
 |---|---|
 | `POST /auth/signup`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/switch-organisation`, `/auth/email/verify`, `/auth/email/resend` | Done (login without MFA challenge) |
 | `POST /auth/mfa/verify`, `/auth/google`, `/auth/apple`, `/auth/link/confirm` | Done |
-| `POST /auth/password/forgot`, `/auth/password/reset` | Not started |
+| `POST /auth/password/forgot`, `/auth/password/reset` | Done |
 | `GET, PATCH /me`, `GET /me/organisations`, `PUT /me/active-branch` | Done |
 | `GET, DELETE /me/sessions[/{id}]` | Done, at `/auth/sessions` |
 | `POST /me/mfa/totp/setup`, `/me/mfa/totp/confirm`, `/me/mfa/recovery-codes`, `DELETE /me/mfa/{factorId}` | Done (plus `GET /me/mfa`) |
@@ -74,14 +76,15 @@ Deviations made on purpose are listed at the end.
 | `GET, POST /invitations`, `DELETE /invitations/{id}`, `POST /invitations/{id}/resend`, `POST /invitations/accept` | Done |
 | `GET /invitations/accept?token=` | Done as `POST /invitations/preview` (see deviations) |
 | `GET /roles`, `GET /reference/regions` | Done |
-| `GET /audit-log`, `/support-grants*`, `/platform/*` | Not started |
+| `GET /audit-log` | Done (plus `GET /audit-log/export` for CSV) |
+| `/support-grants*`, `/platform/*` | Not started |
 
 ### Angular web app
 - Not started (separate `asset-web` repository).
 
 ### Testing and security checklist
 - Done: unit tests for ltree maths and scope; integration tests on a real PostgreSQL 16 (embedded, started by the tests) connected as `asset_app`; database-level cross-tenant suite; refresh rotation and reuse; cookie flags; CORS limited to the app origin; `asset_app` not owner and no BYPASSRLS; `audit_log` not updatable; secrets never in Git.
-- Done also: Google and Apple tokens tested against a local fake key server (signature, audience, issuer, expiry, unverified email).
+- Done also: Google and Apple tokens tested against a local fake key server (signature, audience, issuer, expiry, unverified email); the generated cross-tenant API suite; a test that every route not on the public list answers 401 without a token or with a bad one (`SecurityRoutesTest`).
 - Not started: generated API cross-tenant suite, WireMock fakes for SMS and email, Playwright, Dependabot and OWASP dependency-check, infrastructure items (TLS, headers via Nginx, backups).
 
 ## Deviations made on purpose
@@ -93,4 +96,6 @@ Deviations made on purpose are listed at the end.
 - **Invitation preview is `POST /invitations/preview`** with the token in the body, not `GET ...?token=`: query strings end up in access logs and Referer headers.
 - **TOTP** uses the RFC 6238 code carried over from Bluekios instead of the dev.samstevens.totp library.
 - **Invitation links carry the organisation id** (`<orgId>.<secret>`), so accepting before sign-in works under row-level security without any bypass.
+- **Common passwords**: a word rule plus a pattern list rather than a downloaded breach corpus (no network access while building); adding a public top-100k list is a one-file change to `security/common-passwords.txt`.
+- **Rate limits** use a shared database table (as Bluekios does) instead of bucket4j, so every API instance sees the same counts.
 - **Tests use an embedded PostgreSQL 16** (zonky, as Bluekios does) instead of an installed one or a CI service.

@@ -137,8 +137,6 @@ public class InvitationService {
         String token = issueToken(invitation);
         cs.save(invitation);
         cs.flush();
-        audit.record(org, inviter.getId(), "INVITATION_SENT", "invitation", invitation.getId(),
-                Map.of("email", email, "role", role, "homeBranchId", request.homeBranchId().toString()));
         send(invitation, inviter, token);
         return view(invitation, rules.branchRefs(allBranchIds(invitation)), AppTime.now());
     }
@@ -171,7 +169,6 @@ public class InvitationService {
         invitation.setRevokedAt(AppTime.now());
         cs.save(invitation);
         cs.flush();
-        audit.record(invitation.getOrganisationId(), CurrentUser.id(), "INVITATION_REVOKED", "invitation", invitation.getId(), null);
     }
 
     // ---- accepting (public, by token)

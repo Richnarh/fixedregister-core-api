@@ -43,6 +43,20 @@ public class Mailer {
                 .send());
     }
 
+    /** A password reset code and link, valid 1 hour. */
+    public void sendPasswordReset(String to, String fullName, String code, String linkToken) {
+        String link = appUrl + "/reset?token=" + linkToken;
+        if (logCodes) log.info("[local] reset code for {}: {} ({})", to, code, link);
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("Reset your password")
+                .textContent("Hello " + name + ",\n\nYour password reset code is " + code + ".\n\nOr open this link: " + link
+                        + "\n\nThe code and link are valid for 1 hour. If you didn't ask for this, ignore this email: "
+                        + "your password stays the same.")
+                .send());
+    }
+
     /** The code that confirms linking a Google or Apple account to an existing account. */
     public void sendLinkCode(String to, String fullName, String providerName, String code) {
         if (logCodes) log.info("[local] link code for {}: {}", to, code);
@@ -80,15 +94,22 @@ public class Mailer {
                 .send());
     }
 
+    /** Sends on a small background pool: no request waits for the mail server. */
+    private static final java.util.concurrent.ExecutorService SENDER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "mail-sender");
+        t.setDaemon(true);
+        return t;
+    });
+
     private static void afterCommit(Runnable send) {
-        Runnable guarded = () -> {
+        Runnable guarded = () -> SENDER.execute(() -> {
             try {
                 send.run();
             } catch (RuntimeException e) {
                 // after commit: the change is saved, so a mail failure must not turn the response into an error
                 log.warn("Email could not be sent ({}): {}", e instanceof EmailSendException ? "send" : e.getClass().getSimpleName(), e.getMessage());
             }
-        };
+        });
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

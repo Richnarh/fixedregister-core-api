@@ -133,8 +133,6 @@ public class BranchService {
         branch.setParentId(parent == null ? null : parent.getId());
         placeInTree(branch, parent);
         cs.save(branch);
-        audit.record(org, CurrentUser.id(), "BRANCH_CREATED", "branch", branch.getId(),
-                Map.of("name", branch.getName(), "parentId", String.valueOf(branch.getParentId())));
         return toDto(branch);
     }
 
@@ -156,10 +154,6 @@ public class BranchService {
         if (dto.getName() != null && dto.getName().isBlank()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Enter the branch name.", "NAME_REQUIRED");
         }
-        Map<String, Object> changes = new LinkedHashMap<>();
-        if (dto.getName() != null && !dto.getName().trim().equals(branch.getName())) {
-            changes.put("name", List.of(branch.getName(), dto.getName().trim()));
-        }
         JavaUtils.copyNonNull(dto, branch, BranchDTO.READ_ONLY);
         // an empty code clears it
         if (dto.getCode() != null && dto.getCode().isBlank()) branch.setCode(null);
@@ -167,8 +161,6 @@ public class BranchService {
         checkReferences(branch, branch.getId());
         cs.save(branch);
         cs.flush();
-        audit.record(branch.getOrganisationId(), CurrentUser.id(), "BRANCH_UPDATED", "branch", branch.getId(),
-                changes.isEmpty() ? null : changes);
         return toDto(branch);
     }
 
@@ -274,7 +266,6 @@ public class BranchService {
         branch.setClosedAt(AppTime.now());
         cs.save(branch);
         cs.flush();
-        audit.record(branch.getOrganisationId(), CurrentUser.id(), "BRANCH_CLOSED", "branch", branch.getId(), null);
         return toDto(branch);
     }
 
@@ -291,7 +282,6 @@ public class BranchService {
         branch.setClosedAt(null);
         cs.save(branch);
         cs.flush();
-        audit.record(branch.getOrganisationId(), CurrentUser.id(), "BRANCH_REOPENED", "branch", branch.getId(), null);
         return toDto(branch);
     }
 

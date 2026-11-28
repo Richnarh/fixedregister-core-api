@@ -22,6 +22,7 @@ public class MfaFactor extends BaseModel {
     @Column(name = "type", nullable = false)
     private Type type;
 
+    @com.fixedregister.audit.AuditIgnore
     @Column(name = "secret_encrypted")
     private byte[] secretEncrypted;
 

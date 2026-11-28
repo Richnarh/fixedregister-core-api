@@ -1,0 +1,8 @@
+# Test-only overrides (loaded on top of src/main/resources/application.yml). The suites sign in and sign up many
+# times from one address; SecurityRoutesTest sets the real limits back for itself.
+auth:
+  rate-limits:
+    signin-per-minute: 10000
+    signin-per-ip-per-minute: 10000
+    signup-per-hour: 10000
+    password-reset-per-hour: 10000

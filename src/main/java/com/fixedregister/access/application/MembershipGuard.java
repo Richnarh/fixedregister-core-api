@@ -21,6 +21,8 @@ public class MembershipGuard {
     public static final String MFA_ENROLMENT_REQUIRED = "MFA_ENROLMENT_REQUIRED";
     /** The organisation requires two-factor authentication and this session did not pass it: sign in again. */
     public static final String MFA_REQUIRED = "MFA_REQUIRED";
+    /** Every session of the person was ended (a password reset): sign in again. */
+    public static final String SESSION_ENDED = "SESSION_ENDED";
 
     private final CrudService cs;
 
@@ -39,11 +41,17 @@ public class MembershipGuard {
         if (organisation == null) return ACCESS_REVOKED;
         if (organisation.getStatus() == Organisation.Status.SUSPENDED) return ORGANISATION_SUSPENDED;
         if (!membership.getRoleCode().equals(ctx.role())) return PERMISSIONS_CHANGED;
+        com.fixedregister.identity.domain.AppUser person = cs.findById(com.fixedregister.identity.domain.AppUser.class, ctx.userId()).orElse(null);
+        if (person == null || person.getStatus() == com.fixedregister.identity.domain.AppUser.Status.DISABLED) return ACCESS_REVOKED;
+        // every session ended (a password reset): tokens issued before it stop now, not at their expiry
+        if (person.getSessionsRevokedAt() != null && (ctx.issuedAt() == null
+                || ctx.issuedAt().isBefore(person.getSessionsRevokedAt().toInstant()))) {
+            return SESSION_ENDED;
+        }
         // a covered session that did not pass 2FA (policy turned on, a new role, or a session from before enrolment)
         // ends at its next request
         if (!ctx.enrolOnly() && organisation.getMfaPolicy().covers(membership.getRoleCode()) && !ctx.amr().contains("mfa")) {
-            com.fixedregister.identity.domain.AppUser user = cs.findById(com.fixedregister.identity.domain.AppUser.class, ctx.userId()).orElse(null);
-            return user != null && user.isMfaEnabled() ? MFA_REQUIRED : MFA_ENROLMENT_REQUIRED;
+            return person.isMfaEnabled() ? MFA_REQUIRED : MFA_ENROLMENT_REQUIRED;
         }
         return null;
     }

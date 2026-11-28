@@ -56,6 +56,13 @@ If one of these classes is missing something you need, improve the class. Don't 
 - Methods that throw `ApiError` inside a `noRollbackFor = ApiError.class` transaction must carry the same rule,
   or the shared transaction is marked rollback-only and the client gets a 500.
 
+## Audit and limits
+
+- Data changes of organisation records are logged by `EntityAuditListener` (field diffs); mark secrets
+  `@AuditIgnore`. Write explicit `audit.record(...)` only for what the listener cannot see (native bulk SQL, semantic
+  events such as `OWNERSHIP_TRANSFERRED`) and security events (`AuditService.recordForUser`).
+- Rate limits (`AuthLimits` / `RateLimiter`) run in the controller, before the service's transaction opens.
+
 ## API conventions
 
 - Paths under `/api/v1`; responses are `ApiResponse<T>` (`success`, `message`, `statusCode`, `data`, `error`).

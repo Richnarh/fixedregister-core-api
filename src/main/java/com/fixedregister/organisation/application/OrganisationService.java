@@ -102,8 +102,6 @@ public class OrganisationService {
         organisation.setRegionCode(organisation.getRegionCode().trim().toUpperCase(Locale.ROOT));
         cs.save(organisation);
         cs.flush();
-        audit.record(organisation.getId(), CurrentUser.id(), "ORGANISATION_UPDATED", "organisation", organisation.getId(),
-                changes.isEmpty() ? null : changes);
         return toDto(organisation);
     }
 

@@ -26,6 +26,14 @@ public final class AuthRecords {
     public record LoginRequest(@NotBlank @Email String email, @NotBlank String password) {
     }
 
+    public record ForgotPasswordRequest(@NotBlank @Email @Size(max = 254) String email) {
+    }
+
+    /** The link's {@code token}, or the {@code email} and the emailed {@code code}; and the new password. */
+    public record ResetPasswordRequest(@Size(max = 128) String token, @Email @Size(max = 254) String email,
+                                       @Size(max = 6) String code, @NotBlank @Size(max = 128) String password) {
+    }
+
     public record SwitchOrganisationRequest(@NotNull UUID organisationId) {
     }
 

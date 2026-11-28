@@ -30,6 +30,7 @@ public class AppUser extends BaseModel {
     private OffsetDateTime phoneVerifiedAt;
 
     /** Null for accounts that only sign in with Google or Apple. Never serialised. */
+    @com.fixedregister.audit.AuditIgnore
     @Column(name = "password_hash")
     private String passwordHash;
 
@@ -49,6 +50,18 @@ public class AppUser extends BaseModel {
 
     @Column(name = "last_login_at")
     private OffsetDateTime lastLoginAt;
+
+    /** Access tokens issued before this are refused (set by a password reset). */
+    @Column(name = "sessions_revoked_at")
+    private OffsetDateTime sessionsRevokedAt;
+
+    public OffsetDateTime getSessionsRevokedAt() {
+        return sessionsRevokedAt;
+    }
+
+    public void setSessionsRevokedAt(OffsetDateTime sessionsRevokedAt) {
+        this.sessionsRevokedAt = sessionsRevokedAt;
+    }
 
     public boolean isEmailVerified() {
         return emailVerifiedAt != null;

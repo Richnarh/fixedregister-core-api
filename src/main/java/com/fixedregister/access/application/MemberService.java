@@ -114,7 +114,6 @@ public class MemberService {
             throw new ApiError(HttpStatus.CONFLICT, "This member was changed by someone else. Reload and try again.", "VERSION_CONFLICT");
         }
         boolean self = member.getId().equals(CurrentUser.membershipId());
-        Map<String, Object> changes = new LinkedHashMap<>();
 
         if (request.roleCode() != null && !request.roleCode().equalsIgnoreCase(member.getRoleCode())) {
             if (self) throw cannotChangeSelf();
@@ -122,7 +121,6 @@ public class MemberService {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "Hand ownership to another member first.", "USE_OWNERSHIP_TRANSFER");
             }
             String role = rules.checkAssignableRole(request.roleCode());
-            changes.put("role", List.of(member.getRoleCode(), role));
             member.setRoleCode(role);
         }
         if (request.status() != null && request.status() != member.getStatus()) {
@@ -133,7 +131,6 @@ public class MemberService {
             if (Role.OWNER.equals(member.getRoleCode())) {
                 throw new ApiError(HttpStatus.CONFLICT, "The Owner cannot be suspended.", "LAST_OWNER");
             }
-            changes.put("status", List.of(member.getStatus().name(), request.status().name()));
             member.setStatus(request.status());
         }
 
@@ -145,20 +142,15 @@ public class MemberService {
             List<UUID> wanted = request.branchIds() != null ? request.branchIds() : rules.extraBranchIds(member.getId());
             List<UUID> extras = rules.checkBranches(home, scope, wanted);
             if (!home.equals(member.getHomeBranchId())) {
-                changes.put("homeBranchId", List.of(member.getHomeBranchId().toString(), home.toString()));
                 member.setHomeBranchId(home);
             }
-            if (scope != member.getBranchScope()) changes.put("branchScope", List.of(member.getBranchScope().name(), scope.name()));
             member.setBranchScope(scope);
             rules.replaceBranches(member, extras);
-            changes.put("branchIds", extras.stream().map(UUID::toString).toList());
         }
 
         cs.save(member);
         cs.flush();
         if (member.getStatus() == Membership.Status.SUSPENDED) endSessions(member);
-        audit.record(member.getOrganisationId(), CurrentUser.id(), "MEMBER_UPDATED", "membership", member.getId(),
-                changes.isEmpty() ? null : changes);
         return get(member.getId());
     }
 
@@ -176,7 +168,6 @@ public class MemberService {
         cs.save(member);
         cs.flush();
         endSessions(member);
-        audit.record(member.getOrganisationId(), CurrentUser.id(), "MEMBER_REMOVED", "membership", member.getId(), null);
     }
 
     /**

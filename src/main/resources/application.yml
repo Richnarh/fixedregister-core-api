@@ -91,6 +91,15 @@ auth:
   mfa:
     # 32+ characters; encrypts authenticator secrets (AES-256-GCM). Required in staging and production.
     encryption-key: ${MFA_ENCRYPTION_KEY:}
+  rate-limits:
+    # per IP and email, per minute
+    signin-per-minute: 5
+    # per IP across all emails, per minute (one address trying many accounts)
+    signin-per-ip-per-minute: 30
+    # per IP, per hour
+    signup-per-hour: 3
+    # forgot and reset requests per IP, per hour
+    password-reset-per-hour: 10
   access-token-ttl: PT15M
   refresh-token-ttl: P30D
   refresh-cookie:

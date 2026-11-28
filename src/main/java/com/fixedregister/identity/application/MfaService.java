@@ -45,6 +45,18 @@ public class MfaService {
     private final TokenService tokens;
     private final com.fixedregister.notification.Mailer mailer;
     private final String issuer;
+    /** Set after construction: AuthService depends on this service too. */
+    private FailureCounter failures;
+
+    /** Counts a failed sign-in (AuthService), without a constructor cycle. */
+    public interface FailureCounter {
+        void countFailure(AppUser user, OffsetDateTime now, String method);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setFailureCounter(@org.springframework.context.annotation.Lazy FailureCounter failures) {
+        this.failures = failures;
+    }
 
     public MfaService(CrudService cs, SecretBox secrets, AuditService audit, TokenService tokens,
                       com.fixedregister.notification.Mailer mailer,
@@ -249,14 +261,7 @@ public class MfaService {
             challenge.setAttempts(challenge.getAttempts() + 1);
             cs.save(challenge);
             // across challenges too: a known password must not allow unlimited guesses at the second factor
-            int failures = user.getFailedLogins() + 1;
-            if (failures >= AuthService.MAX_FAILED_LOGINS) {
-                user.setFailedLogins(0);
-                user.setLockedUntil(now.plus(AuthService.LOCK_DURATION));
-            } else {
-                user.setFailedLogins(failures);
-            }
-            cs.save(user);
+            failures.countFailure(user, now, "mfa");
             throw wrong;
         }
         challenge.setUsedAt(now);

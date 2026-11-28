@@ -41,6 +41,7 @@ public class Invitation extends OrganisationRecord {
     private Membership.BranchScope branchScope = Membership.BranchScope.SELECTED;
 
     public static final String _tokenHash = "tokenHash";
+    @com.fixedregister.audit.AuditIgnore
     @Column(name = "token_hash", nullable = false, unique = true)
     private String tokenHash;
 

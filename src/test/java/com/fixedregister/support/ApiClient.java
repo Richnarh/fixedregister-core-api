@@ -69,7 +69,8 @@ public final class ApiClient {
             if (token != null) b.header("Authorization", "Bearer " + token);
             if (refreshCookie != null) b.header("Cookie", "asset_rt=" + refreshCookie);
             HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            JsonNode json = r.body() == null || r.body().isBlank() ? JSON.createObjectNode() : JSON.readTree(r.body());
+            String text = r.body() == null ? "" : r.body().trim();
+            JsonNode json = text.startsWith("{") || text.startsWith("[") ? JSON.readTree(text) : JSON.createObjectNode();
             return new Response(r.statusCode(), json, r);
         } catch (IOException e) {
             throw new IllegalStateException(e);

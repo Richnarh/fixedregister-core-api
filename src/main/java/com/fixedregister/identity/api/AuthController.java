@@ -29,18 +29,25 @@ public class AuthController {
     private final OAuthService oauthService;
     private final MeService meService;
     private final AuthCookies cookies;
+    private final com.fixedregister.identity.application.PasswordResetService passwordResets;
+    private final com.fixedregister.identity.application.AuthLimits limits;
 
-    public AuthController(AuthService authService, OAuthService oauthService, MeService meService, AuthCookies cookies) {
+    public AuthController(AuthService authService, OAuthService oauthService, MeService meService, AuthCookies cookies,
+                          com.fixedregister.identity.application.PasswordResetService passwordResets,
+                          com.fixedregister.identity.application.AuthLimits limits) {
         this.authService = authService;
         this.oauthService = oauthService;
         this.meService = meService;
         this.cookies = cookies;
+        this.passwordResets = passwordResets;
+        this.limits = limits;
     }
 
     @PostMapping("/signup")
     @Operation(summary = "Sign up with email and password, creating the organisation")
     public ResponseEntity<ApiResponse<AuthResponse>> signup(@Valid @RequestBody SignupRequest request,
                                                             HttpServletRequest http, HttpServletResponse response) {
+        limits.signup(http);
         AuthService.SignedIn signedIn = authService.signup(request, http);
         cookies.setRefresh(response, signedIn.refreshToken());
         return new ResponseEntity<>(
@@ -52,6 +59,7 @@ public class AuthController {
     @Operation(summary = "Sign in with email and password")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest http, HttpServletResponse response) {
+        limits.signin(http, request.email());
         AuthService.SignedIn signedIn = authService.login(request, http);
         cookies.setRefresh(response, signedIn.refreshToken());
         return ResponseEntity.ok(ApiResponse.success(message(signedIn.response()), HttpStatus.OK, signedIn.response()));
@@ -103,6 +111,24 @@ public class AuthController {
         };
         if (result.refreshToken() != null) cookies.setRefresh(response, result.refreshToken());
         return ResponseEntity.ok(ApiResponse.success(message, HttpStatus.OK, result));
+    }
+
+    @PostMapping("/password/forgot")
+    @Operation(summary = "Email a password reset code and link (answers the same whether or not the email has an account)")
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request, HttpServletRequest http) {
+        limits.passwordReset(http);
+        passwordResets.forgot(request.email(), http);
+        return ResponseEntity.ok(ApiResponse.success("If the email has an account, a reset code is on its way.", HttpStatus.OK, null));
+    }
+
+    @PostMapping("/password/reset")
+    @Operation(summary = "Set a new password with the emailed link or code; signs out every device")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody ResetPasswordRequest request,
+                                                           HttpServletRequest http, HttpServletResponse response) {
+        limits.passwordReset(http);
+        passwordResets.reset(request.token(), request.email(), request.code(), request.password(), http);
+        cookies.clearRefresh(response);
+        return ResponseEntity.ok(ApiResponse.success("Password changed. Sign in with your new password.", HttpStatus.OK, null));
     }
 
     @PostMapping("/refresh")

@@ -54,7 +54,7 @@ public class JwtService {
 
     /** {@code enrolOnly}: the token may only set up two-factor authentication (the organisation requires it). */
     public record AccessClaims(UUID userId, UUID organisationId, UUID membershipId, String role,
-                               List<String> amr, Instant authTime, String jti, boolean enrolOnly) {
+                               List<String> amr, Instant authTime, String jti, boolean enrolOnly, Instant issuedAt) {
     }
 
     public Duration accessTokenTtl() {
@@ -71,6 +71,8 @@ public class JwtService {
         Instant now = AppTime.now().toInstant();
         var builder = Jwts.builder();
         if (enrolOnly) builder.claim("enrol", true);
+        // milliseconds: a reset ends tokens issued before it, even within the same second
+        builder.claim("iat_ms", now.toEpochMilli());
         return builder
                 .header().keyId(keyId).and()
                 .issuer(ISSUER)
@@ -102,7 +104,9 @@ public class JwtService {
                 amr == null ? List.of() : amr,
                 authTime == null ? null : Instant.ofEpochSecond(authTime.longValue()),
                 claims.getId(),
-                Boolean.TRUE.equals(claims.get("enrol", Boolean.class)));
+                Boolean.TRUE.equals(claims.get("enrol", Boolean.class)),
+                claims.get("iat_ms", Number.class) != null ? Instant.ofEpochMilli(claims.get("iat_ms", Number.class).longValue())
+                        : claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant());
     }
 
     /**

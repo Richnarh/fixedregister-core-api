@@ -42,7 +42,7 @@ import java.util.UUID;
  * organisation and person it acts on with {@link TenantSession#bind} before touching tenant tables.
  */
 @Service
-public class AuthService {
+public class AuthService implements MfaService.FailureCounter {
     /** The {@code amr} value of a session that passed two-factor authentication. */
     public static final String MFA = "mfa";
     static final int MAX_FAILED_LOGINS = 10;
@@ -176,14 +176,7 @@ public class AuthService {
             throw invalidCredentials();
         }
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            int failures = user.getFailedLogins() + 1;
-            if (failures >= MAX_FAILED_LOGINS) {
-                user.setFailedLogins(0);
-                user.setLockedUntil(now.plus(LOCK_DURATION));
-            } else {
-                user.setFailedLogins(failures);
-            }
-            cs.save(user);
+            countFailure(user, now, "password");
             throw invalidCredentials();
         }
         // the failure count and lock are cleared when the sign-in completes (after the second factor, if any)
@@ -475,14 +468,7 @@ public class AuthService {
         if (user.getPasswordHash() == null || user.getStatus() == AppUser.Status.DISABLED
                 || !passwordEncoder.matches(password, user.getPasswordHash())) {
             if (user.getPasswordHash() != null) {
-                int failures = user.getFailedLogins() + 1;
-                if (failures >= MAX_FAILED_LOGINS) {
-                    user.setFailedLogins(0);
-                    user.setLockedUntil(now.plus(LOCK_DURATION));
-                } else {
-                    user.setFailedLogins(failures);
-                }
-                cs.save(user);
+                countFailure(user, now, "password");
             }
             throw invalidCredentials();
         }
@@ -528,6 +514,26 @@ public class AuthService {
     }
 
     // ---- helpers
+
+    /**
+     * Counts a failed sign-in towards the lock (10 failures, 15 minutes) and writes the security events: a failed
+     * sign-in, and the lock when it happens, in every organisation of the person.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void countFailure(AppUser user, OffsetDateTime now, String method) {
+        int failures = user.getFailedLogins() + 1;
+        boolean locked = failures >= MAX_FAILED_LOGINS;
+        if (locked) {
+            user.setFailedLogins(0);
+            user.setLockedUntil(now.plus(LOCK_DURATION));
+        } else {
+            user.setFailedLogins(failures);
+        }
+        cs.save(user);
+        cs.flush();
+        audit.recordForUser(user.getId(), "SIGN_IN_FAILED", Map.of("method", method));
+        if (locked) audit.recordForUser(user.getId(), "ACCOUNT_LOCKED", Map.of("minutes", LOCK_DURATION.toMinutes()));
+    }
 
     /**
      * Every sign-in ends here, whatever proved the first factor (password, Google, Apple, a link confirmation, an

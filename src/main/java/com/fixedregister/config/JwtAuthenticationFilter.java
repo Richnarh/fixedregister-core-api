@@ -97,12 +97,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // PERMISSIONS_CHANGED: the web app refreshes silently and retries; MFA_ENROLMENT_REQUIRED: it signs in
             // again and gets an enrol-only token; the others sign the person out
             HttpStatus status = MembershipGuard.PERMISSIONS_CHANGED.equals(denial) || MembershipGuard.MFA_REQUIRED.equals(denial)
+                    || MembershipGuard.SESSION_ENDED.equals(denial)
                     || MembershipGuard.MFA_ENROLMENT_REQUIRED.equals(denial) ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN;
             write(response, status, switch (denial) {
                 case MembershipGuard.ORGANISATION_SUSPENDED -> "This organisation is suspended.";
                 case MembershipGuard.PERMISSIONS_CHANGED -> "Your permissions changed. Refreshing your session.";
                 case MembershipGuard.MFA_ENROLMENT_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again to set it up.";
                 case MembershipGuard.MFA_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again with your code.";
+                case MembershipGuard.SESSION_ENDED -> "Your session has ended. Sign in again.";
                 default -> "You no longer have access to this organisation.";
             }, denial);
             return;
@@ -112,7 +114,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static RequestContext toContext(JwtService.AccessClaims claims) {
         return new RequestContext(claims.userId(), claims.organisationId(), claims.membershipId(), claims.role(),
-                claims.amr(), claims.authTime(), claims.enrolOnly());
+                claims.amr(), claims.authTime(), claims.enrolOnly(), claims.issuedAt());
     }
 
     private void authenticate(RequestContext ctx) {
@@ -133,7 +135,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return null;
     }
 
-    boolean isPublic(String method, String path) {
+    public boolean isPublic(String method, String path) {
         for (String pattern : routeConfig.getSimple()) {
             if (pathMatcher.match(pattern, path)) return true;
         }

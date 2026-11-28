@@ -1,0 +1,157 @@
+package com.fixedregister;
+
+import com.fixedregister.identity.application.Totp;
+import com.fixedregister.notification.Mailer;
+import com.fixedregister.support.ApiClient;
+import com.fixedregister.support.ApiClient.Response;
+import com.fixedregister.support.TestDatabases;
+import org.junit.jupiter.api.*;
+import org.mockito.ArgumentCaptor;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockReset;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import tools.jackson.databind.JsonNode;
+
+import java.time.Instant;
+import java.util.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
+
+/**
+ * The generated cross-tenant suite (release blocker): every endpoint of the OpenAPI document that takes an id is
+ * called with organisation A's Owner token and organisation B's real ids. Every call must answer 404, and B's data
+ * must be unchanged afterwards. An endpoint whose id this suite cannot supply fails the test, so a new endpoint can
+ * never skip it: add its id to {@link #idsOfB}.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class CrossTenantApiTest {
+    private static final String PASSWORD = "correct horse battery";
+
+    @DynamicPropertySource
+    static void config(DynamicPropertyRegistry registry) {
+        String url = TestDatabases.create("asset_cross_tenant");
+        registry.add("spring.datasource.url", () -> url);
+        registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
+        registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
+        registry.add("spring.flyway.user", () -> "postgres");
+        registry.add("spring.flyway.password", () -> "postgres");
+        registry.add("auth.refresh-cookie.secure", () -> "false");
+    }
+
+    @LocalServerPort
+    int port;
+
+    @MockitoBean(reset = MockReset.NONE)
+    Mailer mailer;
+
+    ApiClient api;
+    String tokenA;
+    String tokenB;
+    String refreshB;
+    /** Path parameter values of organisation B, by the path's first segment and parameter name. */
+    final Map<String, String> idsOfB = new HashMap<>();
+
+    @BeforeAll
+    void twoOrganisations() {
+        api = new ApiClient(port);
+        tokenA = owner("Alpha", "a@cross.test").data().path("accessToken").asString();
+
+        Response b = owner("Bravo", "b@cross.test");
+        tokenB = b.data().path("accessToken").asString();
+        refreshB = b.refreshCookie().orElseThrow();
+        String headB = b.data().path("session").path("homeBranch").path("id").asString();
+        verifyEmail("b@cross.test", tokenB);
+        String branchB = api.post("/branches", tokenB, Map.of("name", "Bravo North", "type", "BRANCH", "parentId", headB))
+                .data().path("id").asString();
+        api.post("/invitations", tokenB, Map.of("email", "staff@cross.test", "roleCode", "VIEWER", "homeBranchId", branchB));
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(mailer, atLeastOnce()).sendInvitation(eq("staff@cross.test"), anyString(), anyString(), anyString(), link.capture());
+        String staffToken = api.post("/invitations/accept", null, Map.of("token", link.getValue(), "password", PASSWORD))
+                .data().path("accessToken").asString();
+        String memberB = api.get("/me", staffToken).data().path("membership").path("id").asString();
+        api.post("/invitations", tokenB, Map.of("email", "pending@cross.test", "roleCode", "VIEWER", "homeBranchId", branchB));
+        String invitationB = api.get("/invitations", tokenB).data().path("pageResult").get(0).path("id").asString();
+        String secret = api.post("/me/mfa/totp/setup", tokenB, null).data().path("secret").asString();
+        String factorB = api.get("/me/mfa", tokenB).data().path("factors").get(0).path("id").asString();
+        String sessionB = api.send("GET", "/auth/sessions", tokenB, null, b.refreshCookie().orElseThrow())
+                .data().get(0).path("id").asString();
+
+        idsOfB.put("branches/id", branchB);
+        idsOfB.put("members/id", memberB);
+        idsOfB.put("invitations/id", invitationB);
+        idsOfB.put("me/factorId", factorB);
+        idsOfB.put("auth/id", sessionB);
+        assertThat(secret).isNotBlank();
+    }
+
+    @Test
+    void organisationACannotReachAnyIdOfOrganisationB() {
+        String before = snapshotOfB();
+        JsonNode paths = api.get("/v3/api-docs", null).body().path("paths");
+        assertThat(paths.isObject()).isTrue();
+        List<String> called = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> path : paths.properties()) {
+            String template = path.getKey();
+            if (!template.contains("{")) continue;
+            for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
+                String method = op.getKey().toUpperCase(Locale.ROOT);
+                String url = fill(template);
+                Map<String, Object> body = Set.of("POST", "PUT", "PATCH", "DELETE").contains(method)
+                        ? Map.of("version", 0, "code", Totp.code("JBSWY3DPEHPK3PXP", Totp.step(Instant.now())),
+                        "roleCode", "VIEWER", "name", "Hijacked") : null;
+                Response r = api.send(method, url, tokenA, body, null);
+                assertThat(r.status()).as(method + " " + template + " -> " + r.body()).isEqualTo(404);
+                called.add(method + " " + template);
+            }
+        }
+        assertThat(called).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(snapshotOfB()).isEqualTo(before);
+    }
+
+    /** The template with B's ids; fails when an id is not known (a new endpoint needs an entry in idsOfB). */
+    private String fill(String template) {
+        String first = template.split("/")[1];
+        StringBuilder out = new StringBuilder();
+        for (String part : template.split("/")) {
+            if (part.isEmpty()) continue;
+            if (part.startsWith("{")) {
+                String name = part.substring(1, part.length() - 1);
+                String id = idsOfB.get(first + "/" + name);
+                assertThat(id).as("no id of organisation B for {" + name + "} in " + template).isNotNull();
+                out.append('/').append(id);
+            } else {
+                out.append('/').append(part);
+            }
+        }
+        return out.toString();
+    }
+
+    /** What B sees of its own data. */
+    private String snapshotOfB() {
+        return String.join("\n",
+                api.get("/branches?view=tree&includeClosed=true", tokenB).data().toString(),
+                api.get("/members?size=100", tokenB).data().path("pageResult").toString(),
+                api.get("/invitations?pending=false&size=100", tokenB).data().path("pageResult").toString(),
+                api.get("/organisation", tokenB).data().toString(),
+                api.get("/me/mfa", tokenB).data().toString(),
+                String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),
+                api.send("GET", "/auth/sessions", tokenB, null, refreshB).data().toString());
+    }
+
+    private Response owner(String name, String email) {
+        return api.post("/auth/signup", null, Map.of("organisationName", name, "regionCode", "GA", "email", email, "password", PASSWORD));
+    }
+
+    private void verifyEmail(String email, String token) {
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(mailer, atLeastOnce()).sendEmailVerification(eq(email), any(), code.capture(), anyString());
+        api.post("/auth/email/verify", token, Map.of("code", code.getValue()));
+    }
+}

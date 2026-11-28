@@ -25,9 +25,10 @@ import java.util.UUID;
  * @param authTime       when the person last proved who they are (step-up checks)
  * @param enrolOnly      the token may only set up two-factor authentication: the organisation requires it and the
  *                       person has none yet
+ * @param issuedAt       when the access token was issued (tokens from before a password reset are refused)
  */
 public record RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role,
-                             List<String> amr, Instant authTime, boolean enrolOnly) {
+                             List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt) {
 
     public RequestContext {
         amr = amr == null ? List.of() : List.copyOf(amr);

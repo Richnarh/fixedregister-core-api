@@ -11,6 +11,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -63,6 +64,33 @@ public class AuditService {
                 .param("ua", request == null ? null : truncate(request.getHeader("User-Agent")))
                 .param("requestId", request == null ? null : (String) request.getAttribute("requestId"))
                 .update();
+    }
+
+    /**
+     * A security event about a person, in the audit log of every organisation they are an active member of (a failed
+     * sign-in, a lock, a password reset). Binds each organisation in turn, then restores the binding it found.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordForUser(UUID userId, String action, Map<String, ?> changes) {
+        Object[] bound = (Object[]) cs.getEm().createNativeQuery(
+                "SELECT current_setting('app.current_org', true), current_setting('app.current_user', true)").getSingleResult();
+        try {
+            com.fixedregister.config.TenantSession.bind(cs.getEm(), null, userId);
+            List<UUID> organisations = cs.sql("SELECT organisation_id FROM membership WHERE user_id = :user AND status = 'ACTIVE'")
+                    .param("user", userId)
+                    .list(row -> (UUID) row.get(0));
+            for (UUID org : organisations) {
+                com.fixedregister.config.TenantSession.bind(cs.getEm(), org, userId);
+                write(org, ActorType.USER, userId, action, "app_user", userId, changes);
+            }
+        } finally {
+            // back to the organisation and person the transaction had, for any work after this
+            com.fixedregister.config.TenantSession.bind(cs.getEm(), uuidOrNull(bound[0]), uuidOrNull(bound[1]));
+        }
+    }
+
+    private static UUID uuidOrNull(Object value) {
+        return value == null || value.toString().isBlank() ? null : UUID.fromString(value.toString());
     }
 
     private static String truncate(String s) {
