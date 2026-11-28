@@ -1,0 +1,82 @@
+package com.fixedregister.access.api;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fixedregister.access.domain.Invitation;
+import com.fixedregister.access.domain.Membership;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/** Requests and responses of the members and invitations endpoints. */
+public final class AccessRecords {
+    private AccessRecords() {
+    }
+
+    /** A branch as shown next to a member or an invitation. */
+    public record BranchRef(UUID id, String name, String status) {
+    }
+
+    // ---- invitations
+
+    /**
+     * Invite someone: a role, a home branch (required) and a branch scope. With {@code SELECTED} the member reaches the
+     * home branch's subtree plus the subtrees of {@code branchIds}; with {@code ALL} every branch.
+     */
+    public record CreateInvitationRequest(
+            @NotBlank @Email @Size(max = 254) String email,
+            @Size(max = 160) String fullName,
+            @NotBlank String roleCode,
+            UUID homeBranchId,
+            Membership.BranchScope branchScope,
+            @Size(max = 50) List<UUID> branchIds) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record InvitationView(UUID id, String email, String fullName, String role, BranchRef homeBranch,
+                                 String branchScope, List<BranchRef> branches, Invitation.State state,
+                                 OffsetDateTime expiresAt, OffsetDateTime createdAt, String createdBy) {
+    }
+
+    /** What the invitation link shows before it is accepted. */
+    public record InvitationPreview(String organisationName, String email, String fullName, String role,
+                                    String homeBranchName, boolean existingAccount, OffsetDateTime expiresAt) {
+    }
+
+    /** The link's token, sent in the body (never in the URL, where it would end up in logs and Referer headers). */
+    public record InvitationTokenRequest(@NotBlank @Size(max = 200) String token) {
+    }
+
+    /**
+     * Accept with the link's token, either with a password or with a Google or Apple ID token whose email matches
+     * the invitation. With a password, a new person sets theirs (and their name); someone who already has an account
+     * confirms it with their current password.
+     */
+    public record AcceptInvitationRequest(@NotBlank @Size(max = 200) String token,
+                                          @Size(max = 128) String password,
+                                          com.fixedregister.identity.domain.UserIdentity.Provider provider,
+                                          @Size(max = 8192) String idToken,
+                                          @Size(max = 160) String fullName) {
+    }
+
+    // ---- members
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MemberView(UUID id, UUID userId, String email, String fullName, String role, String status,
+                             String branchScope, BranchRef homeBranch, List<BranchRef> branches,
+                             boolean needsHomeBranch, OffsetDateTime joinedAt, long version) {
+    }
+
+    /** Change any of role, status (ACTIVE or SUSPENDED), home branch and branch scope; send the version read. */
+    public record UpdateMemberRequest(String roleCode, Membership.Status status, UUID homeBranchId,
+                                      Membership.BranchScope branchScope, @Size(max = 50) List<UUID> branchIds,
+                                      @NotNull Long version) {
+    }
+
+    public record TransferOwnershipRequest(@NotNull UUID membershipId) {
+    }
+}

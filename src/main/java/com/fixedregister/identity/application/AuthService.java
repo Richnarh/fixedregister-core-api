@@ -24,6 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -42,6 +43,8 @@ import java.util.UUID;
  */
 @Service
 public class AuthService {
+    /** The {@code amr} value of a session that passed two-factor authentication. */
+    public static final String MFA = "mfa";
     static final int MAX_FAILED_LOGINS = 10;
     static final Duration LOCK_DURATION = Duration.ofMinutes(15);
     static final Duration VERIFY_TTL = Duration.ofHours(24);
@@ -59,12 +62,14 @@ public class AuthService {
     private final ReferenceService reference;
     private final AuditService audit;
     private final Mailer mailer;
+    private final MfaService mfa;
     /** Compared against when the email is unknown, so a wrong email takes as long as a wrong password. */
     private final String dummyHash;
 
     public AuthService(CrudService cs, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
                        TokenService tokens, SessionViews sessions, OrganisationService organisations,
-                       BranchService branches, ReferenceService reference, AuditService audit, Mailer mailer) {
+                       BranchService branches, ReferenceService reference, AuditService audit, Mailer mailer,
+                       MfaService mfa) {
         this.cs = cs;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicy = passwordPolicy;
@@ -75,6 +80,7 @@ public class AuthService {
         this.reference = reference;
         this.audit = audit;
         this.mailer = mailer;
+        this.mfa = mfa;
         this.dummyHash = passwordEncoder.encode(JavaUtils.generateRandomToken());
     }
 
@@ -93,34 +99,37 @@ public class AuthService {
     public SignedIn signup(SignupRequest request, HttpServletRequest http) {
         String email = normaliseEmail(request.email());
         passwordPolicy.check(request.password());
-        String regionCode = request.regionCode().trim().toUpperCase(Locale.ROOT);
-        if (!reference.regionExists(regionCode)) {
-            throw new ApiError(HttpStatus.BAD_REQUEST, "Choose a valid region.", "REGION_INVALID");
-        }
+        String regionCode = checkRegion(request.regionCode());
         if (AppUser.query(cs.getEm()).where(AppUser._email, email).count() > 0) {
             throw new ApiError(HttpStatus.CONFLICT, "An account with this email already exists. Sign in instead.", "EMAIL_TAKEN");
         }
+        AppUser user = createPasswordUser(email, request.fullName(), request.password(), false);
+        Membership owner = startOrganisation(user, request.organisationName(), regionCode);
+        sendVerification(user);
+        return signIn(user, owner, List.of("pwd"), AppTime.now().toInstant(), http);
+    }
 
+    /** The region code, upper-cased; 400 {@code REGION_INVALID} when it is not one of the 16 regions. */
+    public String checkRegion(String regionCode) {
+        String code = regionCode == null ? "" : regionCode.trim().toUpperCase(Locale.ROOT);
+        if (!reference.regionExists(code)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Choose a valid region.", "REGION_INVALID");
+        }
+        return code;
+    }
+
+    /**
+     * Creates a new organisation owned by {@code user}: the organisation (with a new code), a Head office branch named
+     * after it, the Owner membership and an audit entry. Binds the new organisation as this transaction's tenant.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Membership startOrganisation(AppUser user, String name, String regionCode) {
         UUID organisationId = JavaUtils.genId();
-        AppUser user = new AppUser();
-        UUID userId = user.ensureId();
+        UUID userId = user.getId();
         // the new organisation is this transaction's tenant from here on
         TenantSession.bind(cs.getEm(), organisationId, userId);
 
-        user.setEmail(email);
-        user.setFullName(JavaUtils.trimToNull(request.fullName()));
-        user.setPasswordHash(passwordEncoder.encode(request.password()));
-        cs.save(user);
-
-        UserIdentity identity = new UserIdentity();
-        identity.setUserId(userId);
-        identity.setProvider(UserIdentity.Provider.PASSWORD);
-        identity.setProviderSubject(userId.toString());
-        identity.setProviderEmail(email);
-        cs.save(identity);
-        cs.flush();
-
-        String organisationName = request.organisationName().trim();
+        String organisationName = name.trim();
         Organisation organisation = organisations.createForSignup(organisationId, organisationName, regionCode);
 
         Branch head = new Branch();
@@ -143,9 +152,7 @@ public class AuthService {
 
         audit.record(organisationId, userId, "ORGANISATION_CREATED", "organisation", organisation.getId(),
                 Map.of("name", organisationName, "code", organisation.getCode(), "regionCode", regionCode));
-        sendVerification(user);
-
-        return signIn(user, owner, List.of("pwd"), AppTime.now().toInstant(), http);
+        return owner;
     }
 
     // ---- sign-in
@@ -179,14 +186,9 @@ public class AuthService {
             cs.save(user);
             throw invalidCredentials();
         }
-        user.setFailedLogins(0);
-        user.setLockedUntil(null);
-        user.setLastLoginAt(now);
-        cs.save(user);
-
+        // the failure count and lock are cleared when the sign-in completes (after the second factor, if any)
         Membership membership = chooseMembership(user);
         TenantSession.bind(cs.getEm(), membership.getOrganisationId(), user.getId());
-        audit.record(membership.getOrganisationId(), user.getId(), "SIGN_IN", "app_user", user.getId(), null);
         return signIn(user, membership, List.of("pwd"), now.toInstant(), http);
     }
 
@@ -194,7 +196,7 @@ public class AuthService {
      * The organisation a sign-in lands in: the one of the person's latest session if they are still an active member
      * there, otherwise the membership they joined first. Suspended organisations are skipped.
      */
-    Membership chooseMembership(AppUser user) {
+    public Membership chooseMembership(AppUser user) {
         // memberships in every organisation are readable through the own_memberships policy once the user is bound
         TenantSession.bind(cs.getEm(), null, user.getId());
         List<Membership> memberships = Membership.query(cs.getEm())
@@ -219,6 +221,32 @@ public class AuthService {
             }
         }
         return usable.getFirst();
+    }
+
+    // ---- second factor
+
+    /**
+     * Completes a two-step sign-in with an authenticator or recovery code. The membership chosen at the first step
+     * must still be active, in an active organisation.
+     */
+    @Transactional(noRollbackFor = ApiError.class)
+    public SignedIn verifyMfa(com.fixedregister.identity.api.MfaRecords.MfaVerifyRequest request, HttpServletRequest http) {
+        // where the sign-in lands is checked before the challenge (and maybe a recovery code) is used up
+        MfaService.Pending pending = mfa.pending(request.challengeId());
+        AppUser user = cs.getById(AppUser.class, pending.userId());
+        TenantSession.bind(cs.getEm(), pending.organisationId(), user.getId());
+        Membership membership = activeMembership(pending.organisationId(), user.getId());
+        Organisation organisation = cs.findById(Organisation.class, pending.organisationId()).orElse(null);
+        if (membership == null || organisation == null || organisation.getStatus() != Organisation.Status.ACTIVE
+                || user.getStatus() != AppUser.Status.ACTIVE) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Your account is not part of an active organisation.", "NO_ORGANISATION");
+        }
+        MfaService.Answered answered = mfa.answer(request);
+        audit.record(answered.organisationId(), user.getId(), "MFA_VERIFIED", "app_user", user.getId(),
+                Map.of("method", answered.method()));
+        List<String> amr = new java.util.ArrayList<>(answered.firstFactor());
+        amr.add(MFA);
+        return signIn(user, membership, amr, AppTime.now().toInstant(), http);
     }
 
     // ---- refresh, sign-out, switch
@@ -378,9 +406,125 @@ public class AuthService {
         mailer.sendEmailVerification(user.getEmail(), user.getFullName(), code, link);
     }
 
+    // ---- used by other modules (invitations)
+
+    /** The person with this email, if they have an account (any letter case). */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public AppUser findUser(String email) {
+        return AppUser.query(cs.getEm()).where(AppUser._email, normaliseEmail(email)).execute();
+    }
+
+    /**
+     * Creates a person who signs in with a password (after the password policy). {@code emailVerified} is true when
+     * they proved the address already, e.g. by opening an invitation link sent to it.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public AppUser createPasswordUser(String email, String fullName, String password, boolean emailVerified) {
+        passwordPolicy.check(password);
+        AppUser user = new AppUser();
+        UUID userId = user.ensureId();
+        user.setEmail(normaliseEmail(email));
+        user.setFullName(JavaUtils.trimToNull(fullName));
+        user.setPasswordHash(passwordEncoder.encode(password));
+        if (emailVerified) user.setEmailVerifiedAt(AppTime.now());
+        cs.save(user);
+
+        UserIdentity identity = new UserIdentity();
+        identity.setUserId(userId);
+        identity.setProvider(UserIdentity.Provider.PASSWORD);
+        identity.setProviderSubject(userId.toString());
+        identity.setProviderEmail(user.getEmail());
+        cs.save(identity);
+        cs.flush();
+        return user;
+    }
+
+    /**
+     * Confirms an existing person's password, with the same lockout as sign-in. Throws 401 on a wrong password
+     * (the failure is counted, so callers use {@code noRollbackFor = ApiError.class}).
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void confirmPassword(AppUser user, String password) {
+        OffsetDateTime now = AppTime.now();
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
+            throw new RateLimited("Too many failed sign-ins. Try again in a few minutes.",
+                    Duration.between(now, user.getLockedUntil()).toSeconds());
+        }
+        if (user.getPasswordHash() == null || user.getStatus() == AppUser.Status.DISABLED
+                || !passwordEncoder.matches(password, user.getPasswordHash())) {
+            if (user.getPasswordHash() != null) {
+                int failures = user.getFailedLogins() + 1;
+                if (failures >= MAX_FAILED_LOGINS) {
+                    user.setFailedLogins(0);
+                    user.setLockedUntil(now.plus(LOCK_DURATION));
+                } else {
+                    user.setFailedLogins(failures);
+                }
+                cs.save(user);
+            }
+            throw invalidCredentials();
+        }
+        if (!user.isMfaEnabled()) {
+            user.setFailedLogins(0);
+            user.setLockedUntil(null);
+            cs.save(user);
+        }
+    }
+
+    /** Signs a person in to the membership's organisation (bound in this transaction): tokens and session view. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SignedIn signInTo(AppUser user, Membership membership, HttpServletRequest http) {
+        return signInTo(user, membership, List.of("pwd"), http);
+    }
+
+    /** As {@link #signInTo(AppUser, Membership, HttpServletRequest)}, with the sign-in methods ({@code google}, ...). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SignedIn signInTo(AppUser user, Membership membership, List<String> amr, HttpServletRequest http) {
+        TenantSession.bind(cs.getEm(), membership.getOrganisationId(), user.getId());
+        return signIn(user, membership, amr, AppTime.now().toInstant(), http);
+    }
+
+    /**
+     * Signs in a person who proved who they are another way (Google, Apple): to the organisation of their latest
+     * session, as with a password sign-in, recording it in that organisation's audit log.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SignedIn signInWith(AppUser user, List<String> amr, HttpServletRequest http) {
+        Membership membership = chooseMembership(user);
+        return signInTo(user, membership, amr, http);
+    }
+
+    /** Records a successful sign-in on the user and in the organisation's audit log. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordSignIn(AppUser user, Membership membership, String method) {
+        user.setFailedLogins(0);
+        user.setLockedUntil(null);
+        user.setLastLoginAt(AppTime.now());
+        cs.save(user);
+        TenantSession.bind(cs.getEm(), membership.getOrganisationId(), user.getId());
+        audit.record(membership.getOrganisationId(), user.getId(), "SIGN_IN", "app_user", user.getId(), Map.of("method", method));
+    }
+
     // ---- helpers
 
+    /**
+     * Every sign-in ends here, whatever proved the first factor (password, Google, Apple, a link confirmation, an
+     * accepted invitation). A person with two-factor authentication gets a challenge instead of tokens, and only
+     * {@link #verifyMfa} completes the sign-in.
+     */
     private SignedIn signIn(AppUser user, Membership membership, List<String> amr, Instant authTime, HttpServletRequest http) {
+        if (user.isMfaEnabled() && !amr.contains(MFA)) {
+            OffsetDateTime now = AppTime.now();
+            if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(now)) {
+                // wrong second-factor codes count towards the same lock as wrong passwords
+                throw new RateLimited("Too many failed sign-ins. Try again in a few minutes.",
+                        Duration.between(now, user.getLockedUntil()).toSeconds());
+            }
+            MfaService.Challenge challenge = mfa.challenge(user, membership.getOrganisationId(), amr);
+            cs.flush();
+            return new SignedIn(AuthResponse.mfaChallenge(challenge.challengeId(), challenge.methods()), null);
+        }
+        recordSignIn(user, membership, String.join(",", amr));
         TokenService.Issued issued = tokens.start(membership, amr, authTime, http);
         cs.flush();
         return new SignedIn(response(issued, sessions.build(user, membership)), issued.refreshToken());
@@ -395,7 +539,7 @@ public class AuthService {
     }
 
     private static AuthResponse response(TokenService.Issued issued, SessionView session) {
-        return new AuthResponse(issued.accessToken(), "Bearer", issued.expiresIn(), session);
+        return AuthResponse.signedIn(issued.accessToken(), issued.expiresIn(), session);
     }
 
     private static String codeHash(UUID tokenId, String code) {

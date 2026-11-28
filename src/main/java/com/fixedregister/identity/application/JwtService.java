@@ -31,6 +31,7 @@ import java.util.*;
 public class JwtService {
     private static final Logger log = LoggerFactory.getLogger(JwtService.class);
     public static final String ISSUER = "asset-api";
+    public static final String TYPE_ACCESS = "access";
 
     private final PrivateKey privateKey;
     private final String keyId;
@@ -65,6 +66,7 @@ public class JwtService {
                 .header().keyId(keyId).and()
                 .issuer(ISSUER)
                 .subject(userId.toString())
+                .claim("typ", TYPE_ACCESS)
                 .claim("org", organisationId.toString())
                 .claim("mbr", membershipId.toString())
                 .claim("role", role)
@@ -77,21 +79,9 @@ public class JwtService {
                 .compact();
     }
 
-    /** Verifies signature, issuer and expiry, and reads the claims. Throws on anything invalid. */
+    /** Verifies signature, issuer, expiry and that it is an access token, and reads the claims. Throws on anything invalid. */
     public AccessClaims parse(String token) {
-        Claims claims = Jwts.parser()
-                .keyLocator(new LocatorAdapter<Key>() {
-                    @Override
-                    protected Key locate(JwsHeader header) {
-                        PublicKey key = publicKeys.get(header.getKeyId());
-                        if (key == null) throw new io.jsonwebtoken.security.SecurityException("Unknown key id");
-                        return key;
-                    }
-                })
-                .requireIssuer(ISSUER)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        Claims claims = verified(token, TYPE_ACCESS);
         @SuppressWarnings("unchecked")
         List<String> amr = claims.get("amr", List.class);
         Number authTime = claims.get("auth_time", Number.class);
@@ -103,6 +93,48 @@ public class JwtService {
                 amr == null ? List.of() : amr,
                 authTime == null ? null : Instant.ofEpochSecond(authTime.longValue()),
                 claims.getId());
+    }
+
+    /**
+     * A short-lived signed token for a step between requests (e.g. linking a Google or Apple account), with its own
+     * {@code typ} so it can never pass as an access token.
+     */
+    public String issueStep(String type, String subject, Map<String, Object> claims, Duration ttl) {
+        Instant now = AppTime.now().toInstant();
+        return Jwts.builder()
+                .header().keyId(keyId).and()
+                .issuer(ISSUER)
+                .subject(subject)
+                .claims(claims)
+                .claim("typ", type)
+                .id(UUID.randomUUID().toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(ttl)))
+                .signWith(privateKey, Jwts.SIG.RS256)
+                .compact();
+    }
+
+    /** The claims of a step token of this type; throws when it is invalid, expired or of another type. */
+    public Claims parseStep(String token, String type) {
+        return verified(token, type);
+    }
+
+    private Claims verified(String token, String type) {
+        Claims claims = Jwts.parser()
+                .keyLocator(new LocatorAdapter<Key>() {
+                    @Override
+                    protected Key locate(JwsHeader header) {
+                        PublicKey key = publicKeys.get(header.getKeyId());
+                        if (key == null) throw new io.jsonwebtoken.security.SecurityException("Unknown key id");
+                        return key;
+                    }
+                })
+                .requireIssuer(ISSUER)
+                .require("typ", type)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+        return claims;
     }
 
     private static KeyPair ephemeral() throws GeneralSecurityException {

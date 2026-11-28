@@ -43,6 +43,43 @@ public class Mailer {
                 .send());
     }
 
+    /** The code that confirms linking a Google or Apple account to an existing account. */
+    public void sendLinkCode(String to, String fullName, String providerName, String code) {
+        if (logCodes) log.info("[local] link code for {}: {}", to, code);
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("Confirm signing in with " + providerName)
+                .textContent("Hello " + name + ",\n\nSomeone asked to sign in to your account with " + providerName
+                        + ". If it was you, enter this code: " + code + "\n\nThe code is valid for 10 minutes. "
+                        + "If it wasn't you, ignore this email: nothing changes without the code.")
+                .send());
+    }
+
+    /** Tells the person about a change to how they sign in (2FA on or off, new recovery codes). */
+    public void sendSecurityNotice(String to, String fullName, String what) {
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("Security change on your account")
+                .textContent("Hello " + name + ",\n\n" + what + "\n\nIf this wasn't you, sign in and check your "
+                        + "security settings, or contact your organisation's administrator.")
+                .send());
+    }
+
+    /** The invitation link; {@code token} is the raw token the accept page posts back. */
+    public void sendInvitation(String to, String organisationName, String inviterName, String roleName, String token) {
+        String link = appUrl + "/invite/" + token;
+        if (logCodes) log.info("[local] invitation for {}: {}", to, link);
+        String inviter = inviterName == null || inviterName.isBlank() ? "A colleague" : inviterName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("You're invited to " + organisationName)
+                .textContent(inviter + " has invited you to join " + organisationName + " as " + roleName + ".\n\n"
+                        + "Accept the invitation: " + link + "\n\nThe link is valid for 7 days.")
+                .send());
+    }
+
     private static void afterCommit(Runnable send) {
         Runnable guarded = () -> {
             try {

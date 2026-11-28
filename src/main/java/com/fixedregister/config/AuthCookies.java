@@ -33,7 +33,9 @@ public class AuthCookies {
         this.ttl = ttl;
     }
 
+    /** Sets the cookie; nothing when there is no token (a sign-in waiting for its second factor). */
     public void setRefresh(HttpServletResponse response, String token) {
+        if (token == null) return;
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from(REFRESH_COOKIE, token)
                 .httpOnly(true).secure(secure).sameSite(sameSite).path(path).maxAge(ttl).build().toString());
     }

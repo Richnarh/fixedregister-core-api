@@ -39,8 +39,27 @@ public final class AuthRecords {
     public record ActiveBranchRequest(@NotNull UUID branchId) {
     }
 
-    /** What sign-up, sign-in, refresh and organisation switch return; the refresh token travels in its cookie. */
-    public record AuthResponse(String accessToken, String tokenType, long expiresIn, SessionView session) {
+    /**
+     * What sign-up, sign-in, refresh and organisation switch return; the refresh token travels in its cookie.
+     * For a person with two-factor authentication the first step returns only {@code mfaRequired}, the
+     * {@code challengeId} and the {@code methods} to answer it with ({@code POST /auth/mfa/verify}); no tokens yet.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AuthResponse(String accessToken, String tokenType, Long expiresIn, SessionView session,
+                               Boolean mfaRequired, String challengeId, List<String> methods) {
+
+        public static AuthResponse signedIn(String accessToken, long expiresIn, SessionView session) {
+            return new AuthResponse(accessToken, "Bearer", expiresIn, session, null, null, null);
+        }
+
+        public static AuthResponse mfaChallenge(String challengeId, List<String> methods) {
+            return new AuthResponse(null, null, null, null, true, challengeId, methods);
+        }
+
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        public boolean isMfaChallenge() {
+            return Boolean.TRUE.equals(mfaRequired);
+        }
     }
 
     /** The signed-in person in their active organisation; also what {@code GET /me} returns. */
@@ -57,6 +76,36 @@ public final class AuthRecords {
     }
 
     public record MembershipView(UUID id, String role, String branchScope, List<String> permissions) {
+    }
+
+    /**
+     * Sign in or sign up with a Google or Apple ID token. {@code organisationName} and {@code regionCode} are needed
+     * only when the person is new ({@code SIGNUP_DETAILS_REQUIRED} asks for them); Apple sends the name only on the
+     * first sign-in, so the app passes it as {@code fullName}.
+     */
+    public record OAuthRequest(@NotBlank @Size(max = 8192) String idToken,
+                               @Size(min = 2, max = 160) String organisationName,
+                               @Size(max = 4) String regionCode,
+                               @Size(max = 160) String fullName) {
+    }
+
+    /** Confirm linking with the current password, or the code emailed when linking was asked for. */
+    public record LinkConfirmRequest(@NotBlank @Size(max = 4096) String linkToken,
+                                     @Size(max = 128) String password,
+                                     @Size(max = 6) String code) {
+    }
+
+    public enum OAuthOutcome { SIGNED_IN, MFA_REQUIRED, LINK_REQUIRED, SIGNUP_DETAILS_REQUIRED }
+
+    /**
+     * The result of a Google or Apple sign-in: signed in ({@code auth}), or a next step. {@code LINK_REQUIRED}: an
+     * account with this email exists; confirm with one of {@code methods} ({@code password}, {@code email_code}) and
+     * {@code linkToken}. {@code SIGNUP_DETAILS_REQUIRED}: send the organisation name and region again.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record OAuthResult(OAuthOutcome outcome, AuthResponse auth, String linkToken, String email,
+                              List<String> methods, String suggestedName,
+                              @com.fasterxml.jackson.annotation.JsonIgnore String refreshToken) {
     }
 
     /** One row of the organisation switcher. */

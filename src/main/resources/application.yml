@@ -77,10 +77,20 @@ fixedregister:
       server-token: ${POSTMARK_SERVER_TOKEN:}
 
 auth:
+  oauth:
+    google:
+      # web, Android and iOS client ids, comma-separated; Google sign-in is off while blank
+      client-ids: ${GOOGLE_CLIENT_IDS:}
+    apple:
+      # the Services ID (web) and, later, the app bundle id; Apple sign-in is off while blank
+      client-ids: ${APPLE_CLIENT_IDS:}
   jwt:
     # RS256 signing key (PKCS#8 PEM) and its key id; without a key an ephemeral one is generated (local only)
     private-key: ${JWT_PRIVATE_KEY:}
     key-id: ${JWT_KEY_ID:local}
+  mfa:
+    # 32+ characters; encrypts authenticator secrets (AES-256-GCM). Required in staging and production.
+    encryption-key: ${MFA_ENCRYPTION_KEY:}
   access-token-ttl: PT15M
   refresh-token-ttl: P30D
   refresh-cookie:
@@ -104,6 +114,12 @@ public:
       - /auth/login
       - /auth/refresh
       - /auth/logout
+      - /invitations/accept
+      - /invitations/preview
+      - /auth/google
+      - /auth/apple
+      - /auth/link/confirm
+      - /auth/mfa/verify
       - /auth/password/forgot
       - /auth/password/reset
       - /reference/regions

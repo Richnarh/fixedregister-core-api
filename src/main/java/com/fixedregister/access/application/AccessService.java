@@ -11,6 +11,9 @@ import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.UUID;
 
@@ -70,6 +73,19 @@ public class AccessService {
                 .whereIn(Branch._id, ids)
                 .list().stream().map(Branch::getPath).distinct().toList();
         return new BranchScope(false, paths);
+    }
+
+    /**
+     * Whether a membership (or invitation) with this scope, home branch and extra branches lies entirely within
+     * {@code scope}: an actor limited to some branches may only manage people limited to branches they reach.
+     */
+    public boolean reachesAll(BranchScope scope, Membership.BranchScope targetScope, UUID homeBranchId, Collection<UUID> extraIds) {
+        if (scope.all()) return true;
+        if (targetScope == Membership.BranchScope.ALL) return false;
+        Set<UUID> ids = new HashSet<>(extraIds);
+        ids.add(homeBranchId);
+        List<Branch> branches = Branch.query(cs.getEm()).whereIn(Branch._id, ids).list();
+        return branches.size() == ids.size() && branches.stream().allMatch(b -> scope.reaches(b.getPath()));
     }
 
     /** 404 unless the branch is reachable: used by services before reading or changing one branch. */

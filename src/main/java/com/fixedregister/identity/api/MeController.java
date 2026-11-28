@@ -2,6 +2,7 @@ package com.fixedregister.identity.api;
 
 import com.fixedregister.identity.api.AuthRecords.*;
 import com.fixedregister.identity.application.MeService;
+import com.fixedregister.identity.application.MfaService;
 import com.fixedregister.utils.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,9 +20,11 @@ import java.util.List;
 @RequestMapping("/me")
 public class MeController {
     private final MeService meService;
+    private final MfaService mfaService;
 
-    public MeController(MeService meService) {
+    public MeController(MeService meService, MfaService mfaService) {
         this.meService = meService;
+        this.mfaService = mfaService;
     }
 
     @GetMapping
@@ -40,6 +43,37 @@ public class MeController {
     @Operation(summary = "Organisations for the switcher")
     public ResponseEntity<ApiResponse<List<OrganisationChoice>>> organisations() {
         return ResponseEntity.ok(ApiResponse.success("Organisations retrieved successfully", HttpStatus.OK, meService.organisations()));
+    }
+
+    @GetMapping("/mfa")
+    @Operation(summary = "Two-factor status: factors and recovery codes left")
+    public ResponseEntity<ApiResponse<MfaRecords.MfaStatus>> mfa() {
+        return ResponseEntity.ok(ApiResponse.success("Two-factor status retrieved", HttpStatus.OK, mfaService.status()));
+    }
+
+    @PostMapping("/mfa/totp/setup")
+    @Operation(summary = "Start setting up an authenticator app (QR code URI and key)")
+    public ResponseEntity<ApiResponse<MfaRecords.TotpSetup>> totpSetup() {
+        return ResponseEntity.ok(ApiResponse.success("Scan the QR code with your authenticator app", HttpStatus.OK, mfaService.startTotp()));
+    }
+
+    @PostMapping("/mfa/totp/confirm")
+    @Operation(summary = "Confirm the authenticator app with a first code; returns recovery codes once")
+    public ResponseEntity<ApiResponse<MfaRecords.TotpConfirmed>> totpConfirm(@Valid @RequestBody MfaRecords.CodeRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Two-factor authentication is on", HttpStatus.OK, mfaService.confirmTotp(request.code())));
+    }
+
+    @PostMapping("/mfa/recovery-codes")
+    @Operation(summary = "New recovery codes (needs a recent sign-in and a current code)")
+    public ResponseEntity<ApiResponse<MfaRecords.RecoveryCodes>> recoveryCodes(@Valid @RequestBody MfaRecords.CodeRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("New recovery codes", HttpStatus.OK, mfaService.regenerateRecoveryCodes(request.code())));
+    }
+
+    @DeleteMapping("/mfa/{factorId}")
+    @Operation(summary = "Remove a factor (needs a recent sign-in and a current code)")
+    public ResponseEntity<ApiResponse<MfaRecords.MfaStatus>> removeFactor(@PathVariable java.util.UUID factorId,
+                                                                          @Valid @RequestBody MfaRecords.CodeRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Factor removed", HttpStatus.OK, mfaService.removeFactor(factorId, request.code())));
     }
 
     @PutMapping("/active-branch")

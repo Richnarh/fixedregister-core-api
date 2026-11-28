@@ -6,6 +6,8 @@ import com.fixedregister.exception.ApiError;
 import com.fixedregister.identity.api.AuthRecords.*;
 import com.fixedregister.identity.application.AuthService;
 import com.fixedregister.identity.application.MeService;
+import com.fixedregister.identity.application.OAuthService;
+import com.fixedregister.identity.domain.UserIdentity;
 import com.fixedregister.utils.ApiResponse;
 import com.fixedregister.utils.RequestContext;
 import io.swagger.v3.oas.annotations.Operation;
@@ -24,11 +26,13 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/auth")
 public class AuthController {
     private final AuthService authService;
+    private final OAuthService oauthService;
     private final MeService meService;
     private final AuthCookies cookies;
 
-    public AuthController(AuthService authService, MeService meService, AuthCookies cookies) {
+    public AuthController(AuthService authService, OAuthService oauthService, MeService meService, AuthCookies cookies) {
         this.authService = authService;
+        this.oauthService = oauthService;
         this.meService = meService;
         this.cookies = cookies;
     }
@@ -50,7 +54,49 @@ public class AuthController {
                                                            HttpServletRequest http, HttpServletResponse response) {
         AuthService.SignedIn signedIn = authService.login(request, http);
         cookies.setRefresh(response, signedIn.refreshToken());
+        return ResponseEntity.ok(ApiResponse.success(signedIn.response().isMfaChallenge()
+                ? "Enter the code from your authenticator app." : "Signed in", HttpStatus.OK, signedIn.response()));
+    }
+
+    @PostMapping("/mfa/verify")
+    @Operation(summary = "Complete a sign-in with an authenticator code or a recovery code")
+    public ResponseEntity<ApiResponse<AuthResponse>> verifyMfa(@Valid @RequestBody com.fixedregister.identity.api.MfaRecords.MfaVerifyRequest request,
+                                                               HttpServletRequest http, HttpServletResponse response) {
+        AuthService.SignedIn signedIn = authService.verifyMfa(request, http);
+        cookies.setRefresh(response, signedIn.refreshToken());
         return ResponseEntity.ok(ApiResponse.success("Signed in", HttpStatus.OK, signedIn.response()));
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "Sign in or sign up with a Google ID token")
+    public ResponseEntity<ApiResponse<OAuthResult>> google(@Valid @RequestBody OAuthRequest request,
+                                                           HttpServletRequest http, HttpServletResponse response) {
+        return oauthResponse(oauthService.signIn(UserIdentity.Provider.GOOGLE, request, http), response);
+    }
+
+    @PostMapping("/apple")
+    @Operation(summary = "Sign in or sign up with an Apple ID token")
+    public ResponseEntity<ApiResponse<OAuthResult>> apple(@Valid @RequestBody OAuthRequest request,
+                                                          HttpServletRequest http, HttpServletResponse response) {
+        return oauthResponse(oauthService.signIn(UserIdentity.Provider.APPLE, request, http), response);
+    }
+
+    @PostMapping("/link/confirm")
+    @Operation(summary = "Link a Google or Apple account to an existing account (password or emailed code)")
+    public ResponseEntity<ApiResponse<OAuthResult>> confirmLink(@Valid @RequestBody LinkConfirmRequest request,
+                                                                HttpServletRequest http, HttpServletResponse response) {
+        return oauthResponse(oauthService.confirmLink(request, http), response);
+    }
+
+    private ResponseEntity<ApiResponse<OAuthResult>> oauthResponse(OAuthResult result, HttpServletResponse response) {
+        String message = switch (result.outcome()) {
+            case SIGNED_IN -> "Signed in";
+            case MFA_REQUIRED -> "Enter the code from your authenticator app.";
+            case LINK_REQUIRED -> "An account with this email exists. Confirm it to link your sign-in.";
+            case SIGNUP_DETAILS_REQUIRED -> "Tell us your organisation name and region to finish signing up.";
+        };
+        if (result.refreshToken() != null) cookies.setRefresh(response, result.refreshToken());
+        return ResponseEntity.ok(ApiResponse.success(message, HttpStatus.OK, result));
     }
 
     @PostMapping("/refresh")

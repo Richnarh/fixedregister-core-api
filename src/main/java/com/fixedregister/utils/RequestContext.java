@@ -38,6 +38,18 @@ public record RequestContext(UUID userId, UUID organisationId, UUID membershipId
         return auth.getDetails() instanceof RequestContext rc ? Optional.of(rc) : Optional.empty();
     }
 
+    /** Sensitive actions need a sign-in this recent; otherwise the person signs in again. */
+    public static final java.time.Duration RECENT_AUTH = java.time.Duration.ofMinutes(10);
+
+    /** 401 {@code REAUTH_REQUIRED} unless the current session proved who it is within {@link #RECENT_AUTH}. */
+    public static RequestContext requireRecentAuth() {
+        RequestContext ctx = current();
+        if (ctx.authTime() == null || ctx.authTime().isBefore(AppTime.now().toInstant().minus(RECENT_AUTH))) {
+            throw new ApiError(HttpStatus.UNAUTHORIZED, "Sign in again to confirm it's you.", "REAUTH_REQUIRED");
+        }
+        return ctx;
+    }
+
     /** The current request's context; 401 when the request is not authenticated. */
     public static RequestContext current() {
         return find().orElseThrow(() -> new ApiError(HttpStatus.UNAUTHORIZED, "Not authenticated", "UNAUTHENTICATED"));

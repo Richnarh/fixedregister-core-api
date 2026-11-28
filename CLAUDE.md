@@ -44,13 +44,26 @@ If one of these classes is missing something you need, improve the class. Don't 
 - Another organisation's id always answers 404, never 403.
 - `RowLevelSecurityTest` and `ApiFlowTest` are release blockers.
 
+## Sign-in (do not bypass)
+
+- Every way of signing in (password, Google, Apple, link confirmation, accepting an invitation) ends in the private
+  `AuthService.signIn(...)`. For a person with 2FA it returns a challenge instead of tokens; only
+  `POST /auth/mfa/verify` completes the sign-in. Never call `TokenService.start` from anywhere else.
+- Wrong passwords and wrong second-factor codes count towards the same lock (10 failures, 15 minutes); the count is
+  cleared only when a sign-in completes.
+- A Google or Apple identity is linked to an existing account only after the account is confirmed (password or
+  emailed code), never on the email match alone.
+- Methods that throw `ApiError` inside a `noRollbackFor = ApiError.class` transaction must carry the same rule,
+  or the shared transaction is marked rollback-only and the client gets a 500.
+
 ## API conventions
 
 - Paths under `/api/v1`; responses are `ApiResponse<T>` (`success`, `message`, `statusCode`, `data`, `error`).
   `error` carries a stable code (`BRANCH_CYCLE`, `VERSION_CONFLICT`, ...); validation field errors go in `data`.
 - Throw `ApiError(status, message, CODE)`; `RateLimited` for 429 with `Retry-After`.
 - Writes send the `version` they read; a mismatch is 409 `VERSION_CONFLICT`.
-- Permissions: `@PreAuthorize("@access.can('BRANCH_MANAGE', #id)")` checks the role and the branch scope.
+- Permissions: `@PreAuthorize("@access.can('BRANCH_MANAGE', #id)")` checks the role. Branch reach is checked in
+  the service (`AccessService.requireReachable` / `reachesAll`) and answers 404, so it never reveals what is out of reach.
 
 ## Database migrations
 
