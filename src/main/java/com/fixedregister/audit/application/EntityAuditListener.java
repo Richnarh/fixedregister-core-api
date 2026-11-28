@@ -142,7 +142,8 @@ public class EntityAuditListener implements PostInsertEventListener, PostUpdateE
                 ps.setObject(1, JavaUtils.genId());
                 ps.setObject(2, organisationId);
                 ps.setTimestamp(3, Timestamp.from(AppTime.now().toInstant()));
-                ps.setString(4, actor == null ? "SYSTEM" : "USER");
+                boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
+                ps.setString(4, actor == null ? "SYSTEM" : support ? "PLATFORM_ADMIN" : "USER");
                 if (actor == null) ps.setNull(5, Types.OTHER); else ps.setObject(5, actor);
                 ps.setString(6, entityType.toUpperCase(Locale.ROOT) + "_" + operation);
                 ps.setString(7, entityType);

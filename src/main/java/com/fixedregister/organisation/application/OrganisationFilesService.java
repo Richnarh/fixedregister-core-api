@@ -71,6 +71,13 @@ public class OrganisationFilesService {
         return organisation;
     }
 
+    /** The platform reviews verification: it never submits it for the organisation (separation of duties). */
+    private static void refuseSupport() {
+        if (com.fixedregister.utils.RequestContext.current().isSupport()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Verification is submitted by the organisation itself.", "NOT_IN_SUPPORT_SESSION");
+        }
+    }
+
     /** The file goes once the change that stopped using it has committed (a rollback keeps both). */
     private void deleteAfterCommit(String key) {
         if (key == null) return;
@@ -94,6 +101,7 @@ public class OrganisationFilesService {
     // ---- verification
 
     public Uploads.Ticket documentTicket(String contentType, long size) {
+        refuseSupport();
         return uploads.ticket(CurrentUser.organisationId(), VERIFICATION, contentType, size, DOCUMENT_MAX, Uploads.DOCUMENT_TYPES);
     }
 
@@ -112,6 +120,7 @@ public class OrganisationFilesService {
      */
     @Transactional
     public VerificationView submit(List<DocumentRequest> documents) {
+        refuseSupport();
         if (documents == null || documents.isEmpty()) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Add at least one document.", "DOCUMENTS_REQUIRED");
         }

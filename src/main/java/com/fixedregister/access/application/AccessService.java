@@ -55,7 +55,9 @@ public class AccessService {
         if (request != null && request.getAttribute(SCOPE_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST) instanceof BranchScope cached) {
             return cached;
         }
-        BranchScope scope = computeScope(RequestContext.current().membershipId());
+        RequestContext ctx = RequestContext.current();
+        // a support session sees the organisation as a whole
+        BranchScope scope = ctx.isSupport() ? BranchScope.everything() : computeScope(ctx.membershipId());
         if (request != null) request.setAttribute(SCOPE_ATTRIBUTE, scope, RequestAttributes.SCOPE_REQUEST);
         return scope;
     }

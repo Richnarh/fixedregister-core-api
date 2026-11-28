@@ -12,3 +12,8 @@ storage:
   local:
     dir: target/test-storage
   signing-key: test-signing-key-test-signing-key
+
+# the platform console is off unless a test turns it on (PlatformConsoleTest)
+platform:
+  datasource:
+    username: ""

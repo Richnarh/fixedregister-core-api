@@ -88,6 +88,8 @@ class CrossTenantApiTest {
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);
         idsOfB.put("auth/id", sessionB);
+        idsOfB.put("support-grants/id", api.post("/support-grants", tokenB, Map.of("durationHours", 2, "reason", "Help with import",
+                "access", "READ")).data().path("id").asString());
         assertThat(secret).isNotBlank();
     }
 
@@ -99,7 +101,8 @@ class CrossTenantApiTest {
         List<String> called = new ArrayList<>();
         for (Map.Entry<String, JsonNode> path : paths.properties()) {
             String template = path.getKey();
-            if (!template.contains("{")) continue;
+            // the platform console has its own sign-in and is not tenant data (PlatformConsoleTest covers it)
+            if (!template.contains("{") || template.startsWith("/platform/")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);
                 String url = fill(template);

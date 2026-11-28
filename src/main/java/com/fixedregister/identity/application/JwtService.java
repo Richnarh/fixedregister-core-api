@@ -54,7 +54,36 @@ public class JwtService {
 
     /** {@code enrolOnly}: the token may only set up two-factor authentication (the organisation requires it). */
     public record AccessClaims(UUID userId, UUID organisationId, UUID membershipId, String role,
-                               List<String> amr, Instant authTime, String jti, boolean enrolOnly, Instant issuedAt) {
+                               List<String> amr, Instant authTime, String jti, boolean enrolOnly, Instant issuedAt,
+                               com.fixedregister.utils.RequestContext.Support support) {
+    }
+
+    public static final String SUPPORT_READ = "SUPPORT_READ";
+    public static final String SUPPORT_WRITE = "SUPPORT_WRITE";
+
+    /**
+     * A support session's access token: the organisation, the grant, the platform admin, and read-only or read and
+     * write. {@code sub} is the admin, {@code mbr} the grant. Short-lived and never refreshed: the admin asks again.
+     */
+    public String issueSupport(UUID adminId, String adminEmail, UUID organisationId, UUID grantId, boolean write, Duration ttl) {
+        Instant now = AppTime.now().toInstant();
+        return Jwts.builder()
+                .header().keyId(keyId).and()
+                .issuer(ISSUER)
+                .subject(adminId.toString())
+                .claim("typ", TYPE_ACCESS)
+                .claim("org", organisationId.toString())
+                .claim("mbr", grantId.toString())
+                .claim("role", write ? SUPPORT_WRITE : SUPPORT_READ)
+                .claim("amr", List.of("platform", "mfa"))
+                .claim("auth_time", now.getEpochSecond())
+                .claim("iat_ms", now.toEpochMilli())
+                .claim("support", Map.of("grant", grantId.toString(), "admin", adminId.toString(), "email", adminEmail, "write", write))
+                .id(UUID.randomUUID().toString())
+                .issuedAt(Date.from(now))
+                .expiration(Date.from(now.plus(ttl)))
+                .signWith(privateKey, Jwts.SIG.RS256)
+                .compact();
     }
 
     public Duration accessTokenTtl() {
@@ -106,7 +135,16 @@ public class JwtService {
                 claims.getId(),
                 Boolean.TRUE.equals(claims.get("enrol", Boolean.class)),
                 claims.get("iat_ms", Number.class) != null ? Instant.ofEpochMilli(claims.get("iat_ms", Number.class).longValue())
-                        : claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant());
+                        : claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant(),
+                support(claims));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static com.fixedregister.utils.RequestContext.Support support(Claims claims) {
+        Map<String, Object> s = claims.get("support", Map.class);
+        if (s == null) return null;
+        return new com.fixedregister.utils.RequestContext.Support(UUID.fromString((String) s.get("grant")),
+                UUID.fromString((String) s.get("admin")), (String) s.get("email"), Boolean.TRUE.equals(s.get("write")));
     }
 
     /**

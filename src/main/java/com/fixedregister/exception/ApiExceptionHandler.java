@@ -107,6 +107,13 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Object>> handleAllExceptions(Exception ex) {
+        // a write in a read-only support session: the database refused it (SQLSTATE 25006)
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof java.sql.SQLException sql && "25006".equals(sql.getSQLState())) {
+                logger.warn("Write refused in a read-only transaction: {}", sql.getMessage());
+                return buildErrorResponse("This support session is read only.", HttpStatus.FORBIDDEN, "SUPPORT_READ_ONLY", null);
+            }
+        }
         logger.error("Unhandled exception: {}", ex.getMessage(), ex);
         return buildErrorResponse(ERROR_CONFIGS.get(Exception.class));
     }

@@ -14,7 +14,7 @@ Deviations made on purpose are listed at the end.
 | 4 | Owner requires 2FA for Admins; enrol-only token at next sign-in | **Done** (`TwoFactorPolicyTest`) |
 | 5 | Branch-limited user sees only their subtree, lands in it; every member has a home branch | **Done** |
 | 6 | Every create, update and delete in the audit log with actor, time, IP, changed values | **Done** for organisation data (Hibernate listener, `{ field: [old, new] }`, `@AuditIgnore` secrets), plus explicit security events (`AuditLogTest`). |
-| 7 | Platform admin verifies an organisation but cannot open its data without a support grant | **Not started** (grants and policies for `asset_platform` exist in V7) |
+| 7 | Platform admin verifies an organisation but cannot open its data without a support grant | **Done** (`PlatformConsoleTest`) |
 | 8 | CI builds, tests and deploys to staging on merge to main | **Partial**: workflow in `.github/workflows/api.yml`; staging server, secrets and Nginx not set up. |
 
 ## By section
@@ -34,7 +34,8 @@ Deviations made on purpose are listed at the end.
 
 ### Tenant isolation
 - Done: policies with `NULLIF`, FORCE RLS, `asset_app` append-only on `audit_log`, context from the token only, `set_config(..., true)` in `TenantTransactionManager.doBegin`, read-only transactions for reads, Hibernate tenant filter as second guard (rejects a different organisation id), sign-up binds the new organisation, platform role limited to organisation status and verification.
-- Not started: `TenantContext.runAs` for background jobs (no jobs yet), support sessions (READ ONLY transactions from a grant).
+- Done also: support sessions (READ ONLY transactions from a grant, see below).
+- Not started: `TenantContext.runAs` for background jobs (no jobs yet).
 
 ### Authentication
 - Done: sign-up in one transaction with audit entry; password ≥ 10 characters and a common-password list (small list: extend before production); Argon2id; verification code and link (24 h); signed in straight away; inviting blocked until the email is verified; RS256 access tokens (15 min, `sub`, `org`, `mbr`, `role`, `amr`, `auth_time`, `jti`, `kid`); refresh tokens (256-bit, SHA-256 stored, 30-day sliding, rotation, family revoked on reuse, HttpOnly Secure SameSite=Strict cookie on `/api/v1/auth`, `X-Requested-With` required); switch organisation; lockout after 10 failures for 15 minutes; email codes 3 per 15 minutes; sessions list and revoke (at `/auth/sessions`, see deviations).
@@ -58,7 +59,10 @@ Deviations made on purpose are listed at the end.
 ### Audit log, platform admin and support access
 - Done: append-only table and writer; entries for the actions above and `REFRESH_TOKEN_REUSED`.
 - Done also: the Hibernate listener records every insert, update and delete of organisation data in the same transaction (`BRANCH_CREATE`, `MEMBERSHIP_UPDATE`, ...; `@AuditIgnore` values appear as `"changed"`); security events `SIGN_IN`, `SIGN_IN_FAILED`, `ACCOUNT_LOCKED`, `PASSWORD_RESET`, `MFA_ENROLLED`, `MFA_REPLACED`, `MFA_REMOVED`, `RECOVERY_CODE_USED`, `REFRESH_TOKEN_REUSED`, `SECURITY_POLICY_CHANGED`, `OWNERSHIP_TRANSFERRED` (events about a person go to every organisation they belong to); `GET /audit-log` (date, user, action, entity type and id filters) and `GET /audit-log/export` (CSV, at most 50,000 rows, formula-safe cells).
-- Not started: platform admin accounts, sign-in, organisation list, verification review, suspend/reactivate; support grants and sessions.
+- Done also: the platform console on its own connection as `asset_platform` (V7, V14), which cannot read tenant tables (tested): separate accounts, sign-in at `/platform/auth/*` with a mandatory authenticator (enrolled at the first sign-in), lock after 10 failures, optional IP allow-list (`PLATFORM_ALLOWED_IPS`), the first admin created from `PLATFORM_BOOTSTRAP_EMAIL`/`PASSWORD`; organisation list with member counts (kept on the organisation by a trigger, so the platform never reads memberships), verification documents with 5-minute links, approve or reject with a note, suspend (with a reason) or reactivate, and the platform's own audit log (`platform_audit_log`).
+- Done also: support grants (`GET, POST /support-grants`, `DELETE /support-grants/{id}`, `GET /support-grants/active` for the banner): 1 to 72 hours, a reason, `READ` or `WRITE`, optionally one named platform admin, a recent sign-in to create; `POST /platform/support-sessions` gives a support token (at most 15 minutes, never past the grant) that works as the app with the organisation bound and a support role (read: view and member lists; write: also organisation, branch and member management; never security, ownership, support grants, invitations or anything about a person); read grants run in `READ ONLY` transactions (the database refuses writes, `SUPPORT_READ_ONLY`); every request is written to the organisation's audit log as the platform admin; a revoked or expired grant ends the session at once (`SUPPORT_ENDED`).
+- Support limits (review): even a write grant never changes roles or member status, removes members, or submits verification (`NOT_IN_SUPPORT_SESSION`); the session also ends when the organisation is suspended or the platform admin is disabled; route blocks match the decoded path (no `%6De` way round); idempotency keys are skipped for support; audit entries carry the query string; console views of an organisation, its documents and its grants are in the platform log, as are failed sign-ins for unknown emails; a locked platform account answers like a wrong password; a pending authenticator secret is shown again, not replaced; the member count trigger is incremental; the organisation-switcher policies apply to `asset_app` only and the platform role has no membership rights.
+- Accepted limits: anyone who knows a platform admin's email can lock the account for 15 minutes (inherent to any lock; the IP allow-list is the mitigation); a support request refused before the audit filter (bad or expired token) is not written to the organisation's log, only the refusal status is returned.
 
 ### API endpoints
 
@@ -80,7 +84,8 @@ Deviations made on purpose are listed at the end.
 | `GET /invitations/accept?token=` | Done as `POST /invitations/preview` (see deviations) |
 | `GET /roles`, `GET /reference/regions` | Done |
 | `GET /audit-log` | Done (plus `GET /audit-log/export` for CSV) |
-| `/support-grants*`, `/platform/*` | Not started |
+| `GET, POST /support-grants`, `DELETE /support-grants/{id}` | Done (plus `GET /support-grants/active`) |
+| `POST /platform/auth/login`, `/platform/auth/mfa/verify`, `GET /platform/organisations`, `POST /platform/organisations/{id}/verify|reject|suspend|reactivate`, `POST /platform/support-sessions` | Done (plus `GET /platform/organisations/{id}`, `.../verification-documents`, `.../support-grants`, `GET /platform/audit-log`) |
 
 ### Angular web app
 Separate repository `fixedregister-owner-ui` (the tenant app; the platform admin area is not part of it).

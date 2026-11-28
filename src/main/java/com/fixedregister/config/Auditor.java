@@ -42,7 +42,9 @@ public class Auditor implements AuditorAware<String> {
 
     /** The signed-in person's email. */
     public static Optional<String> find() {
-        UUID userId = RequestContext.find().map(RequestContext::userId).orElse(null);
+        RequestContext ctx = RequestContext.find().orElse(null);
+        if (ctx != null && ctx.isSupport()) return Optional.of("platform:" + ctx.support().adminEmail());
+        UUID userId = ctx == null ? null : ctx.userId();
         if (userId == null) return Optional.empty();
         RequestAttributes request = RequestContextHolder.getRequestAttributes();
         // cached per request and per person, so one lookup serves every save in the request

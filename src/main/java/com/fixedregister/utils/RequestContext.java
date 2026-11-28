@@ -26,9 +26,21 @@ import java.util.UUID;
  * @param enrolOnly      the token may only set up two-factor authentication: the organisation requires it and the
  *                       person has none yet
  * @param issuedAt       when the access token was issued (tokens from before a password reset are refused)
+ * @param support        set for a support session (a platform admin under a support grant), else null
  */
 public record RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role,
-                             List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt) {
+                             List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt, Support support) {
+
+    /**
+     * A platform admin working in the organisation through a support grant: {@code userId} is then the admin's id
+     * (never an app user), {@code membershipId} is null, and the role is {@code SUPPORT_READ} or {@code SUPPORT_WRITE}.
+     */
+    public record Support(UUID grantId, UUID adminId, String adminEmail, boolean write) {
+    }
+
+    public boolean isSupport() {
+        return support != null;
+    }
 
     public RequestContext {
         amr = amr == null ? List.of() : List.copyOf(amr);

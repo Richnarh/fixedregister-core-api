@@ -43,6 +43,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();
 
+    /**
+     * What a support session never reaches: anything about a person (it has none), sign-in, support grants
+     * themselves, invitations (they need an inviting member), and ownership and security settings.
+     */
+    static boolean supportBlocked(String method, String path) {
+        return path.equals("/me") || path.startsWith("/me/") || path.startsWith("/auth/") || path.startsWith("/support-grants")
+                || path.startsWith("/invitations") || path.startsWith("/organisation/transfer-ownership")
+                || path.startsWith("/organisation/security-policy") || path.startsWith("/platform");
+    }
+
     /** All an enrol-only token may do: see and set up two-factor authentication. */
     static final java.util.Set<String> ENROL_ONLY_ROUTES = java.util.Set.of(
             "GET /me/mfa", "POST /me/mfa/totp/setup", "POST /me/mfa/totp/confirm");
@@ -86,7 +96,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (ctx.enrolOnly() && !ENROL_ONLY_ROUTES.contains(request.getMethod().toUpperCase() + " " + path)) {
+        // the decoded, normalised path the controllers are matched on (so %6De cannot pass for /me)
+        String routed = new org.springframework.web.util.UrlPathHelper().getPathWithinApplication(request);
+        if (ctx.isSupport() && supportBlocked(request.getMethod(), routed)) {
+            write(response, HttpStatus.FORBIDDEN, "Not available in a support session.", "NOT_IN_SUPPORT_SESSION");
+            return;
+        }
+        if (ctx.enrolOnly() && !ENROL_ONLY_ROUTES.contains(request.getMethod().toUpperCase() + " " + routed)) {
             write(response, HttpStatus.FORBIDDEN, "Set up two-factor authentication to continue.", MembershipGuard.MFA_ENROLMENT_REQUIRED);
             return;
         }
@@ -105,6 +121,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 case MembershipGuard.MFA_ENROLMENT_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again to set it up.";
                 case MembershipGuard.MFA_REQUIRED -> "Your organisation requires two-factor authentication. Sign in again with your code.";
                 case MembershipGuard.SESSION_ENDED -> "Your session has ended. Sign in again.";
+                case MembershipGuard.SUPPORT_ENDED -> "The support grant has ended.";
                 default -> "You no longer have access to this organisation.";
             }, denial);
             return;
@@ -114,7 +131,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static RequestContext toContext(JwtService.AccessClaims claims) {
         return new RequestContext(claims.userId(), claims.organisationId(), claims.membershipId(), claims.role(),
-                claims.amr(), claims.authTime(), claims.enrolOnly(), claims.issuedAt());
+                claims.amr(), claims.authTime(), claims.enrolOnly(), claims.issuedAt(), claims.support());
     }
 
     private void authenticate(RequestContext ctx) {

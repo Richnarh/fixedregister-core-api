@@ -24,7 +24,16 @@ public class PermissionCatalog {
         this.readOnly.setReadOnly(true);
     }
 
+    /**
+     * The permissions of a support session (not a role anyone can hold): read access, and for a read-and-write grant
+     * the day-to-day management of the organisation. Never security, ownership, support grants or invitations.
+     */
+    static final Set<String> SUPPORT_READ = Set.of("ORG_VIEW", "BRANCH_VIEW", "USER_MANAGE", "AUDIT_VIEW");
+    static final Set<String> SUPPORT_WRITE = Set.of("ORG_VIEW", "ORG_MANAGE", "BRANCH_VIEW", "BRANCH_MANAGE", "USER_MANAGE", "AUDIT_VIEW");
+
     public Set<String> permissionsOf(String roleCode) {
+        if ("SUPPORT_READ".equals(roleCode)) return SUPPORT_READ;
+        if ("SUPPORT_WRITE".equals(roleCode)) return SUPPORT_WRITE;
         return roleCode == null ? Set.of() : load().getOrDefault(roleCode, Set.of());
     }
 

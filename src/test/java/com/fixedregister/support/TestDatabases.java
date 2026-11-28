@@ -22,6 +22,8 @@ import java.time.Duration;
 public final class TestDatabases {
     public static final String APP_USER = "asset_app";
     public static final String APP_PASSWORD = "asset_app_test";
+    public static final String PLATFORM_USER = "asset_platform";
+    public static final String PLATFORM_PASSWORD = "asset_platform_test";
 
     private static EmbeddedPostgres postgres;
 
@@ -38,6 +40,9 @@ public final class TestDatabases {
                 exec(postgres.getJdbcUrl("postgres", "postgres"), "DO $$ BEGIN "
                         + "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + APP_USER + "') THEN "
                         + "CREATE ROLE " + APP_USER + " LOGIN PASSWORD '" + APP_PASSWORD + "' NOSUPERUSER NOBYPASSRLS; "
+                        + "END IF; "
+                        + "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + PLATFORM_USER + "') THEN "
+                        + "CREATE ROLE " + PLATFORM_USER + " LOGIN PASSWORD '" + PLATFORM_PASSWORD + "' NOSUPERUSER NOBYPASSRLS; "
                         + "END IF; END $$");
             } catch (IOException e) {
                 throw new UncheckedIOException("Could not start embedded PostgreSQL", e);

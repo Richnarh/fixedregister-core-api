@@ -110,6 +110,10 @@ public class MemberService {
         }
         // scope before version: a member out of reach must answer 404, never reveal itself with a 409
         checkMayManage(member);
+        if (RequestContext.current().isSupport() && (request.roleCode() != null || request.status() != null)) {
+            // support never changes who may do what in the organisation
+            throw new ApiError(HttpStatus.FORBIDDEN, "Roles and access are not changed in a support session.", "NOT_IN_SUPPORT_SESSION");
+        }
         if (request.version() != member.getVersion()) {
             throw new ApiError(HttpStatus.CONFLICT, "This member was changed by someone else. Reload and try again.", "VERSION_CONFLICT");
         }
@@ -161,6 +165,9 @@ public class MemberService {
         if (member.getStatus() == Membership.Status.REMOVED) return;
         if (member.getId().equals(CurrentUser.membershipId())) throw cannotChangeSelf();
         checkMayManage(member);
+        if (RequestContext.current().isSupport()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Members are not removed in a support session.", "NOT_IN_SUPPORT_SESSION");
+        }
         if (Role.OWNER.equals(member.getRoleCode())) {
             throw new ApiError(HttpStatus.CONFLICT, "The Owner cannot be removed. Hand ownership over first.", "LAST_OWNER");
         }

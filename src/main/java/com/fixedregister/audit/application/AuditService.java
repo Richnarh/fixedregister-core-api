@@ -38,7 +38,9 @@ public class AuditService {
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void record(UUID organisationId, UUID actorId, String action, String entityType, UUID entityId,
                        Map<String, ?> changes) {
-        write(organisationId, actorId == null ? ActorType.SYSTEM : ActorType.USER, actorId, action, entityType, entityId, changes);
+        boolean support = com.fixedregister.utils.RequestContext.find().map(com.fixedregister.utils.RequestContext::isSupport).orElse(false);
+        write(organisationId, actorId == null ? ActorType.SYSTEM : support ? ActorType.PLATFORM_ADMIN : ActorType.USER,
+                actorId, action, entityType, entityId, changes);
     }
 
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)

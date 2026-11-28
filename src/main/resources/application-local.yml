@@ -6,6 +6,11 @@ spring:
   flyway:
     password: ${DB_MIGRATION_PASSWORD:asset_owner_local}
 
+platform:
+  datasource:
+    username: ${PLATFORM_DB_USERNAME:asset_platform}
+    password: ${PLATFORM_DB_PASSWORD:asset_platform_local}
+
 auth:
   refresh-cookie:
     # the local web app runs on http://localhost:4200

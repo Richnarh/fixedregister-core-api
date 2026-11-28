@@ -28,7 +28,11 @@ public class TenantTransactionManager extends JpaTransactionManager {
         RequestContext.find().ifPresent(ctx -> {
             EntityManagerHolder holder = (EntityManagerHolder) TransactionSynchronizationManager.getResource(obtainEntityManagerFactory());
             if (holder != null) {
-                TenantSession.bind(holder.getEntityManager(), ctx.organisationId(), ctx.userId());
+                if (ctx.isSupport() && !ctx.support().write() && !SupportAudit.writing()) {
+                    holder.getEntityManager().createNativeQuery("SET TRANSACTION READ ONLY").executeUpdate();
+                }
+                // a support session acts for no user of the organisation
+                TenantSession.bind(holder.getEntityManager(), ctx.organisationId(), ctx.isSupport() ? null : ctx.userId());
             }
         });
     }

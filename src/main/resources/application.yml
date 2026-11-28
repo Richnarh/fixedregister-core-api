@@ -109,6 +109,19 @@ auth:
 notification:
   log-codes: false
 
+platform:
+  # the console's own connection, as the asset_platform role (blank username: the console is off)
+  datasource:
+    url: ${PLATFORM_DB_URL:${spring.datasource.url}}
+    username: ${PLATFORM_DB_USERNAME:}
+    password: ${PLATFORM_DB_PASSWORD:}
+  # created at startup when no admin with this email exists; the authenticator is set up at the first sign-in
+  bootstrap:
+    email: ${PLATFORM_BOOTSTRAP_EMAIL:}
+    password: ${PLATFORM_BOOTSTRAP_PASSWORD:}
+  # optional: comma-separated addresses or CIDR ranges allowed to reach /platform/**
+  allowed-ips: ${PLATFORM_ALLOWED_IPS:}
+
 storage:
   # local (default; files under storage.local.dir), r2 or s3
   provider: ${STORAGE_PROVIDER:local}
@@ -144,6 +157,8 @@ public:
       - /auth/apple
       - /auth/link/confirm
       - /auth/mfa/verify
+      # the platform console: its own tokens, checked by PlatformGuard
+      - /platform/**
       # the local file store's signed links (the signature is the permission)
       - /storage/local/object
       - /auth/password/forgot

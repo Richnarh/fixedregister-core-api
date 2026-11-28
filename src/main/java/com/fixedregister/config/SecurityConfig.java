@@ -58,6 +58,15 @@ public class SecurityConfig {
         return registration;
     }
 
+    /** Every request of a support session, written to the organisation's audit log (after the security filters). */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<SupportAudit> supportAuditFilter(
+            com.fixedregister.factory.CrudService cs, org.springframework.transaction.PlatformTransactionManager tm) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new SupportAudit(cs, tm));
+        registration.setOrder(org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties.DEFAULT_FILTER_ORDER + 5);
+        return registration;
+    }
+
     /** No form or basic login: stops Boot from generating a default user and password. */
     @Bean
     public UserDetailsService userDetailsService() {

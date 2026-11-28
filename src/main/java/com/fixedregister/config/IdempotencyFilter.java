@@ -61,7 +61,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         RequestContext ctx = RequestContext.find().orElse(null);
-        if (ctx == null || ctx.enrolOnly()) {
+        if (ctx == null || ctx.enrolOnly() || ctx.isSupport()) {
             chain.doFilter(request, response);
             return;
         }
