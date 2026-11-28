@@ -22,7 +22,7 @@ import java.util.*;
 
 /** The signed-in person: profile, organisations, active branch and sessions. */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class MeService {
     private final CrudService cs;
     private final SessionViews sessions;

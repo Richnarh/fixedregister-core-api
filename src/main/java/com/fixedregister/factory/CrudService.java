@@ -24,7 +24,7 @@ import java.util.function.Function;
  * Reads run in read-only transactions, so the tenant context is always set for row-level security.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class CrudService {
     @PersistenceContext
     private EntityManager em;

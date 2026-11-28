@@ -129,6 +129,18 @@ class SecurityRoutesTest {
     }
 
     @Test
+    @Order(2)
+    void anUnknownRefreshCookieIs401Not500() {
+        // reported by the owner UI: a stale cookie after an API restart answered 500
+        for (int i = 0; i < 2; i++) {
+            Response stale = api.refresh("0000000000000000000000000000000000000000000000000000000000000000");
+            assertThat(stale.status()).isEqualTo(401);
+            assertThat(stale.error()).isEqualTo("REFRESH_INVALID");
+        }
+        assertThat(api.send("POST", "/auth/refresh", null, null, null).error()).isEqualTo("REFRESH_MISSING");
+    }
+
+    @Test
     @Order(3)
     void signInIsLimitedPerAddressAndEmail() {
         for (int i = 0; i < 5; i++) {

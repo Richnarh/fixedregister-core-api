@@ -109,6 +109,21 @@ auth:
 notification:
   log-codes: false
 
+storage:
+  # local (default; files under storage.local.dir), r2 or s3
+  provider: ${STORAGE_PROVIDER:local}
+  # signs the local store's upload and download links; random per start when blank
+  signing-key: ${STORAGE_SIGNING_KEY:}
+  # base of the local store's links; blank means the current request's (scheme, host and context path)
+  api-base-url: ${API_BASE_URL:}
+  s3:
+    endpoint: ${STORAGE_S3_ENDPOINT:}
+    region: ${STORAGE_S3_REGION:auto}
+    access-key: ${STORAGE_S3_ACCESS_KEY:}
+    secret-key: ${STORAGE_S3_SECRET_KEY:}
+    public-bucket: ${STORAGE_PUBLIC_BUCKET:}
+    private-bucket: ${STORAGE_PRIVATE_BUCKET:}
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -129,6 +144,8 @@ public:
       - /auth/apple
       - /auth/link/confirm
       - /auth/mfa/verify
+      # the local file store's signed links (the signature is the permission)
+      - /storage/local/object
       - /auth/password/forgot
       - /auth/password/reset
       - /reference/regions

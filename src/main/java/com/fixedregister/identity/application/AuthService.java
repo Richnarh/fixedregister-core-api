@@ -45,6 +45,8 @@ import java.util.UUID;
 public class AuthService implements MfaService.FailureCounter {
     /** The {@code amr} value of a session that passed two-factor authentication. */
     public static final String MFA = "mfa";
+    /** A rotated refresh token presented again this soon is a retry, not a stolen copy. */
+    static final Duration REFRESH_GRACE = Duration.ofSeconds(20);
     static final int MAX_FAILED_LOGINS = 10;
     static final Duration LOCK_DURATION = Duration.ofMinutes(15);
     static final Duration VERIFY_TTL = Duration.ofHours(24);
@@ -122,7 +124,7 @@ public class AuthService implements MfaService.FailureCounter {
      * Creates a new organisation owned by {@code user}: the organisation (with a new code), a Head office branch named
      * after it, the Owner membership and an audit entry. Binds the new organisation as this transaction's tenant.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public Membership startOrganisation(AppUser user, String name, String regionCode) {
         UUID organisationId = JavaUtils.genId();
         UUID userId = user.getId();
@@ -249,6 +251,20 @@ public class AuthService implements MfaService.FailureCounter {
     public SignedIn refresh(String rawRefreshToken, HttpServletRequest http) {
         RefreshToken token = tokens.lockForRotation(rawRefreshToken);
         TenantSession.bind(cs.getEm(), token.getOrganisationId(), token.getUserId());
+        if (token.getRevokedAt() != null && token.getReplacedById() != null
+                && token.getRevokedAt().isAfter(AppTime.now().minus(REFRESH_GRACE))) {
+            // a retry of a refresh that just happened (two tabs restoring at once, a lost response) from the same
+            // browser: not theft. It gets an access token only; the cookie, already the family's current token from
+            // the first refresh, is left as it is, so the order the responses arrive in cannot matter.
+            RefreshToken head = tokens.activeHead(token.getFamilyId());
+            if (head != null && sameBrowser(token, http)) {
+                Refreshable r = refreshable(head);
+                audit.record(head.getOrganisationId(), head.getUserId(), "REFRESH_RETRY", "app_user", head.getUserId(), null);
+                String access = tokens.accessOnly(r.membership(), amrOf(head), head.getAuthTime().toInstant());
+                cs.flush();
+                return new SignedIn(AuthResponse.signedIn(access, tokens.accessTokenSeconds(), sessions.build(r.user(), r.membership())), null);
+            }
+        }
         if (token.getRevokedAt() != null) {
             if (token.getReplacedById() != null) {
                 // an already-rotated token came back: it was copied, so end every session of this sign-in
@@ -260,6 +276,17 @@ public class AuthService implements MfaService.FailureCounter {
         if (!token.getExpiresAt().isAfter(AppTime.now())) {
             throw new ApiError(HttpStatus.UNAUTHORIZED, "Your session has ended. Sign in again.", "REFRESH_INVALID");
         }
+        Refreshable r = refreshable(token);
+        TokenService.Issued issued = tokens.rotate(token, r.membership(), http);
+        cs.flush();
+        return new SignedIn(response(issued, sessions.build(r.user(), r.membership())), issued.refreshToken());
+    }
+
+    private record Refreshable(AppUser user, Membership membership) {
+    }
+
+    /** The person and membership a live refresh token may still refresh; ends the family (401) otherwise. */
+    private Refreshable refreshable(RefreshToken token) {
         AppUser user = cs.getById(AppUser.class, token.getUserId());
         Membership membership = activeMembership(token.getOrganisationId(), user.getId());
         if (user.getStatus() != AppUser.Status.ACTIVE || membership == null) {
@@ -273,9 +300,15 @@ public class AuthService implements MfaService.FailureCounter {
                     : new ApiError(HttpStatus.UNAUTHORIZED, "Your organisation requires two-factor authentication. Sign in again to set it up.",
                     "MFA_ENROLMENT_REQUIRED");
         }
-        TokenService.Issued issued = tokens.rotate(token, membership, http);
-        cs.flush();
-        return new SignedIn(response(issued, sessions.build(user, membership)), issued.refreshToken());
+        return new Refreshable(user, membership);
+    }
+
+    /** The retry comes from the browser the rotated token was issued to (same user agent). */
+    private static boolean sameBrowser(RefreshToken token, HttpServletRequest http) {
+        String agent = http.getHeader("User-Agent");
+        String stored = token.getUserAgent();
+        if (agent != null && agent.length() > 512) agent = agent.substring(0, 512);
+        return stored != null && stored.equals(agent);
     }
 
     /** Revokes the session the refresh cookie belongs to (its whole family). */
@@ -424,7 +457,7 @@ public class AuthService implements MfaService.FailureCounter {
     // ---- used by other modules (invitations)
 
     /** The person with this email, if they have an account (any letter case). */
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public AppUser findUser(String email) {
         return AppUser.query(cs.getEm()).where(AppUser._email, normaliseEmail(email)).execute();
     }
@@ -480,13 +513,13 @@ public class AuthService implements MfaService.FailureCounter {
     }
 
     /** Signs a person in to the membership's organisation (bound in this transaction): tokens and session view. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public SignedIn signInTo(AppUser user, Membership membership, HttpServletRequest http) {
         return signInTo(user, membership, List.of("pwd"), http);
     }
 
     /** As {@link #signInTo(AppUser, Membership, HttpServletRequest)}, with the sign-in methods ({@code google}, ...). */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public SignedIn signInTo(AppUser user, Membership membership, List<String> amr, HttpServletRequest http) {
         TenantSession.bind(cs.getEm(), membership.getOrganisationId(), user.getId());
         return signIn(user, membership, amr, AppTime.now().toInstant(), http);
@@ -496,14 +529,14 @@ public class AuthService implements MfaService.FailureCounter {
      * Signs in a person who proved who they are another way (Google, Apple): to the organisation of their latest
      * session, as with a password sign-in, recording it in that organisation's audit log.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public SignedIn signInWith(AppUser user, List<String> amr, HttpServletRequest http) {
         Membership membership = chooseMembership(user);
         return signInTo(user, membership, amr, http);
     }
 
     /** Records a successful sign-in on the user and in the organisation's audit log. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void recordSignIn(AppUser user, Membership membership, String method) {
         user.setFailedLogins(0);
         user.setLockedUntil(null);
@@ -598,7 +631,7 @@ public class AuthService implements MfaService.FailureCounter {
      * Completes a sign-in that was held for enrolment, once the person has just confirmed an authenticator with an
      * enrol-only token: the first factor came from that sign-in, the second from the confirmation.
      */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     SignedIn completeEnrolment(com.fixedregister.utils.RequestContext ctx, HttpServletRequest http) {
         if (!ctx.enrolOnly()) throw new IllegalStateException("not an enrol-only session");
         AppUser user = cs.getById(AppUser.class, ctx.userId());

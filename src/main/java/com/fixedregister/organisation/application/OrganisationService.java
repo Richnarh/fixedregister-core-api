@@ -18,7 +18,7 @@ import java.util.*;
 
 /** The active organisation's details, and creating a new organisation at sign-up. */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class OrganisationService {
     private static final int CODE_ATTEMPTS = 5;
 
@@ -26,13 +26,15 @@ public class OrganisationService {
     private final AuditService audit;
     private final ReferenceService reference;
     private final com.fixedregister.notification.Mailer mailer;
+    private final com.fixedregister.storage.Uploads uploads;
 
     public OrganisationService(CrudService cs, AuditService audit, ReferenceService reference,
-                               com.fixedregister.notification.Mailer mailer) {
+                               com.fixedregister.notification.Mailer mailer, com.fixedregister.storage.Uploads uploads) {
         this.cs = cs;
         this.audit = audit;
         this.reference = reference;
         this.mailer = mailer;
+        this.uploads = uploads;
     }
 
     /**
@@ -109,7 +111,7 @@ public class OrganisationService {
      * Inserts a new organisation with a fresh code (ORG- plus 6 Crockford Base32 characters), retrying on the rare
      * collision. The caller has already bound {@code id} as the transaction's organisation.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public Organisation createForSignup(UUID id, String name, String regionCode) {
         for (int attempt = 0; attempt < CODE_ATTEMPTS; attempt++) {
             String code = "ORG-" + JavaUtils.crockford(6);
@@ -152,6 +154,8 @@ public class OrganisationService {
     }
 
     public OrganisationDTO toDto(Organisation organisation) {
-        return JavaUtils.copyNonNull(organisation, new OrganisationDTO());
+        OrganisationDTO dto = JavaUtils.copyNonNull(organisation, new OrganisationDTO());
+        dto.setLogoUrl(uploads.downloadUrl(organisation.getLogoKey()));
+        return dto;
     }
 }

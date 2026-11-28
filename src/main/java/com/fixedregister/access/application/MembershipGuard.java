@@ -31,7 +31,7 @@ public class MembershipGuard {
     }
 
     /** Null when the request may go on, else the denial code. */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public String denialFor(RequestContext ctx) {
         Membership membership = cs.findById(Membership.class, ctx.membershipId()).orElse(null);
         if (membership == null || !membership.isActive() || !membership.getUserId().equals(ctx.userId())) {

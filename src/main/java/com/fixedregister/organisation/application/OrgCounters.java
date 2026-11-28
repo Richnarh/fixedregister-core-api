@@ -20,7 +20,7 @@ public class OrgCounters {
     }
 
     /** The counter's next value (1 for a new counter). Concurrent callers get distinct values. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public long next(UUID organisationId, String name) {
         // ON CONFLICT upsert: one statement, row-locked, so two branches created at once never share a label
         Long value = cs.sql("""

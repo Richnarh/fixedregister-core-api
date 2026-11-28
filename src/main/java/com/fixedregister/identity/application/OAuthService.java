@@ -135,7 +135,7 @@ public class OAuthService {
      * The account for a verified identity when an invitation is accepted with Google or Apple: the linked account, or
      * the account with that email (the invitation and the provider both vouch for the address), or a new one.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public AppUser userForInvitation(VerifiedIdentity id, String fullName) {
         UserIdentity known = findIdentity(id.provider(), id.subject());
         if (known != null) {
@@ -151,14 +151,14 @@ public class OAuthService {
     }
 
     /** The account a verified identity belongs to: the linked one, else the one with its email; null for a new person. */
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public AppUser existingUser(VerifiedIdentity id) {
         UserIdentity known = findIdentity(id.provider(), id.subject());
         return known != null ? cs.getById(AppUser.class, known.getUserId()) : auth.findUser(id.email());
     }
 
     /** Whether this provider account is already linked to an account. */
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public boolean isLinked(VerifiedIdentity id) {
         return findIdentity(id.provider(), id.subject()) != null;
     }

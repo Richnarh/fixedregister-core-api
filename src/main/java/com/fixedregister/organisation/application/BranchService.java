@@ -29,7 +29,7 @@ import java.util.*;
  * can reach.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class BranchService {
     private final CrudService cs;
     private final AccessService access;

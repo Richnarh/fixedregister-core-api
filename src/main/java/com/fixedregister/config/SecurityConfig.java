@@ -50,6 +50,14 @@ public class SecurityConfig {
         return registration;
     }
 
+    /** Idempotency keys, after the security filters (they need the signed-in context). */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<IdempotencyFilter> idempotencyFilter(IdempotencyStore store) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new IdempotencyFilter(store));
+        registration.setOrder(org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties.DEFAULT_FILTER_ORDER + 10);
+        return registration;
+    }
+
     /** No form or basic login: stops Boot from generating a default user and password. */
     @Bean
     public UserDetailsService userDetailsService() {
@@ -66,6 +74,7 @@ public class SecurityConfig {
                 .toList());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-Request-Id"));
+        cors.setExposedHeaders(List.of("Idempotency-Replayed", "Retry-After", "X-Request-Id", "Content-Disposition"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(3600L);
 

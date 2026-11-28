@@ -12,7 +12,7 @@ import java.util.Locale;
 
 /** Reference data: regions and the roles with their permissions. */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class ReferenceService {
     private final CrudService cs;
     private final PermissionCatalog permissions;

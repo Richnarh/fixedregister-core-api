@@ -26,7 +26,8 @@ Deviations made on purpose are listed at the end.
 ### Backend structure and conventions
 - Done: modules `identity`, `organisation`, `access`, `audit`, `notification`, `reference` with api / application / domain layers; UUID v7 ids; base columns; timestamptz in UTC; `/api/v1`; 404 for other organisations' ids; `version` → 409 `VERSION_CONFLICT`; springdoc OpenAPI.
 - Partial: logs carry `requestId` (MDC) but are not JSON yet and have no orgId/userId.
-- Not started: Idempotency-Key handling (table exists), storage module, Spring Modulith / ArchUnit module tests, MapStruct (see deviations).
+- Done also: `Idempotency-Key` on the create endpoints (`POST /branches`, `/invitations`, `/organisation/verification`; opt-in so no secret-bearing response is ever stored; success and 400/404/422 responses kept 24 hours per organisation and person, never one that sets a cookie; a repeat replays the response with `Idempotency-Replayed: true`, a different request with the same key is 422, a repeat while the first runs is 409); the storage module (Bluekios `ObjectStorage`, `S3Storage` with SigV4 for Cloudflare R2 or S3, and a local disk store that signs its own upload and download links), with uploads under `org/<id>/<area>/incoming/` and checks on confirm (the organisation's prefix, presence, size, and the file signature) before the bytes are copied to a final key no upload link can write.
+- Not started: Spring Modulith / ArchUnit module tests, MapStruct (see deviations).
 
 ### Database schema
 - Done: every Phase 1 table and Flyway V1–V8 as listed, plus V9 (invitation scope). Composite foreign keys keep references inside one organisation.
@@ -40,12 +41,14 @@ Deviations made on purpose are listed at the end.
 - Done: Google and Apple sign-in and sign-up (ID tokens checked against the providers' JWKS for signature, issuer, audience, expiry and verified email; Apple private relay flagged; name taken on Apple's first sign-in); `LINK_REQUIRED` with confirmation by password or emailed code; `SIGNUP_DETAILS_REQUIRED`; two-step sign-in: every path (password, Google, Apple, link confirmation, accepting an invitation) returns `{ mfaRequired, challengeId, methods }` for a person with 2FA, and only `POST /auth/mfa/verify` with an authenticator or recovery code issues tokens (challenge: 5 minutes, 5 attempts, single use; `amr` gets `mfa`).
 - Partial: re-confirmation is "signed in within 10 minutes" (plus a current code for 2FA changes); no password re-entry path yet.
 - Done also: password reset (`POST /auth/password/forgot`, `/auth/password/reset`: 6-digit code or link, 1 hour, 5 attempts per code, 3 codes per 15 minutes, the same answer for unknown emails; a reset revokes every refresh token and refuses access tokens issued before it, keeps the sign-in lock, and caps wrong codes at 20 a day per person); rate limits shared across instances (`rate_limit_hit`, one locked check per bucket, applied before the request's transaction): sign-in 5 per minute per IP and email and 30 per minute per IP, sign-up 3 per hour per IP, reset requests 10 per hour per IP; emails are sent off the request thread, so timing reveals nothing; the common-password check (a word rule over 179 common words padded with digits or symbols, doubled or in leetspeak, plus 287 exact patterns such as digit runs and keyboard walks).
-- Not started: a grace window for refresh retries, ID-token nonces.
+- Done also: a 20-second grace window for refresh retries (a just-rotated token presented again from the same browser gets an access token only and leaves the cookie alone, audited as `REFRESH_RETRY`; an older or foreign retry still revokes the family).
+- Not started: ID-token nonces.
 
 ### Setup wizard, phone verification and 2FA
 - Done: authenticator app (160-bit secret encrypted with AES-256-GCM, `otpauth://` URI and key, ±1 step, codes never replayed), 10 single-use recovery codes shown once and regenerable, removing a factor (recent sign-in and a current code; the last one turns 2FA off), `GET /me/mfa`.
 - Done: organisation 2FA policy (`NONE`, `ADMINS` = Owner and Admin, `EVERYONE`) set by the Owner with a recent sign-in, audited, newly covered members emailed; the Owner must have 2FA before requiring it of themselves. A covered person without 2FA gets an enrol-only access token at sign-in (also on switching organisation; no refresh token) that reaches only `GET /me/mfa`, `/me/mfa/totp/setup` and `/me/mfa/totp/confirm`; confirming completes the sign-in with full tokens. Full sessions of newly covered people end at their next request or refresh (`MFA_ENROLMENT_REQUIRED`). Removing the last factor is refused while any organisation's policy requires it; a lost or new phone is handled by setting up a new authenticator and confirming it with a current or recovery code, which replaces the old one. Where a policy applies, the session itself must have passed 2FA (`mfa` in its sign-in methods): otherwise switching into the organisation asks for a code, and refresh or the next request sends the person to sign in again.
-- Not started: `GET /setup/progress`, phone verification and SMS sender, SMS and email backup factors, logo upload, work email for Apple relay users.
+- Done also: logo upload (PNG or JPG, at most 2 MB, through a pre-signed link; the organisation carries a 5-minute `logoUrl`).
+- Not started: `GET /setup/progress`, phone verification and SMS sender, SMS and email backup factors, work email for Apple relay users.
 
 ### Organisations, branch hierarchy, roles and permissions
 - Done: organisation codes (ORG- + 6 Crockford Base32, retried on collision), several organisations per person with the switcher, always one Owner, ownership transfer; branch labels from the counter, ltree paths with GiST index, subtree and ancestors, depth cap 5, move with cycle and depth checks in one statement, audit entry, close only without open sub-branches, closed branches read only, reopen, last open branch cannot close, Head office at sign-up, branch types; the permission matrix; Admin cannot grant Owner; branch scope all/selected, worked out once per request, `@access.can(...)`; home branch required and always reachable; landing branch and `homeBranch` / `activeBranch` / `accessibleBranches` on sign-in and `/me`; `PUT /me/active-branch`; members with a closed home branch flagged (`needsHomeBranch`); invitations with role, home branch and extra branches, 7-day hashed link, accept as new or existing user, revoke, resend, every step audited.
@@ -70,7 +73,7 @@ Deviations made on purpose are listed at the end.
 | `POST /me/mfa/sms`, `/me/mfa/email`, `/me/phone*`, `GET /setup/progress` | Not started |
 | `GET, PATCH /organisation`, `POST /organisation/transfer-ownership` | Done |
 | `PUT /organisation/security-policy` | Done |
-| `POST /organisation/logo-upload`, `POST /organisation/verification` | Not started |
+| `POST /organisation/logo-upload`, `POST /organisation/verification` | Done (plus `PUT`/`DELETE /organisation/logo`, `POST /organisation/verification/upload`, `GET /organisation/verification`) |
 | `GET /branches?view=tree|flat`, `POST /branches`, `GET, PATCH /branches/{id}`, `/move`, `/close`, `/reopen` | Done (plus `/branches/{id}/ancestors`) |
 | `GET /members`, `PATCH, DELETE /members/{id}` | Done (plus `GET /members/{id}`) |
 | `GET, POST /invitations`, `DELETE /invitations/{id}`, `POST /invitations/{id}/resend`, `POST /invitations/accept` | Done |
@@ -80,7 +83,27 @@ Deviations made on purpose are listed at the end.
 | `/support-grants*`, `/platform/*` | Not started |
 
 ### Angular web app
-- Not started (separate `asset-web` repository).
+Separate repository `fixedregister-owner-ui` (the tenant app; the platform admin area is not part of it).
+- Done: standalone components and signals; the spec's routes (`/signup`, `/login`, `/login/mfa`, `/verify-email`,
+  `/invite/:token`, `/settings/organisation|security|branches|members|roles`, `/account/security`); runtime
+  `config.json` (API URL, Google and Apple client ids); access token in memory, refresh cookie, one shared refresh on
+  a 401 with the waiting requests retried; auth, error and request-id interceptors; auth, guest, enrol-only and
+  permission guards; shell with organisation switcher, active-branch switcher, user menu and email-verification
+  banner; sign-up, sign-in, Google and Apple (Identity Services / Sign in with Apple JS, link-account and sign-up
+  details steps), 2FA challenge and enrol-only set-up; 2FA set-up with QR code and key, recovery codes shown once
+  with copy and download; branch tree (create, edit, move, close, reopen, details page with breadcrumbs, paged list);
+  members (role, home branch, scope, suspend, remove, transfer ownership) and invitations (invite, resend, revoke,
+  accept); read-only roles matrix; organisation details and 2FA policy; sessions and organisations on the account page.
+- Partial: the branch tree moves through a "Move" panel, not drag and drop; the dashboard checklist stands in for the
+  setup wizard until `GET /setup/progress` exists.
+- Next (API ready since 27fadb6): forgot and reset password (`/forgot`, `/reset`), audit log viewer with CSV export
+  (`/settings/audit-log`).
+- Not started (waiting on the API): phone verification (+233 input), logo upload and verification documents, support
+  access, setup progress, idempotency keys, the Phase 2 sector switcher.
+- Not started: unit tests and Playwright end-to-end tests; the generated OpenAPI client (hand-written clients in
+  `core/api` follow the API records); CI for the web repository.
+- Deviations: Bootstrap 5 + ng-bootstrap with the Bluekios Fluent 2 theme instead of Angular Material (the owner's
+  choice); `qrcode` instead of `angularx-qrcode`; notices use ngx-sonner.
 
 ### Testing and security checklist
 - Done: unit tests for ltree maths and scope; integration tests on a real PostgreSQL 16 (embedded, started by the tests) connected as `asset_app`; database-level cross-tenant suite; refresh rotation and reuse; cookie flags; CORS limited to the app origin; `asset_app` not owner and no BYPASSRLS; `audit_log` not updatable; secrets never in Git.
@@ -95,6 +118,7 @@ Deviations made on purpose are listed at the end.
 - **Sessions endpoints are at `/auth/sessions`**: the refresh cookie is scoped to `/api/v1/auth`, and the current session can only be recognised where the cookie is sent.
 - **Invitation preview is `POST /invitations/preview`** with the token in the body, not `GET ...?token=`: query strings end up in access logs and Referer headers.
 - **TOTP** uses the RFC 6238 code carried over from Bluekios instead of the dev.samstevens.totp library.
+- **Logo and documents** are named `org/<id>/branding/<uuid>.<ext>` and `org/<id>/verification/<uuid>.<ext>` rather than `logo.<ext>`, so a new logo never overwrites the old one before it is confirmed; both live in the private bucket and are read through 5-minute signed links.
 - **Invitation links carry the organisation id** (`<orgId>.<secret>`), so accepting before sign-in works under row-level security without any bypass.
 - **Common passwords**: a word rule plus a pattern list rather than a downloaded breach corpus (no network access while building); adding a public top-100k list is a one-file change to `security/common-passwords.txt`.
 - **Rate limits** use a shared database table (as Bluekios does) instead of bucket4j, so every API instance sees the same counts.

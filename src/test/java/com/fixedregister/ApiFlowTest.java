@@ -34,6 +34,7 @@ class ApiFlowTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         String url = TestDatabases.create("asset_api_flow");
+        dbUrl = url;
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
         registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
@@ -44,6 +45,8 @@ class ApiFlowTest {
 
     @LocalServerPort
     int port;
+
+    static String dbUrl;
 
     // kept across the ordered test methods, so a later test can read the code sent at sign-up
     @MockitoBean(reset = org.springframework.test.context.bean.override.mockito.MockReset.NONE)
@@ -204,7 +207,19 @@ class ApiFlowTest {
         String rotated = first.refreshCookie().orElseThrow();
         assertThat(rotated).isNotEqualTo(refreshA);
 
-        // the old token again: treated as stolen, so the whole family is revoked
+        // the old token again at once from the same browser: a retry (two tabs), so an access token and no new cookie
+        Response retry = api.refresh(refreshA);
+        assertThat(retry.status()).isEqualTo(200);
+        assertThat(retry.data().path("accessToken").asString()).isNotBlank();
+        assertThat(retry.refreshCookie()).isEmpty();
+        assertThat(api.get("/me", retry.data().path("accessToken").asString()).status()).isEqualTo(200);
+        // the cookie the first refresh set is still the family's current one
+        Response next = api.refresh(rotated);
+        assertThat(next.status()).isEqualTo(200);
+        rotated = next.refreshCookie().orElseThrow();
+
+        // an old token after the grace window: treated as stolen, so the whole family is revoked
+        TestDatabases.exec(dbUrl, "UPDATE refresh_token SET revoked_at = now() - interval '1 minute' WHERE revoked_at IS NOT NULL");
         assertThat(api.refresh(refreshA).status()).isEqualTo(401);
         assertThat(api.refresh(rotated).status()).isEqualTo(401);
 

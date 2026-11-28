@@ -23,7 +23,7 @@ import java.util.UUID;
  * permission and that the branch is within the membership's reach.
  */
 @Service("access")
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class AccessService {
     private static final String SCOPE_ATTRIBUTE = AccessService.class.getName() + ".scope";
 

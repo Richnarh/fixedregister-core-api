@@ -6,3 +6,9 @@ auth:
     signin-per-ip-per-minute: 10000
     signup-per-hour: 10000
     password-reset-per-hour: 10000
+
+# files the tests upload stay inside the build folder
+storage:
+  local:
+    dir: target/test-storage
+  signing-key: test-signing-key-test-signing-key

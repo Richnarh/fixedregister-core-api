@@ -48,7 +48,7 @@ public class MembershipRules {
      * (only for {@code SELECTED}) must be within reach too. An actor limited to some branches cannot grant {@code ALL}.
      * Returns the distinct extra branch ids, without the home branch.
      */
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public List<UUID> checkBranches(UUID homeBranchId, Membership.BranchScope scope, Collection<UUID> extraIds) {
         if (homeBranchId == null) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the member's home branch.", "BRANCH_REQUIRED");
@@ -70,7 +70,7 @@ public class MembershipRules {
     }
 
     /** Replaces a membership's extra branches. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void replaceBranches(Membership membership, List<UUID> branchIds) {
         MembershipBranch.query(cs.getEm())
                 .where(MembershipBranch._membershipId, membership.getId())

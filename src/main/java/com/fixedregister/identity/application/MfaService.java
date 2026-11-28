@@ -32,7 +32,7 @@ import java.util.*;
  * needs a recent sign-in and a current code.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class MfaService {
     static final Duration CHALLENGE_TTL = Duration.ofMinutes(5);
     static final int MAX_CHALLENGE_ATTEMPTS = 5;
@@ -211,7 +211,7 @@ public class MfaService {
     }
 
     /** Issues a challenge after the first factor; the sign-in lands in {@code organisationId} once it is answered. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public Challenge challenge(AppUser user, UUID organisationId, List<String> firstFactor) {
         String token = JavaUtils.generateRandomToken();
         MfaChallenge challenge = new MfaChallenge();

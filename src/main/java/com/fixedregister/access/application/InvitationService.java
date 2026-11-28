@@ -39,7 +39,7 @@ import java.util.*;
  * checks again that the inviter may still give what the invitation grants.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class InvitationService {
     static final Duration TTL = Duration.ofDays(7);
 

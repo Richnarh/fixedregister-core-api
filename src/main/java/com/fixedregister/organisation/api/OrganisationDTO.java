@@ -24,6 +24,8 @@ public class OrganisationDTO {
     @Size(max = 40)
     private String digitalAddress;
     private String logoKey;
+    /** A link to the logo, valid 5 minutes. */
+    private String logoUrl;
     @Size(max = 60)
     private String registrationNumber;
     @Size(max = 30)
@@ -34,12 +36,24 @@ public class OrganisationDTO {
     private Long version;
     private OffsetDateTime createdAt;
 
+    /** Ask for an upload ticket: the file's type and exact size in bytes. */
+    public record UploadRequest(@jakarta.validation.constraints.NotBlank String contentType,
+                                @jakarta.validation.constraints.Positive long size) {
+    }
+
+    public record UploadedKey(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 300) String key) {
+    }
+
+    public record VerificationRequest(@jakarta.validation.constraints.NotEmpty @jakarta.validation.constraints.Size(max = 10)
+                                      java.util.List<com.fixedregister.organisation.application.OrganisationFilesService.DocumentRequest> documents) {
+    }
+
     /** {@code PUT /organisation/security-policy}: who must use two-factor authentication. */
     public record SecurityPolicyRequest(@jakarta.validation.constraints.NotNull Organisation.MfaPolicy mfaPolicy,
                                         @jakarta.validation.constraints.NotNull Long version) {
     }
 
-    public static final String[] READ_ONLY = {"id", "code", "logoKey", "verificationStatus", "status", "mfaPolicy",
+    public static final String[] READ_ONLY = {"id", "code", "logoKey", "logoUrl", "verificationStatus", "status", "mfaPolicy",
             "version", "createdAt", "setupProgress", "settings", "createdBy", "updatedBy", "updatedAt", "deletedAt"};
 
     public UUID getId() {
@@ -88,6 +102,14 @@ public class OrganisationDTO {
 
     public void setDigitalAddress(String digitalAddress) {
         this.digitalAddress = digitalAddress;
+    }
+
+    public String getLogoUrl() {
+        return logoUrl;
+    }
+
+    public void setLogoUrl(String logoUrl) {
+        this.logoUrl = logoUrl;
     }
 
     public String getLogoKey() {

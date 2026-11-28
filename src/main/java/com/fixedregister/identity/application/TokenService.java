@@ -42,7 +42,7 @@ public class TokenService {
     }
 
     /** Signs a session in: a new refresh-token family. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public Issued start(Membership membership, List<String> amr, Instant authTime, HttpServletRequest request) {
         return issue(membership, amr, authTime, JavaUtils.genId(), request);
     }
@@ -81,7 +81,7 @@ public class TokenService {
     }
 
     /** The stored token for a raw value, locked for rotation; 401 when unknown. Callers check revocation, then expiry. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public RefreshToken lockForRotation(String raw) {
         if (raw == null || raw.isBlank()) {
             throw new ApiError(HttpStatus.UNAUTHORIZED, "Sign in to continue.", "REFRESH_MISSING");
@@ -97,7 +97,7 @@ public class TokenService {
     }
 
     /** Rotates {@code old} into a new token of the same family, for {@code membership} (its role may have changed). */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public Issued rotate(RefreshToken old, Membership membership, HttpServletRequest request) {
         List<String> amr = old.getAmr() == null || old.getAmr().isBlank() ? List.of() : Arrays.asList(old.getAmr().split(","));
         Issued next = issue(membership, amr, old.getAuthTime().toInstant(), old.getFamilyId(), request);
@@ -107,8 +107,27 @@ public class TokenService {
         return next;
     }
 
+    /** An access token for the membership, without rotating anything (a refresh retry inside the grace window). */
+    public String accessOnly(Membership membership, List<String> amr, Instant authTime) {
+        return jwt.issue(membership.getUserId(), membership.getOrganisationId(), membership.getId(),
+                membership.getRoleCode(), amr, authTime);
+    }
+
+    /** The family's newest token that is still active (locked for rotation), or null. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
+    public RefreshToken activeHead(UUID familyId) {
+        return RefreshToken.query(cs.getEm())
+                .where(RefreshToken._familyId, familyId)
+                .andWhereIsNull(RefreshToken._revokedAt)
+                .andWhere(RefreshToken._expiresAt, ">", AppTime.now())
+                .orderByDesc(RefreshToken._createdAt)
+                .limit(1)
+                .forUpdate()
+                .execute();
+    }
+
     /** Revokes every still-active token of the family; returns how many. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public int revokeFamily(UUID familyId) {
         return cs.sql("UPDATE refresh_token SET revoked_at = now(), updated_at = now(), version = version + 1 "
                         + "WHERE family_id = :family AND revoked_at IS NULL")
@@ -117,7 +136,7 @@ public class TokenService {
     }
 
     /** Revokes all of a person's sessions (e.g. after a password reset). */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public int revokeAllOf(UUID userId) {
         return cs.sql("UPDATE refresh_token SET revoked_at = now(), updated_at = now(), version = version + 1 "
                         + "WHERE user_id = :user AND revoked_at IS NULL")

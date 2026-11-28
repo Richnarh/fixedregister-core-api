@@ -18,9 +18,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/organisation")
 public class OrganisationController {
     private final OrganisationService organisationService;
+    private final com.fixedregister.organisation.application.OrganisationFilesService files;
 
-    public OrganisationController(OrganisationService organisationService) {
+    public OrganisationController(OrganisationService organisationService,
+                                  com.fixedregister.organisation.application.OrganisationFilesService files) {
         this.organisationService = organisationService;
+        this.files = files;
     }
 
     @GetMapping
@@ -28,6 +31,52 @@ public class OrganisationController {
     @Operation(summary = "Organisation details")
     public ResponseEntity<ApiResponse<OrganisationDTO>> get() {
         return ResponseEntity.ok(ApiResponse.success("Organisation retrieved successfully", HttpStatus.OK, organisationService.current()));
+    }
+
+    @PostMapping("/logo-upload")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "A pre-signed upload for the logo (PNG or JPG, at most 2 MB); confirm it with PUT /organisation/logo")
+    public ResponseEntity<ApiResponse<com.fixedregister.storage.Uploads.Ticket>> logoUpload(@Valid @RequestBody OrganisationDTO.UploadRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Upload the logo to the URL", HttpStatus.OK,
+                files.logoTicket(request.contentType(), request.size())));
+    }
+
+    @PutMapping("/logo")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "Use an uploaded logo")
+    public ResponseEntity<ApiResponse<OrganisationDTO>> setLogo(@Valid @RequestBody OrganisationDTO.UploadedKey request) {
+        return ResponseEntity.ok(ApiResponse.success("Logo saved", HttpStatus.OK,
+                organisationService.toDto(files.setLogo(request.key()))));
+    }
+
+    @DeleteMapping("/logo")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "Remove the logo")
+    public ResponseEntity<ApiResponse<OrganisationDTO>> removeLogo() {
+        return ResponseEntity.ok(ApiResponse.success("Logo removed", HttpStatus.OK, organisationService.toDto(files.removeLogo())));
+    }
+
+    @PostMapping("/verification/upload")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "A pre-signed upload for a verification document (PDF, PNG or JPG, at most 10 MB)")
+    public ResponseEntity<ApiResponse<com.fixedregister.storage.Uploads.Ticket>> documentUpload(@Valid @RequestBody OrganisationDTO.UploadRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Upload the document to the URL", HttpStatus.OK,
+                files.documentTicket(request.contentType(), request.size())));
+    }
+
+    @PostMapping("/verification")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "Submit uploaded documents for verification (the status becomes PENDING)")
+    public ResponseEntity<ApiResponse<com.fixedregister.organisation.application.OrganisationFilesService.VerificationView>> submitVerification(
+            @Valid @RequestBody OrganisationDTO.VerificationRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Documents submitted for review", HttpStatus.OK, files.submit(request.documents())));
+    }
+
+    @GetMapping("/verification")
+    @PreAuthorize("@access.can('ORG_MANAGE')")
+    @Operation(summary = "Verification status and submitted documents")
+    public ResponseEntity<ApiResponse<com.fixedregister.organisation.application.OrganisationFilesService.VerificationView>> verification() {
+        return ResponseEntity.ok(ApiResponse.success("Verification retrieved", HttpStatus.OK, files.verification()));
     }
 
     @PutMapping("/security-policy")

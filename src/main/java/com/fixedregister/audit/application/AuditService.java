@@ -35,13 +35,13 @@ public class AuditService {
     }
 
     /** Records an action by a user of the organisation. {@code changes} may be null. */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void record(UUID organisationId, UUID actorId, String action, String entityType, UUID entityId,
                        Map<String, ?> changes) {
         write(organisationId, actorId == null ? ActorType.SYSTEM : ActorType.USER, actorId, action, entityType, entityId, changes);
     }
 
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void write(UUID organisationId, ActorType actorType, UUID actorId, String action, String entityType,
                       UUID entityId, Map<String, ?> changes) {
         HttpServletRequest request = currentRequest();
@@ -70,7 +70,7 @@ public class AuditService {
      * A security event about a person, in the audit log of every organisation they are an active member of (a failed
      * sign-in, a lock, a password reset). Binds each organisation in turn, then restores the binding it found.
      */
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public void recordForUser(UUID userId, String action, Map<String, ?> changes) {
         Object[] bound = (Object[]) cs.getEm().createNativeQuery(
                 "SELECT current_setting('app.current_org', true), current_setting('app.current_user', true)").getSingleResult();

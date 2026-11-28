@@ -62,6 +62,14 @@ If one of these classes is missing something you need, improve the class. Don't 
   `@AuditIgnore`. Write explicit `audit.record(...)` only for what the listener cannot see (native bulk SQL, semantic
   events such as `OWNERSHIP_TRANSFERRED`) and security events (`AuditService.recordForUser`).
 - Rate limits (`AuthLimits` / `RateLimiter`) run in the controller, before the service's transaction opens.
+- `Idempotency-Key` is opt-in: add new create endpoints to `IdempotencyFilter.CREATE_ENDPOINTS`. Never list an
+  endpoint whose response holds a secret (recovery codes, authenticator keys, tokens): responses are stored 24 hours.
+
+## Files
+
+- Uploads go through `storage.Uploads`: a pre-signed ticket writes only `org/<id>/<area>/incoming/...`; `confirm`
+  checks the organisation's prefix, size and file signature, then copies the bytes to the final key the service
+  stores. Never store or serve an `incoming/` key, and never accept a key from another organisation's prefix.
 
 ## API conventions
 

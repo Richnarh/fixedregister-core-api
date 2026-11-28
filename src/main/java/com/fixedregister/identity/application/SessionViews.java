@@ -36,7 +36,7 @@ public class SessionViews {
     }
 
     /** Needs a transaction bound to the membership's organisation. */
-    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
     public SessionView build(AppUser user, Membership membership) {
         Organisation organisation = cs.getById(Organisation.class, membership.getOrganisationId());
         BranchScope scope = access.computeScope(membership.getId());

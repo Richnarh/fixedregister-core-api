@@ -29,7 +29,7 @@ import java.util.*;
  * Nobody changes their own role, status or scope.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class MemberService {
     private static final String MEMBER_SELECT = """
             SELECT m.id, m.user_id, u.email::text AS email, u.full_name, m.role_code, m.status, m.branch_scope,

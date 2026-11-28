@@ -25,7 +25,7 @@ import java.util.*;
  * to the signed-in organisation; the SQL filters on it as well.
  */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class AuditLogService {
     /** The most rows one CSV export holds; narrow the dates for more. */
     public static final int EXPORT_LIMIT = 50_000;
