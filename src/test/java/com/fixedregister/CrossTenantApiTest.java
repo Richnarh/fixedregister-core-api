@@ -104,7 +104,10 @@ class CrossTenantApiTest {
             // the platform console has its own sign-in and is not tenant data (PlatformConsoleTest covers it)
             // setup steps are named (phone, branches, ...), not ids: they act on the caller's own account and
             // organisation only (PhoneBackupAndSetupTest covers them)
-            if (!template.contains("{") || template.startsWith("/platform/") || template.startsWith("/setup/steps/")) continue;
+            // the sector catalogue is global and public: its {code} is the same for every organisation
+            // (SectorCatalogueTest covers the organisation's own sectors, categories and fields)
+            if (!template.contains("{") || template.startsWith("/platform/") || template.startsWith("/setup/steps/")
+                    || template.startsWith("/sectors/")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);
                 String url = fill(template);

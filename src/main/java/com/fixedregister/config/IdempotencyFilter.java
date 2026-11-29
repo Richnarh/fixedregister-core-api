@@ -44,7 +44,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
      * The POSTs that create something. Opt-in: a response is stored for 24 hours, so endpoints that return secrets
      * (recovery codes, authenticator keys, tokens) must never be listed. Add new create endpoints here.
      */
-    static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification");
+    static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification",
+            "/organisation/sectors");
 
     /** Responses worth replaying: success, and errors the same request always gets again. */
     static boolean replayable(int status) {

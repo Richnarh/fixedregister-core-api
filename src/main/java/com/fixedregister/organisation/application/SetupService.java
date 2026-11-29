@@ -2,6 +2,7 @@ package com.fixedregister.organisation.application;
 
 import com.fixedregister.access.application.AccessService;
 import com.fixedregister.access.domain.Invitation;
+import com.fixedregister.catalogue.application.SectorService;
 import com.fixedregister.exception.ApiError;
 import com.fixedregister.factory.CrudService;
 import com.fixedregister.identity.application.MeService;
@@ -22,7 +23,7 @@ import java.util.*;
 /**
  * The "complete your setup" wizard ({@code GET /setup/progress}). Each person has their own steps (phone, two-factor
  * authentication, and a work email for Apple relay users); Owners and Admins (ORG_MANAGE) also see the organisation's
- * (details, branches, invitations). A step is done from the data itself, never by ticking it, except the branch
+ * (sectors, details, branches, invitations). A step is done from the data itself, never by ticking it, except the branch
  * review, which may be confirmed. Skipped steps are kept per person ({@code app_user.setup_progress}) and per
  * organisation ({@code organisation.setup_progress}), and can be resumed.
  * <p>
@@ -37,6 +38,7 @@ public class SetupService {
     public static final String ORGANISATION_DETAILS = "organisation_details";
     public static final String BRANCHES = "branches";
     public static final String INVITE_USERS = "invite_users";
+    public static final String SECTORS = "sectors";
     private static final Set<String> USER_STEPS = Set.of(PHONE, TWO_FACTOR, WORK_EMAIL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -44,12 +46,14 @@ public class SetupService {
     private final AccessService access;
     private final MeService me;
     private final WorkEmailService workEmails;
+    private final SectorService sectors;
 
-    public SetupService(CrudService cs, AccessService access, MeService me, WorkEmailService workEmails) {
+    public SetupService(CrudService cs, AccessService access, MeService me, WorkEmailService workEmails, SectorService sectors) {
         this.cs = cs;
         this.access = access;
         this.me = me;
         this.workEmails = workEmails;
+        this.sectors = sectors;
     }
 
     /** {@code scope}: USER or ORGANISATION. */
@@ -81,6 +85,11 @@ public class SetupService {
                     || filled(organisation.getTin()) || filled(organisation.getDigitalAddress());
             boolean branches = orgState.path("branchesReviewed").asBoolean(false) || Branch.query(cs.getEm()).count() > 1;
             boolean invited = Invitation.query(cs.getEm()).count() > 0;
+            // no assets can be registered before a sector is enabled: required, so it cannot be skipped
+            if (access.can("SECTOR_MANAGE")) {
+                boolean enabled = !sectors.enabledCodes().isEmpty();
+                steps.add(new Step(SECTORS, "ORGANISATION", enabled, false, true, false));
+            }
             steps.add(orgStep(ORGANISATION_DETAILS, details, orgSkipped));
             steps.add(orgStep(BRANCHES, branches, orgSkipped));
             steps.add(orgStep(INVITE_USERS, invited, orgSkipped));

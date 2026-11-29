@@ -80,7 +80,11 @@ class PhoneBackupAndSetupTest {
     @Order(1)
     void setupProgressStartsWithEveryStepOpen() {
         JsonNode progress = api.get("/setup/progress", owner).data();
-        assertThat(keys(progress)).containsExactly("phone", "two_factor", "organisation_details", "branches", "invite_users");
+        assertThat(keys(progress)).containsExactly("phone", "two_factor", "sectors", "organisation_details", "branches",
+                "invite_users");
+        // a sector is needed before any asset: required, never skippable
+        assertThat(step(progress, "sectors").path("skippable").asBoolean()).isFalse();
+        assertThat(api.put("/setup/steps/sectors", owner, Map.of("state", "SKIPPED")).error()).isEqualTo("STEP_REQUIRED");
         assertThat(progress.path("percent").asInt()).isZero();
         assertThat(progress.path("finished").asBoolean()).isFalse();
         // no relay address: no work email step, and the endpoint says it is not needed
@@ -115,7 +119,7 @@ class PhoneBackupAndSetupTest {
 
         JsonNode progress = api.get("/setup/progress", owner).data();
         assertThat(step(progress, "phone").path("done").asBoolean()).isTrue();
-        assertThat(progress.path("percent").asInt()).isEqualTo(20);
+        assertThat(progress.path("percent").asInt()).isEqualTo(17);
     }
 
     @Test

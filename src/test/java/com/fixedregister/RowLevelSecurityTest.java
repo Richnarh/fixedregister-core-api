@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
-            "idempotency_key", "org_counter");
+            "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -44,6 +44,18 @@ class RowLevelSecurityTest {
                         + UUID.randomUUID() + "', '" + b[1] + "', 'SYSTEM', 'TEST')");
                 s.execute("INSERT INTO org_counter (id, organisation_id, name, value) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', 'branch_label', 1)");
+                // a sector with one category, one field and the link between them
+                UUID category = UUID.randomUUID();
+                UUID field = UUID.randomUUID();
+                s.execute("INSERT INTO organisation_sector (id, organisation_id, sector_code, template_id, status) SELECT '"
+                        + UUID.randomUUID() + "', '" + b[1] + "', 'EDUCATION', id, 'TRIAL' FROM sector_template "
+                        + "WHERE sector_code = 'EDUCATION' AND is_current");
+                s.execute("INSERT INTO asset_category (id, organisation_id, sector_code, label, path, depth, code, name) VALUES ('"
+                        + category + "', '" + b[1] + "', 'EDUCATION', 'c1', 'c1', 1, 'FURNITURE', 'Furniture')");
+                s.execute("INSERT INTO field_definition (id, organisation_id, sector_code, field_key, label, field_type) VALUES ('"
+                        + field + "', '" + b[1] + "', 'EDUCATION', 'brand', 'Brand', 'TEXT')");
+                s.execute("INSERT INTO category_field (id, organisation_id, category_id, field_id) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + category + "', '" + field + "')");
             }
         }
     }

@@ -8,7 +8,8 @@ packages were carried over from it and adapted.
 
 - `config`, `exception`, `factory`, `utils`, `records`, `entities`: shared foundations.
 - Business modules, each split into `api` (controllers, DTOs), `application` (services) and `domain` (entities):
-  `identity`, `organisation`, `access`, `reference`, plus `audit` and `notification`.
+  `identity`, `organisation`, `access`, `reference`, `catalogue` (sectors, templates, categories, fields), plus `audit`
+  and `notification`.
 - Modules call each other through application services only, never another module's entities directly for writes.
 
 ## Data access

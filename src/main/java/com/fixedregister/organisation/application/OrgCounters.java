@@ -36,4 +36,26 @@ public class OrgCounters {
         if (value == null) throw new IllegalStateException("Counter " + name + " did not return a value");
         return value;
     }
+
+    /**
+     * Takes {@code count} consecutive values at once and returns the first (1 for a new counter); the caller owns
+     * first .. first + count - 1. Same locking as {@link #next}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = com.fixedregister.exception.ApiError.class)
+    public long nextBlock(UUID organisationId, String name, int count) {
+        if (count < 1) throw new IllegalArgumentException("count must be at least 1");
+        Long last = cs.sql("""
+                        INSERT INTO org_counter (id, organisation_id, name, value, created_at)
+                        VALUES (:id, :org, :name, :n, now())
+                        ON CONFLICT (organisation_id, name)
+                        DO UPDATE SET value = org_counter.value + :n, updated_at = now(), version = org_counter.version + 1
+                        RETURNING value""")
+                .param("id", JavaUtils.genId())
+                .param("org", organisationId)
+                .param("name", name)
+                .param("n", (long) count)
+                .scalar(Long.class);
+        if (last == null) throw new IllegalStateException("Counter " + name + " did not return a value");
+        return last - count + 1;
+    }
 }

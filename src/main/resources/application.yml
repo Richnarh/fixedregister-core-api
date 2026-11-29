@@ -181,6 +181,9 @@ public:
       - /auth/password/forgot
       - /auth/password/reset
       - /reference/regions
+      # the sector catalogue, listed on the sign-up screen
+      - /sectors
+      - /sectors/*
       - /actuator/health
       - /v3/api-docs/**
       - /swagger-ui/**
