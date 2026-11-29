@@ -105,4 +105,16 @@ public class MembershipRules {
         access.requireReachable(branch);
         return branch;
     }
+
+    /** Sector codes as stored: trimmed, in capitals, blanks dropped, each once, sorted. */
+    public static List<String> sectorCodes(List<String> requested) {
+        if (requested == null) return List.of();
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String c : requested) {
+            if (c == null) continue;
+            String code = c.trim().toUpperCase(java.util.Locale.ROOT);
+            if (!code.isEmpty()) out.add(code);
+        }
+        return List.copyOf(out);
+    }
 }

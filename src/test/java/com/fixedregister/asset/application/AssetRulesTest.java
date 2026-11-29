@@ -67,6 +67,26 @@ class AssetRulesTest {
     }
 
     @Test
+    void theAllSectorsViewCountsPerSectorStatusAndCurrency() {
+        var summary = AssetRules.summary(List.of("EDUCATION", "GENERAL_BUSINESS"), List.of(
+                new AssetRules.Count("EDUCATION", "IN_USE", "GHS", 40, new BigDecimal("12000.50")),
+                new AssetRules.Count("EDUCATION", "MISSING", "GHS", 2, new BigDecimal("300")),
+                new AssetRules.Count("EDUCATION", "IN_USE", "USD", 1, new BigDecimal("900")),
+                new AssetRules.Count("EDUCATION", "IN_STORE", "GHS", 3, BigDecimal.ZERO)));
+        assertThat(summary.sectors()).extracting(AssetService.SectorSummary::sectorCode).containsExactly("EDUCATION", "GENERAL_BUSINESS");
+        AssetService.SectorSummary school = summary.sectors().getFirst();
+        assertThat(school.assets()).isEqualTo(46);
+        assertThat(school.byStatus()).containsExactly(Map.entry("IN_STORE", 3L), Map.entry("IN_USE", 41L), Map.entry("MISSING", 2L));
+        assertThat(school.cost().get("GHS")).isEqualByComparingTo("12300.50");
+        assertThat(school.cost().get("USD")).isEqualByComparingTo("900");
+        // a sector with no assets yet is listed with zeros
+        assertThat(summary.sectors().get(1).assets()).isZero();
+        assertThat(summary.sectors().get(1).byStatus()).isEmpty();
+        assertThat(summary.total().sectorCode()).isNull();
+        assertThat(summary.total().assets()).isEqualTo(46);
+    }
+
+    @Test
     void eventsAreNumberedPerAsset() {
         assertThat(AssetRules.nextSeq(null)).isEqualTo(1);
         assertThat(AssetRules.nextSeq(4)).isEqualTo(5);

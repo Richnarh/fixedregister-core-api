@@ -2,6 +2,7 @@ package com.fixedregister.access.application;
 
 import com.fixedregister.access.api.AccessRecords.*;
 import com.fixedregister.access.domain.Membership;
+import com.fixedregister.access.domain.MembershipSector;
 import com.fixedregister.audit.application.AuditService;
 import com.fixedregister.exception.ApiError;
 import com.fixedregister.factory.CrudService;
@@ -32,7 +33,7 @@ import java.util.*;
 @Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class MemberService {
     private static final String MEMBER_SELECT = """
-            SELECT m.id, m.user_id, u.email::text AS email, u.full_name, m.role_code, m.status, m.branch_scope,
+            SELECT m.id, m.user_id, u.email::text AS email, u.full_name, m.role_code, m.status, m.branch_scope, m.sector_scope,
                    m.home_branch_id, b.name AS home_name, b.status AS home_status, m.home_review, m.joined_at, m.version
             FROM membership m
             JOIN app_user u ON u.id = m.user_id
@@ -108,7 +109,8 @@ public class MemberService {
         PagedResult<Row> page = Pagination.nativePage(query, pageable, row -> row);
         Map<UUID, List<UUID>> extras = extrasOf(page.pageResult().stream().map(r -> (UUID) r.get("id")).toList());
         Map<UUID, BranchRef> refs = rules.branchRefs(extras.values().stream().flatMap(List::stream).toList());
-        List<MemberView> views = page.pageResult().stream().map(r -> view(r, extras, refs)).toList();
+        Map<UUID, List<String>> sectors = sectorsOf(page.pageResult().stream().map(r -> (UUID) r.get("id")).toList());
+        List<MemberView> views = page.pageResult().stream().map(r -> view(r, extras, refs, sectors)).toList();
         return new PagedResult<>(views, page.page(), page.pageSize(), page.count(), page.totalPages());
     }
 
@@ -120,7 +122,7 @@ public class MemberService {
                 .rows().stream().findFirst()
                 .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Member not found with id: " + membershipId, "NOT_FOUND"));
         Map<UUID, List<UUID>> extras = extrasOf(List.of(membershipId));
-        return view(row, extras, rules.branchRefs(extras.getOrDefault(membershipId, List.of())));
+        return view(row, extras, rules.branchRefs(extras.getOrDefault(membershipId, List.of())), sectorsOf(List.of(membershipId)));
     }
 
     @Transactional
@@ -173,6 +175,13 @@ public class MemberService {
             rules.replaceBranches(member, extras);
             // the Admin has looked at this member's branches: a flag from a branch move is settled (never by themselves)
             if (!self) member.clearHomeReview();
+        }
+
+        if (request.sectorScope() != null || request.sectorCodes() != null) {
+            if (self) throw cannotChangeSelf();
+            setSectors(member, request.sectorScope() != null ? request.sectorScope() : member.getSectorScope(),
+                    request.sectorCodes() != null ? request.sectorCodes()
+                            : sectorsOf(List.of(member.getId())).getOrDefault(member.getId(), List.of()));
         }
 
         cs.save(member);
@@ -268,7 +277,69 @@ public class MemberService {
         return map;
     }
 
-    private static MemberView view(Row r, Map<UUID, List<UUID>> extras, Map<UUID, BranchRef> refs) {
+    /**
+     * Limits a member to some sectors, or lifts the limit. The Owner always reaches every sector (400
+     * {@code OWNER_ALL_SECTORS}); SELECTED needs at least one of the organisation's sectors (400 {@code SECTORS_REQUIRED},
+     * {@code SECTOR_NOT_ENABLED}); a manager limited to some sectors grants only those, never ALL (400
+     * {@code SECTOR_OUT_OF_SCOPE}).
+     */
+    private void setSectors(Membership member, Membership.SectorScope scope, List<String> requested) {
+        SectorScope actor = access.sectorScope();
+        if (Role.OWNER.equals(member.getRoleCode()) && scope != Membership.SectorScope.ALL) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The Owner always reaches every sector.", "OWNER_ALL_SECTORS");
+        }
+        List<String> codes = MembershipRules.sectorCodes(requested);
+        if (scope == Membership.SectorScope.ALL) {
+            if (!actor.all()) throw outOfScope();
+            codes = List.of();
+        } else {
+            if (codes.isEmpty()) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose at least one sector.", "SECTORS_REQUIRED");
+            Set<String> enabled = new HashSet<>();
+            com.fixedregister.catalogue.domain.OrganisationSector.query(cs.getEm())
+                    .whereIsNull(com.fixedregister.catalogue.domain.OrganisationSector._deletedAt)
+                    .list().forEach(o -> enabled.add(o.getSectorCode()));
+            for (String c : codes) {
+                if (!enabled.contains(c)) {
+                    throw new ApiError(HttpStatus.BAD_REQUEST, "This sector is not enabled: " + c, "SECTOR_NOT_ENABLED");
+                }
+                if (!actor.reaches(c)) throw outOfScope();
+            }
+        }
+        member.setSectorScope(scope);
+        for (MembershipSector old : MembershipSector.query(cs.getEm()).where(MembershipSector._membershipId, member.getId()).list()) {
+            cs.delete(old);
+        }
+        cs.flush();
+        for (String c : codes) {
+            MembershipSector ms = new MembershipSector();
+            ms.setId(JavaUtils.genId());
+            ms.setOrganisationId(member.getOrganisationId());
+            ms.setMembershipId(member.getId());
+            ms.setSectorCode(c);
+            cs.save(ms);
+        }
+        // a sector the switcher pointed at may be out of reach now: back to All sectors
+        if (member.getActiveSectorCode() != null && scope == Membership.SectorScope.SELECTED
+                && !codes.contains(member.getActiveSectorCode())) {
+            member.setActiveSectorCode(null);
+        }
+    }
+
+    private static ApiError outOfScope() {
+        return new ApiError(HttpStatus.BAD_REQUEST, "You can grant only the sectors you reach.", "SECTOR_OUT_OF_SCOPE");
+    }
+
+    /** The sectors of members limited to some sectors, by membership. */
+    private Map<UUID, List<String>> sectorsOf(Collection<UUID> membershipIds) {
+        Map<UUID, List<String>> out = new HashMap<>();
+        if (membershipIds.isEmpty()) return out;
+        MembershipSector.query(cs.getEm()).whereIn(MembershipSector._membershipId, membershipIds)
+                .andWhereIsNull(MembershipSector._deletedAt).orderByAsc(MembershipSector._sectorCode).list()
+                .forEach(ms -> out.computeIfAbsent(ms.getMembershipId(), k -> new ArrayList<>()).add(ms.getSectorCode()));
+        return out;
+    }
+
+    private static MemberView view(Row r, Map<UUID, List<UUID>> extras, Map<UUID, BranchRef> refs, Map<UUID, List<String>> sectors) {
         UUID id = (UUID) r.get("id");
         String homeStatus = r.getString("home_status");
         // a move's flag only matters while the member is limited to some branches
@@ -278,7 +349,8 @@ public class MemberService {
                 r.getString("role_code"), r.getString("status"), r.getString("branch_scope"),
                 new BranchRef((UUID) r.get("home_branch_id"), r.getString("home_name"), homeStatus),
                 extras.getOrDefault(id, List.of()).stream().map(refs::get).filter(Objects::nonNull).toList(),
-                issue != null, issue, r.getOffsetDateTime("joined_at"), r.longValue("version"));
+                issue != null, issue, r.getOffsetDateTime("joined_at"), r.longValue("version"), r.getString("sector_scope"),
+                List.copyOf(sectors.getOrDefault(id, List.of())));
     }
 
     private static ApiError cannotChangeSelf() {

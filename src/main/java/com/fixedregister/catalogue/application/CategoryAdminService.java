@@ -29,11 +29,14 @@ public class CategoryAdminService {
     private final CrudService cs;
     private final OrgCounters counters;
     private final CategoryService categories;
+    private final com.fixedregister.access.application.AccessService access;
 
-    public CategoryAdminService(CrudService cs, OrgCounters counters, CategoryService categories) {
+    public CategoryAdminService(CrudService cs, OrgCounters counters, CategoryService categories,
+                                com.fixedregister.access.application.AccessService access) {
         this.cs = cs;
         this.counters = counters;
         this.categories = categories;
+        this.access = access;
     }
 
     /** A new category; {@code code} is made from the name when left out. */
@@ -162,7 +165,9 @@ public class CategoryAdminService {
     public CategoryService.FieldView updateField(UUID id, FieldChange change) {
         FieldDefinition f = FieldDefinition.query(cs.getEm()).where(FieldDefinition._id, id)
                 .andWhereIsNull(FieldDefinition._deletedAt).execute();
-        if (f == null) throw new ApiError(HttpStatus.NOT_FOUND, "Field not found", "FIELD_NOT_FOUND");
+        if (f == null || !access.sectorScope().reaches(f.getSectorCode())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Field not found", "FIELD_NOT_FOUND");
+        }
         checkVersion(f.getVersion(), change.version());
         if (change.label() != null) f.setLabel(requireText(change.label(), "Enter the field label.", "LABEL_REQUIRED", 80));
         if (change.required() != null) f.setRequired(change.required());
@@ -263,12 +268,13 @@ public class CategoryAdminService {
         boolean enabled = !sector.isEmpty() && OrganisationSector.query(cs.getEm())
                 .where(OrganisationSector._sectorCode, sector).andWhereIsNull(OrganisationSector._deletedAt).count() > 0;
         if (!enabled) throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
+        access.requireSector(sector);
         return sector;
     }
 
     private AssetCategory category(UUID id) {
         AssetCategory c = AssetCategory.query(cs.getEm()).where(AssetCategory._id, id).andWhereIsNull(AssetCategory._deletedAt).execute();
-        if (c == null) throw categoryNotFound();
+        if (c == null || !access.sectorScope().reaches(c.getSectorCode())) throw categoryNotFound();
         return c;
     }
 

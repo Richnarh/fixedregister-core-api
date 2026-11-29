@@ -16,10 +16,11 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
-            "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
+            "membership_branch", "membership_sector", "invitation", "verification_document", "support_grant", "audit_log",
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
             "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
-            "import_job", "import_row_error", "saved_view");
+            "import_job", "import_row_error", "saved_view",
+            "evidence_rule");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -58,6 +59,12 @@ class RowLevelSecurityTest {
                         + field + "', '" + b[1] + "', 'EDUCATION', 'brand', 'Brand', 'TEXT')");
                 s.execute("INSERT INTO category_field (id, organisation_id, category_id, field_id) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + category + "', '" + field + "')");
+                // the member limited to the Education sector
+                s.execute("INSERT INTO membership_sector (id, organisation_id, membership_id, sector_code) SELECT '" + UUID.randomUUID()
+                        + "', '" + b[1] + "', id, 'EDUCATION' FROM membership WHERE organisation_id = '" + b[1] + "'");
+                // a rule: a photo of every new asset
+                s.execute("INSERT INTO evidence_rule (id, organisation_id, event_type, media_kind) VALUES ('" + UUID.randomUUID()
+                        + "', '" + b[1] + "', 'REGISTERED', 'PHOTO')");
                 // a site under the Head office
                 s.execute("INSERT INTO location (id, organisation_id, branch_id, label, path, depth, type, name) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + b[0] + "', 'l1', 'l1', 1, 'SITE', 'Main site')");

@@ -80,6 +80,8 @@ If one of these classes is missing something you need, improve the class. Don't 
 - Writes send the `version` they read; a mismatch is 409 `VERSION_CONFLICT`.
 - Permissions: `@PreAuthorize("@access.can('BRANCH_MANAGE', #id)")` checks the role. Branch reach is checked in
   the service (`AccessService.requireReachable` / `reachesAll`) and answers 404, so it never reveals what is out of reach.
+- Sector reach works the same way: a member limited to some sectors (`membership_sector`) sees nothing of the others.
+  Check it in the service with `AccessService.sectorScope()` / `requireSector` and answer 404.
 
 ## Database migrations
 

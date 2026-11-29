@@ -96,6 +96,8 @@ class CrossTenantApiTest {
         // B's asset code: scanning it with A's token must find nothing
         idsOfB.put("scan/code", api.get("/assets/" + idsOfB.get("assets/id"), tokenB).data().path("code").asString());
         idsOfB.put("imports/id", uploadImport(tokenB));
+        idsOfB.put("evidence-rules/id", api.post("/evidence-rules", tokenB, Map.of("eventType", "REGISTERED", "kind", "PHOTO"))
+                .data().path("id").asString());
         idsOfB.put("assets/eventId", api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().get(0)
                 .path("id").asString());
         idsOfB.put("branches/id", branchB);
@@ -228,6 +230,7 @@ class CrossTenantApiTest {
                 api.get("/fields", tokenB).data().toString(),
                 api.get("/assets?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/imports", tokenB).data().toString(),
+                api.get("/evidence-rules", tokenB).data().toString(),
                 api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().toString(),
                 api.get("/me/mfa", tokenB).data().toString(),
                 String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),

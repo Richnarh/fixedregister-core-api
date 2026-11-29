@@ -111,6 +111,7 @@ public class AssetService {
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
         if (branchId != null) reachableBranch(branchId);
         List<UUID> categoryIds = categoryId == null ? null : subtree(categoryId);
+        com.fixedregister.access.application.SectorScope sectors = access.sectorScope();
         Pagination<Asset> pagination = new Pagination<>(Asset.class, cs);
         PagedResult<Asset> page = pagination.page(pageable, qb -> {
             qb.whereIsNull(Asset._deletedAt);
@@ -118,6 +119,7 @@ public class AssetService {
             if (branchId != null) qb.andWhere(Asset._branchId, branchId);
             if (sector != null && !sector.isBlank()) qb.andWhere(Asset._sectorCode, sector.trim().toUpperCase(Locale.ROOT));
             if (categoryIds != null) qb.andWhereIn(Asset._categoryId, categoryIds);
+            if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
             if (status != null) qb.andWhere(Asset._status, status);
             String q = JavaUtils.trimToNull(search);
             if (q != null) {
@@ -265,6 +267,45 @@ public class AssetService {
         return get(a.getId());
     }
 
+    // ---- the All sectors view
+
+    /** One sector's assets: how many, how many per status, and their cost per currency. */
+    public record SectorSummary(String sectorCode, long assets, Map<String, Long> byStatus, Map<String, BigDecimal> cost) {
+    }
+
+    /** Every reachable sector (even with no assets yet) and the totals over them all. */
+    public record Summary(List<SectorSummary> sectors, SectorSummary total) {
+    }
+
+    /**
+     * The All sectors view: the assets of every sector the person reaches (assets of branches they reach, not
+     * removed), counted per sector and status, with their cost per currency.
+     */
+    public Summary summary() {
+        BranchScope scope = access.scope();
+        com.fixedregister.access.application.SectorScope sectors = access.sectorScope();
+        List<String> enabled = OrganisationSector.query(cs.getEm()).whereIsNull(OrganisationSector._deletedAt).list().stream()
+                .map(OrganisationSector::getSectorCode).filter(sectors::reaches).sorted().toList();
+        StringBuilder sql = new StringBuilder("""
+                SELECT sector_code, status, currency, count(*) AS n, coalesce(sum(acquisition_cost), 0) AS cost
+                FROM asset WHERE deleted_at IS NULL""");
+        Map<String, Object> params = new HashMap<>();
+        if (!scope.all()) {
+            List<UUID> reachable = branches.reachableIds(scope);
+            sql.append(" AND branch_id IN (:branches)");
+            params.put("branches", reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
+        }
+        if (!sectors.all()) {
+            sql.append(" AND sector_code IN (:sectors)");
+            params.put("sectors", enabled.isEmpty() ? List.of("") : enabled);
+        }
+        sql.append(" GROUP BY sector_code, status, currency");
+        List<AssetRules.Count> counts = cs.sql(sql.toString()).params(params)
+                .list(r -> new AssetRules.Count(r.getString("sector_code"), r.getString("status"), r.getString("currency"),
+                        r.getLong("n"), r.getBigDecimal("cost")));
+        return AssetRules.summary(enabled, counts);
+    }
+
     // ---- for other modules
 
     /** These assets as the API shows them (names of their categories and branches looked up once). No reach check. */
@@ -323,6 +364,11 @@ public class AssetService {
     private List<Asset> reachableAmong(List<UUID> ids) {
         BranchScope scope = access.scope();
         QueryBuilder<Asset> q = Asset.query(cs.getEm()).whereIn(Asset._id, ids).andWhereIsNull(Asset._deletedAt);
+        com.fixedregister.access.application.SectorScope sectors = access.sectorScope();
+        if (!sectors.all()) {
+            if (sectors.codes().isEmpty()) return List.of();
+            q.andWhereIn(Asset._sectorCode, sectors.codes());
+        }
         if (!scope.all()) {
             List<UUID> reachable = branches.reachableIds(scope);
             if (reachable.isEmpty()) return List.of();
@@ -501,7 +547,7 @@ public class AssetService {
 
     private Asset reachable(UUID id) {
         Asset a = Asset.query(cs.getEm()).where(Asset._id, id).andWhereIsNull(Asset._deletedAt).execute();
-        if (a == null) throw notFound();
+        if (a == null || !access.sectorScope().reaches(a.getSectorCode())) throw notFound();
         Branch branch = cs.findById(Branch.class, a.getBranchId()).orElse(null);
         if (branch == null || !access.scope().reaches(branch.getPath())) throw notFound();
         return a;
@@ -542,7 +588,9 @@ public class AssetService {
 
     private AssetCategory category(UUID id) {
         AssetCategory c = AssetCategory.query(cs.getEm()).where(AssetCategory._id, id).andWhereIsNull(AssetCategory._deletedAt).execute();
-        if (c == null) throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
+        if (c == null || !access.sectorScope().reaches(c.getSectorCode())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
+        }
         return c;
     }
 

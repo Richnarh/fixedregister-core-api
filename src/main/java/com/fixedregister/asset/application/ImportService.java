@@ -170,7 +170,10 @@ public class ImportService {
     }
 
     public List<JobView> list() {
-        return ImportJob.query(cs.getEm()).whereIsNull(ImportJob._deletedAt).orderByDesc(ImportJob._createdAt).setMaxResults(50)
+        var sectors = access.sectorScope();
+        var q = ImportJob.query(cs.getEm()).whereIsNull(ImportJob._deletedAt);
+        if (!sectors.all()) q.andWhereIn(ImportJob._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
+        return q.orderByDesc(ImportJob._createdAt).setMaxResults(50)
                 .list().stream().map(j -> new JobView(j.getId(), j.getSectorCode(), j.getFileName(), j.getStatus(), j.getRowCount(),
                         j.getErrorCount(), j.getImportedCount(), j.getValidatedAt(), j.getImportedAt(), j.getCreatedAt(), j.getVersion(),
                         List.of()))
@@ -409,7 +412,9 @@ public class ImportService {
 
     private ImportJob job(UUID id) {
         ImportJob j = id == null ? null : ImportJob.query(cs.getEm()).where(ImportJob._id, id).andWhereIsNull(ImportJob._deletedAt).execute();
-        if (j == null) throw new ApiError(HttpStatus.NOT_FOUND, "Import not found", "IMPORT_NOT_FOUND");
+        if (j == null || !access.sectorScope().reaches(j.getSectorCode())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Import not found", "IMPORT_NOT_FOUND");
+        }
         return j;
     }
 
@@ -418,6 +423,7 @@ public class ImportService {
         OrganisationSector s = sector.isEmpty() ? null : OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, sector)
                 .andWhereIsNull(OrganisationSector._deletedAt).execute();
         if (s == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
+        access.requireSector(sector);
         if (!(s.getStatus() == OrganisationSector.Status.TRIAL || s.getStatus() == OrganisationSector.Status.ACTIVE)) {
             throw new ApiError(HttpStatus.CONFLICT, "This sector is not active for the organisation.", "SECTOR_INACTIVE");
         }

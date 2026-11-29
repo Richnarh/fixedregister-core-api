@@ -22,9 +22,11 @@ import java.util.*;
 @Transactional(readOnly = true, noRollbackFor = ApiError.class)
 public class CategoryService {
     private final CrudService cs;
+    private final com.fixedregister.access.application.AccessService access;
 
-    public CategoryService(CrudService cs) {
+    public CategoryService(CrudService cs, com.fixedregister.access.application.AccessService access) {
         this.cs = cs;
+        this.access = access;
     }
 
     /** {@code templateCode} null for the organisation's own categories. */
@@ -59,7 +61,8 @@ public class CategoryService {
                     .where(AssetCategory._id, categoryId)
                     .andWhereIsNull(AssetCategory._deletedAt)
                     .execute();
-            if (category == null || (sector != null && !sector.equals(category.getSectorCode()))) {
+            if (category == null || (sector != null && !sector.equals(category.getSectorCode()))
+                    || !access.sectorScope().reaches(category.getSectorCode())) {
                 throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
             }
             sector = category.getSectorCode();
@@ -67,6 +70,9 @@ public class CategoryService {
         }
         QueryBuilder<FieldDefinition> q = FieldDefinition.query(cs.getEm()).whereIsNull(FieldDefinition._deletedAt);
         if (sector != null) q.andWhere(FieldDefinition._sectorCode, sector);
+        // a member limited to some sectors sees only theirs
+        var scope = access.sectorScope();
+        if (!scope.all()) q.andWhereIn(FieldDefinition._sectorCode, scope.codes().isEmpty() ? List.of("") : scope.codes());
         List<FieldDefinition> fields = q.orderByAsc(FieldDefinition._sectorCode).thenByAsc(FieldDefinition._sortOrder).list();
 
         Map<UUID, List<UUID>> links = new HashMap<>();
@@ -102,6 +108,8 @@ public class CategoryService {
         String sector = normalise(sectorCode);
         QueryBuilder<AssetCategory> q = AssetCategory.query(cs.getEm()).whereIsNull(AssetCategory._deletedAt);
         if (sector != null) q.andWhere(AssetCategory._sectorCode, sector);
+        var scope = access.sectorScope();
+        if (!scope.all()) q.andWhereIn(AssetCategory._sectorCode, scope.codes().isEmpty() ? List.of("") : scope.codes());
         return q.orderByAsc(AssetCategory._sortOrder).thenByAsc(AssetCategory._name).list();
     }
 

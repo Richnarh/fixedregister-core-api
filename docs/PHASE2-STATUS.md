@@ -41,8 +41,30 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 
 - Done: the four new tenant tables are in the V18 RLS loop and in `RowLevelSecurityTest`. `/sectors/{code}` is
   global and is left out of `CrossTenantApiTest`; `SectorCatalogueTest` covers the organisation's own data.
+- Done (V28): sector-limited roles.
+  - A member reaches every sector (`sector_scope` ALL, the default) or only those in `membership_sector`
+    (SELECTED). The Owner always reaches every sector.
+  - `AccessService.sectorScope()` and `requireSector()` apply it once per request.
+  - Categories, fields, assets, media on assets, asset codes, imports, labels and scans of other sectors answer 404
+    (`CATEGORY_NOT_FOUND`, `FIELD_NOT_FOUND`, `ASSET_NOT_FOUND`, `IMPORT_NOT_FOUND`, `SECTOR_NOT_FOUND`).
+  - `PATCH /members/{id}` takes `sectorScope` and `sectorCodes`; `MemberView` gains `sectorScope` and
+    `sectorCodes`. Errors: 400 `OWNER_ALL_SECTORS`, `SECTORS_REQUIRED`, `SECTOR_NOT_ENABLED`,
+    `SECTOR_OUT_OF_SCOPE` (a manager limited to some sectors grants only those, never ALL), `CANNOT_CHANGE_SELF`.
+  - Only someone who reaches every sector sets the default code pattern.
+  - `membership_sector` has RLS and is in `RowLevelSecurityTest`.
+- Done: the sector switcher. `PUT /me/active-sector` takes `{sectorCode}`, or null for All sectors; it is a view
+  setting, like the active branch, and not audited. 404 `SECTOR_NOT_FOUND` for a sector that is not enabled or out
+  of reach.
+  - `SessionView` (`GET /me`, sign-in) gains `activeSector` (null: All sectors) and `accessibleSectors` (code and
+    name, in catalogue order). `MembershipView` gains `sectorScope`.
+  - When a member's scope no longer reaches their active sector, it goes back to All sectors.
+- Done: the All sectors view, `GET /assets/summary` (ASSET_VIEW).
+  - For every reachable sector, even one with no assets yet: the assets, the count per status and the cost per
+    currency, plus a `total`.
+  - Limited to branches and sectors in reach.
 - Not started: plans and billing (`plan` is `STANDARD` for now); trial expiry; disabling a sector; moving an
-  organisation to a newer template version; the sector switcher and the All sectors view; sector-limited roles.
+  organisation to a newer template version; sector scope on invitations (an invited member starts with every
+  sector, and an Admin limits them afterwards).
 
 ## Categories and fields
 
@@ -168,7 +190,7 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Not yet:
   - other event types (transfer, condition check, disposal);
   - removing a field option that assets use;
-  - search beyond name and code, and saved views: see "Search and saved views".
+  - search beyond name and code, and saved views.
 
 ## Media
 
@@ -374,6 +396,30 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   `saved_view` is in `RowLevelSecurityTest`, and `CrossTenantApiTest` gets B's view; they compile but were not run.
 - Not yet: the sector limit of members (it comes with V28) and full-text ranking.
 
+## Required evidence
+
+- Done (V29): `evidence_rule`. A rule says that events of a type (`REGISTERED` or `UPDATED`; transfers, checks and
+  disposal join with their workflows) need at least `min_count` (1 to 10) locked files of a kind (PHOTO, VIDEO,
+  DOCUMENT) or of any kind.
+  - It applies to every sector, one sector, or one category and the categories below it.
+  - The category reference carries the sector, so a rule cannot point across sectors.
+  - RLS is on.
+- Done: `GET /evidence-rules` (ASSET_VIEW) and `POST`/`PATCH /evidence-rules/{id}` (CATEGORY_MANAGE; version;
+  `active: false` switches a rule off, `anyKind: true` drops the kind).
+  - Rules of sectors out of reach do not exist for the person.
+  - A rule for every sector is set or changed only by someone who reaches them all (403 `SECTOR_OUT_OF_SCOPE`).
+  - Errors: 400 `EVENT_TYPE_INVALID`, `MIN_COUNT_INVALID`, `SECTOR_REQUIRED`, `SECTOR_NOT_ENABLED`; 404
+    `CATEGORY_NOT_FOUND`, `EVIDENCE_RULE_NOT_FOUND`, `SECTOR_NOT_FOUND`; 409 `VERSION_CONFLICT`.
+- Done: `GET /assets/{id}/evidence` (ASSET_VIEW): `{assetId, complete, events: [{eventId, seq, type, checks:
+  [{ruleId, description, kind, minCount, have, met}], complete}]}`.
+  - Only locked files on the event count.
+  - A rule never blocks an event: a photo is often taken after registering, and the status shows what is missing.
+- Done: `POST /evidence` (ASSET_EDIT) takes `{eventId, mediaId}` and attaches the file to that ledger event,
+  locked. It goes through `POST /assets/{id}/events/{eventId}/media`, with the same checks and the same
+  MEDIA_ATTACHED event.
+- Tests: unit tests only (`EvidenceRulesTest`, `ModuleBoundaryTest`). Integration tests were neither written nor run.
+- Not yet: a list or filter of assets with missing evidence; evidence rules on the workflow events of Phase 3.
+
 ## Not started
 
-Evidence rules; the sector switcher, the All sectors view and sector-limited roles.
+Nothing else of the spec's outline. What is left is in the "Not yet" lines of each section above.

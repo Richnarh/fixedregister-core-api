@@ -16,6 +16,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 
 /**
@@ -52,6 +55,23 @@ public class SessionViews {
         }
         if (active == null) active = home;
 
+        // the sector switcher: the enabled sectors this membership reaches, and the one chosen (if still reachable)
+        com.fixedregister.access.application.SectorScope sectors = access.computeSectorScope(membership.getId());
+        Map<String, com.fixedregister.catalogue.domain.Sector> catalogue = new HashMap<>();
+        com.fixedregister.catalogue.domain.Sector.query(cs.getEm()).list().forEach(s -> catalogue.put(s.getCode(), s));
+        List<SectorRef> accessibleSectors = com.fixedregister.catalogue.domain.OrganisationSector.query(cs.getEm())
+                .whereIsNull(com.fixedregister.catalogue.domain.OrganisationSector._deletedAt)
+                .list().stream()
+                .map(com.fixedregister.catalogue.domain.OrganisationSector::getSectorCode)
+                .filter(sectors::reaches)
+                .sorted(Comparator.comparingInt((String c) -> catalogue.containsKey(c) ? catalogue.get(c).getSortOrder() : 0)
+                        .thenComparing(Comparator.naturalOrder()))
+                .map(c -> new SectorRef(c, catalogue.containsKey(c) ? catalogue.get(c).getName() : c))
+                .toList();
+        String activeSector = membership.getActiveSectorCode() != null
+                && accessibleSectors.stream().anyMatch(s -> s.code().equals(membership.getActiveSectorCode()))
+                ? membership.getActiveSectorCode() : null;
+
         return new SessionView(
                 new UserView(user.getId(), user.getEmail(), user.getFullName(), user.isEmailVerified(),
                         user.getPhoneE164(), user.getPhoneVerifiedAt() != null, user.isMfaEnabled(),
@@ -60,9 +80,11 @@ public class SessionViews {
                 new OrganisationView(organisation.getId(), organisation.getCode(), organisation.getName(),
                         organisation.getStatus().name(), organisation.getVerificationStatus().name()),
                 new MembershipView(membership.getId(), membership.getRoleCode(), membership.getBranchScope().name(),
-                        List.copyOf(permissions.permissionsOf(membership.getRoleCode()))),
+                        List.copyOf(permissions.permissionsOf(membership.getRoleCode())),
+                        sectors.all() ? "ALL" : "SELECTED"),
                 dto(home), dto(active),
-                reachable.stream().map(SessionViews::dto).toList());
+                reachable.stream().map(SessionViews::dto).toList(),
+                activeSector, accessibleSectors);
     }
 
     /** The open branches the scope reaches, by path (so the tree order is kept). */

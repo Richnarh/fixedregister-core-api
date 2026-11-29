@@ -31,9 +31,11 @@ public class AssetCodeService {
     static final int MAX_TRIES = 1000;
 
     private final CrudService cs;
+    private final com.fixedregister.access.application.AccessService access;
 
-    public AssetCodeService(CrudService cs) {
+    public AssetCodeService(CrudService cs, com.fixedregister.access.application.AccessService access) {
         this.cs = cs;
+        this.access = access;
     }
 
     /** {@code defaultPattern} applies to every sector without its own; {@code codesExist}: the scope is locked. */
@@ -99,6 +101,11 @@ public class AssetCodeService {
         if (sector != null && OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, sector)
                 .andWhereIsNull(OrganisationSector._deletedAt).count() == 0) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
+        }
+        // the default pattern applies to every sector: only for whoever reaches them all
+        if (sector != null) access.requireSector(sector);
+        else if (!access.sectorScope().all()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector sets the default pattern.", "SECTOR_OUT_OF_SCOPE");
         }
         if (pattern == null || pattern.isBlank()) {
             cs.sql("DELETE FROM code_pattern WHERE COALESCE(sector_code, '') = :sector")

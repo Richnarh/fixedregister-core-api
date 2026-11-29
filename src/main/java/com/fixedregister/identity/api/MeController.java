@@ -147,6 +147,12 @@ public class MeController {
                 mfaService.confirmBackup(com.fixedregister.identity.domain.MfaFactor.Type.EMAIL, request.code())));
     }
 
+    @PutMapping("/active-sector")
+    @Operation(summary = "Set the sector the person works in (the sector switcher); sectorCode null for All sectors")
+    public ResponseEntity<ApiResponse<SessionView>> activeSector(@RequestBody ActiveSectorRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Active sector saved", HttpStatus.OK, meService.setActiveSector(request)));
+    }
+
     @PutMapping("/active-branch")
     @Operation(summary = "Set the branch the person works in")
     public ResponseEntity<ApiResponse<SessionView>> activeBranch(@Valid @RequestBody ActiveBranchRequest request) {

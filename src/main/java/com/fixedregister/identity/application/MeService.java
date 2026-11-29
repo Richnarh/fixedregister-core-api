@@ -107,6 +107,26 @@ public class MeService {
         return me();
     }
 
+    /**
+     * Sets the sector the person works in (the switcher); null for All sectors. A view setting only. 404
+     * {@code SECTOR_NOT_FOUND} for a sector that is not enabled or out of the person's reach.
+     */
+    @Transactional
+    public SessionView setActiveSector(ActiveSectorRequest request) {
+        String code = request == null || request.sectorCode() == null || request.sectorCode().isBlank() ? null
+                : request.sectorCode().trim().toUpperCase(java.util.Locale.ROOT);
+        if (code != null) {
+            boolean enabled = com.fixedregister.catalogue.domain.OrganisationSector.query(cs.getEm())
+                    .where(com.fixedregister.catalogue.domain.OrganisationSector._sectorCode, code)
+                    .andWhereIsNull(com.fixedregister.catalogue.domain.OrganisationSector._deletedAt).count() > 0;
+            if (!enabled) throw new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND");
+            access.requireSector(code);
+        }
+        access.rememberActiveSector(CurrentUser.membershipId(), code);
+        cs.flush();
+        return me();
+    }
+
     public record SessionInfo(UUID id, String device, String ip, OffsetDateTime lastUsedAt, OffsetDateTime signedInAt,
                               boolean current) {
     }
