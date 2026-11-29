@@ -23,6 +23,16 @@ class PasswordPolicyTest {
     }
 
     @Test
+    void breachedPasswordsAreRefusedWhateverTheirCase() {
+        assertThat(policy.breachedCount()).isGreaterThan(100_000);
+        // in the breached list, but caught by neither the exact list nor the word rule
+        for (String breached : new String[]{"michaeljordan", "MichaelJordan", "iloveyoubaby", "thunderbird",
+                "chocolate1"}) {
+            assertThat(policy.isCommon(breached)).as(breached).isTrue();
+        }
+    }
+
+    @Test
     void passphrasesAndUncommonPasswordsPass() {
         for (String ok : new String[]{"correct horse battery", "Kente-Weaver-1984", "my dog eats jollof", "x7#Lq9!zW2pR",
                 "football and rice", "839201746582"}) {

@@ -9,14 +9,17 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Passwords need at least 10 characters and must not be common. "Common" is two checks:
+ * Passwords need at least 10 characters and must not be common. "Common" is three checks:
  * <ul>
+ *   <li>the breached list ({@code security/breached-passwords.txt}): about 118,000 passwords of 10 or more
+ *       characters from a published dump of real passwords, compared case-insensitively;</li>
  *   <li>the exact list ({@code security/common-passwords.txt}): digit runs, repeats, keyboard walks;</li>
  *   <li>the word rule ({@code security/common-words.txt}): a common word padded only with digits and symbols, or
  *       doubled, leetspeak included, so {@code Football2026!}, {@code P@ssw0rd123} and {@code passwordpassword} are
@@ -33,10 +36,20 @@ public class PasswordPolicy {
 
     private final Set<String> common;
     private final Set<String> words;
+    /** Sorted for binary search: a sorted array holds the large list in about half the memory of a hash set. */
+    private final String[] breached;
 
     public PasswordPolicy() throws IOException {
         this.common = load("security/common-passwords.txt");
         this.words = load("security/common-words.txt");
+        String[] list = load("security/breached-passwords.txt").toArray(String[]::new);
+        Arrays.sort(list);
+        this.breached = list;
+    }
+
+    /** How many breached passwords are loaded (0 when the resource is missing: a packaging fault, see the test). */
+    int breachedCount() {
+        return breached.length;
     }
 
     public void check(String password) {
@@ -54,6 +67,7 @@ public class PasswordPolicy {
     boolean isCommon(String password) {
         String lower = password.toLowerCase(Locale.ROOT);
         if (common.contains(lower)) return true;
+        if (Arrays.binarySearch(breached, lower) >= 0) return true;
         if (lower.chars().distinct().count() == 1) return true;
         for (String candidate : candidates(lower)) {
             if (candidate.isEmpty()) continue;
