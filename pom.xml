@@ -110,6 +110,12 @@
 			<groupId>commons-codec</groupId>
 			<artifactId>commons-codec</artifactId>
 		</dependency>
+		<!-- Asset imports: reading and writing Excel workbooks (.xlsx) -->
+		<dependency>
+			<groupId>org.apache.poi</groupId>
+			<artifactId>poi-ooxml</artifactId>
+			<version>5.5.1</version>
+		</dependency>
 		<!-- Argon2id password hashing (Spring Security's Argon2PasswordEncoder needs Bouncy Castle) -->
 		<dependency>
 			<groupId>org.bouncycastle</groupId>

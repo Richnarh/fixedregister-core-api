@@ -159,6 +159,19 @@ public class AssetCodeService {
                 .list(r -> (UUID) r.get("asset_id"));
     }
 
+    /** Of these (normalised) codes, the ones the registry already has, as {@code scopeKey + "|" + code}. */
+    public Set<String> registered(Collection<String> codes) {
+        if (codes.isEmpty()) return Set.of();
+        Set<String> out = new HashSet<>();
+        List<String> all = new ArrayList<>(codes);
+        for (int i = 0; i < all.size(); i += 1000) {
+            cs.sql("SELECT scope_key, code FROM asset_code_alias WHERE code IN (:codes)")
+                    .param("codes", all.subList(i, Math.min(all.size(), i + 1000)))
+                    .rows().forEach(r -> out.add(r.getString("scope_key") + "|" + r.getString("code")));
+        }
+        return out;
+    }
+
     // ---- writing codes (inside the asset's transaction)
 
     /**
@@ -167,13 +180,30 @@ public class AssetCodeService {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public String assign(UUID assetId, Target t, String typed) {
-        String scopeKey = AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId());
+        return assign(plan(), assetId, t, typed);
+    }
+
+    /** The scope and patterns, read once for many codes (an import). */
+    public record Plan(Settings settings) {
+        public String scopeKey(Target t) {
+            return AssetCodes.scopeKey(settings.scope(), t.sectorCode(), t.branchId());
+        }
+    }
+
+    public Plan plan() {
+        return new Plan(settings());
+    }
+
+    /** {@link #assign(UUID, Target, String)} with the settings already read. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public String assign(Plan plan, UUID assetId, Target t, String typed) {
+        String scopeKey = plan.scopeKey(t);
         if (typed != null && !typed.isBlank()) {
             String code = AssetCodes.normalise(typed);
             if (!claim(assetId, scopeKey, code)) throw taken(code);
             return code;
         }
-        AssetCodes.Template template = template(t);
+        AssetCodes.Template template = template(plan.settings(), t);
         String counter = AssetCodes.counterKey(scopeKey, template);
         for (int i = 0; i < MAX_TRIES; i++) {
             String code = template.render(next(counter));
@@ -273,7 +303,10 @@ public class AssetCodeService {
     }
 
     private AssetCodes.Template template(Target t) {
-        Settings s = settings();
+        return template(settings(), t);
+    }
+
+    private static AssetCodes.Template template(Settings s, Target t) {
         String pattern = s.sectorPatterns().getOrDefault(t.sectorCode(), s.defaultPattern());
         return AssetCodes.template(pattern, new AssetCodes.Parts(t.sectorCode(), t.branchCode(), t.categoryCode(),
                 AppTime.now().toLocalDate()));

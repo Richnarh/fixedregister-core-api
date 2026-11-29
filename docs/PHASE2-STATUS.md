@@ -285,7 +285,55 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - a rate limit on `POST /labels`, which is CPU-heavy;
   - snapping barcode bars to whole thermal dots.
 
+## Excel import
+
+- Done (V26): `import_job` (VALIDATED, INVALID or IMPORTED, with the row, error and import counts) and
+  `import_row_error` (row, column key, message). RLS is on; both are in `RowLevelSecurityTest`. The code registry's
+  reference to the asset is now `DEFERRABLE INITIALLY DEFERRED`, so an imported row claims its code before its
+  asset row is written.
+- Done: `GET /imports/template?sector=` (ASSET_IMPORT), the sector's workbook (Apache POI 5.5.1).
+  - Sheet Assets, row 1: the column names people read (`*` marks a required column, a comment gives the format).
+  - Sheet Assets, row 2: the keys the import reads: `category`, `name`, `code`, `tag_code`, `branch`, `location`,
+    `status`, `acquired_condition`, `current_condition`, `acquisition_date`, `acquisition_cost`, `currency`,
+    `supplier`, `invoice_number`, `description`, then `f.<field key>` for each visible field of the sector.
+  - Data starts on row 3. Drop-down lists are offered for categories, branches, statuses, conditions, options and
+    yes/no.
+  - Help sheets: Categories (code and path), Fields (type, options, unit, limits) and Branches.
+- Done: `POST /imports/upload-url` takes `{size}`: an .xlsx of at most 10 MB. `Uploads` now recognises a workbook
+  by its ZIP signature and its `xl/workbook.xml` part. `Uploads.read` reads a confirmed file again.
+- Done: `POST /imports` (`Idempotency-Key`) takes `{sectorCode, key, fileName?}`. It checks every row and answers
+  201 with the job and its report: `problems` holds the first 1000, by row and column, and `errorCount` all of them.
+  - File problems are reported on row 0: not a workbook, no keys in row 2, a key twice, an unknown column, a
+    missing `category` or `name` column, no rows, or more than 10,000 rows.
+  - Row checks:
+    - the category must be one of the sector's visible categories;
+    - the branch is matched by code, label or a name no other branch shares, among the open branches the importer
+      reaches, and may be empty when there is only one;
+    - the location is matched by code and must be open and of that branch;
+    - status and conditions are read as people write them ("under repair"), and DISPOSED is refused;
+    - dates may be date cells, yyyy-mm-dd or dd/mm/yyyy;
+    - cost, currency, codes and tag codes may not repeat within the file or match one already in use;
+    - each field value is converted for its type (MULTI_SELECT is split on `;` or `,`) and then checked by
+      `FieldRules`.
+  - The checks are pure (`ImportCheck`, `ImportRules`, `ImportSheet`). The organisation's categories, fields,
+    branches, locations, tags and typed codes are loaded once per file.
+- Done: `GET /imports` (the latest 50) and `GET /imports/{id}` (with its report).
+- Done: `POST /imports/{id}/commit` reads and checks the file again.
+  - If the register changed so that a row no longer fits, nothing is imported and the job is INVALID with the new
+    report (200).
+  - Otherwise every row is registered in one transaction, all or nothing. Rows with typed codes go first; the others
+    get generated codes. Each row is a code claim, the asset row and its REGISTERED event (with `importRow`), written
+    with native SQL. One `ASSETS_IMPORTED` audit event stands for the batch.
+  - 409 `IMPORT_DONE` and `IMPORT_NOT_VALIDATED`; 404 `IMPORT_NOT_FOUND`; 400 `SECTOR_NOT_ENABLED`; 409
+    `SECTOR_INACTIVE`. A concurrent commit of the same job waits on its row lock and then sees IMPORTED.
+- Tests: unit tests only (`ImportRulesTest`, `ImportSheetTest`, `ImportCheckTest`, `ModuleBoundaryTest`). Integration
+  tests were neither written nor run, by instruction. `CrossTenantApiTest` gets B's import (a one-row workbook) and
+  `RowLevelSecurityTest` the two tables, neither run. The spec's "10,000 rows in under 2 minutes" needs the database
+  and is not measured yet.
+- Not yet: custodians in the sheet; updating existing assets from a sheet; Nginx's proxy timeout for the commit
+  request (a large import may take over a minute).
+
 ## Not started
 
-Evidence rules, import,
+Evidence rules,
 search and saved views; the sector switcher, the All sectors view and sector-limited roles.

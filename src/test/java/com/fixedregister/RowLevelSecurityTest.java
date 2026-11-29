@@ -18,7 +18,8 @@ class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
-            "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media");
+            "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
+            "import_job", "import_row_error");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -79,6 +80,12 @@ class RowLevelSecurityTest {
                         + "target_type, target_id, attached_at) VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', 'PHOTO', 'image/png', 16, '"
                         + "0".repeat(64) + "', 'org/" + b[1] + "/media/" + UUID.randomUUID() + ".png', '" + b[2] + "', 'asset', '"
                         + asset + "', now())");
+                // an import with one problem in its report
+                UUID job = UUID.randomUUID();
+                s.execute("INSERT INTO import_job (id, organisation_id, sector_code, file_key, status) VALUES ('" + job + "', '"
+                        + b[1] + "', 'EDUCATION', 'org/" + b[1] + "/imports/x.xlsx', 'INVALID')");
+                s.execute("INSERT INTO import_row_error (id, organisation_id, import_job_id, row_number, message) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + job + "', 3, 'Name is required')");
             }
         }
     }

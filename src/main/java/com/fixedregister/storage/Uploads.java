@@ -36,6 +36,9 @@ public class Uploads {
             "image/heic", "heic");
     /** Short videos: MP4 and QuickTime (iPhone). */
     public static final Map<String, String> VIDEO_TYPES = Map.of("video/mp4", "mp4", "video/quicktime", "mov");
+    public static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    /** Spreadsheets for imports: Excel workbooks (.xlsx) only. */
+    public static final Map<String, String> SPREADSHEET_TYPES = Map.of(XLSX, "xlsx");
 
     private final ObjectStorage storage;
 
@@ -120,6 +123,18 @@ public class Uploads {
         return key != null && key.startsWith(prefix(organisationId, area)) && !key.startsWith(prefix(organisationId, area) + INCOMING);
     }
 
+    /**
+     * The bytes of one of the organisation's confirmed files in {@code area} (an import read again at commit). 404 for
+     * any other key: an upload not yet confirmed, another area's or another organisation's.
+     */
+    public byte[] read(UUID organisationId, String area, String key) {
+        if (!isConfirmedKey(organisationId, area, key)) throw new ApiError(HttpStatus.NOT_FOUND, "File not found", "NOT_FOUND");
+        ObjectStorage.checkKey(key);
+        return storage.get(ObjectStorage.Bucket.PRIVATE, key)
+                .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "File not found", "NOT_FOUND"))
+                .content();
+    }
+
     /** A short-lived link to read the object, or null when there is no key. */
     public String downloadUrl(String key) {
         if (key == null) return null;
@@ -135,7 +150,7 @@ public class Uploads {
     }
 
     /**
-     * The type a file's first bytes show: PNG, JPEG, WebP, HEIC, MP4, QuickTime or PDF; null for anything else. Each
+     * The type a file's first bytes show: PNG, JPEG, WebP, HEIC, MP4, QuickTime, PDF or an Excel workbook; null for anything else. Each
      * area accepts only its own list, so a type known here is not accepted everywhere.
      */
     static String sniff(byte[] b) {
@@ -143,6 +158,8 @@ public class Uploads {
         if (b.length >= 3 && (b[0] & 0xff) == 0xFF && (b[1] & 0xff) == 0xD8 && (b[2] & 0xff) == 0xFF) return "image/jpeg";
         if (b.length >= 5 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F' && b[4] == '-') return "application/pdf";
         if (b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP")) return "image/webp";
+        // a ZIP holding a workbook: .xlsx (any other ZIP, .docx included, is not a spreadsheet)
+        if (b.length >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 3 && b[3] == 4) return isWorkbook(b) ? XLSX : null;
         // ISO base media files (HEIC, MP4, QuickTime): a box of type "ftyp" first, then the major brand
         if (b.length >= 12 && ascii(b, 4, "ftyp")) {
             String brand = new String(b, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
@@ -154,6 +171,20 @@ public class Uploads {
             };
         }
         return null;
+    }
+
+    /** Whether a ZIP has the workbook part of an Excel file. Reads entry names only, never their content. */
+    static boolean isWorkbook(byte[] zip) {
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            for (int i = 0; i < 10_000; i++) {
+                var entry = in.getNextEntry();
+                if (entry == null) return false;
+                if ("xl/workbook.xml".equals(entry.getName())) return true;
+            }
+            return false;
+        } catch (java.io.IOException | IllegalArgumentException e) {
+            return false;
+        }
     }
 
     private static boolean ascii(byte[] b, int offset, String text) {
