@@ -237,7 +237,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   `GET /asset-codes/check` (ASSET_VIEW).
   - `generate` takes `{categoryId, branchId?}` and returns `{code}`, the code the next asset would get; nothing is
     reserved.
-  - `check` takes `?code=&categoryId=&branchId=` and returns `{code, valid, available, message}`.
+  - `check` takes `?code=&categoryId=&branchId=` and returns `{code, valid, available, message}`. With `&assetId=`
+    (an edit), the asset's own current code and aliases count as available, and its category and branch are the
+    defaults.
 - Ready for later work: `AssetCodeService.resolve(code)` (current or alias, for scan) and `retire(assetId)` (for
   disposal).
 - Tests: unit tests only (`AssetCodesTest`, `AssetRulesTest`, `ModuleBoundaryTest`). Integration tests were neither

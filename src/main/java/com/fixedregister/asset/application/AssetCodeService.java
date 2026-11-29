@@ -141,12 +141,21 @@ public class AssetCodeService {
 
     /** Whether a typed code fits the form and is free for this target. */
     public Check check(String code, Target t) {
+        return check(code, t, null);
+    }
+
+    /**
+     * As {@link #check(String, Target)}, for an asset being edited: its own current code, or one of its aliases (which
+     * an edit may bring back), counts as available.
+     */
+    public Check check(String code, Target t, UUID assetId) {
         if (!AssetCodes.valid(code)) {
             return new Check(code == null ? null : code.trim().toUpperCase(Locale.ROOT), false, false,
                     "1 to 60 letters, digits or - _ / . starting with a letter or digit");
         }
         String c = AssetCodes.normalise(code);
-        boolean free = !taken(AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId()), c);
+        String scopeKey = AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId());
+        boolean free = !taken(scopeKey, c) || (assetId != null && ownCode(assetId, scopeKey, c));
         return new Check(c, true, free, free ? null : "This code is or was used by another asset.");
     }
 
@@ -295,6 +304,16 @@ public class AssetCodeService {
         return cs.sql("SELECT count(*) FROM asset_code_alias WHERE scope_key = :scope AND code = :code")
                 .param("scope", scopeKey)
                 .param("code", code)
+                .scalar(Long.class) > 0;
+    }
+
+    /** Whether this code is the asset's current code or one of its aliases (not retired). */
+    private boolean ownCode(UUID assetId, String scopeKey, String code) {
+        return cs.sql("SELECT count(*) FROM asset_code_alias WHERE scope_key = :scope AND code = :code AND asset_id = :asset "
+                        + "AND kind IN ('CURRENT', 'ALIAS')")
+                .param("scope", scopeKey)
+                .param("code", code)
+                .param("asset", assetId)
                 .scalar(Long.class) > 0;
     }
 

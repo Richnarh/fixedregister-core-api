@@ -265,6 +265,15 @@ public class AssetService {
         return get(a.getId());
     }
 
+    // ---- for other modules
+
+    /** These assets as the API shows them (names of their categories and branches looked up once). No reach check. */
+    public List<AssetView> views(List<Asset> assets) {
+        if (assets == null || assets.isEmpty()) return List.of();
+        Names names = names(assets);
+        return assets.stream().map(a -> view(a, names)).toList();
+    }
+
     // ---- for labels and scan (the label module)
 
     /** What a label prints about an asset. */
@@ -380,9 +389,16 @@ public class AssetService {
         return new AssetCodeService.Check(codes.preview(t), true, true, null);
     }
 
-    /** Whether a typed code fits and is free for an asset of this category (and branch). */
-    public AssetCodeService.Check checkCode(String code, UUID categoryId, UUID branchId) {
-        return codes.check(code, target(categoryId, branchId));
+    /**
+     * Whether a typed code fits and is free for an asset of this category (and branch). With {@code assetId} (an
+     * edit), the asset's own current code and aliases count as free, and its category and branch are the defaults.
+     */
+    public AssetCodeService.Check checkCode(String code, UUID categoryId, UUID branchId, UUID assetId) {
+        if (assetId == null) return codes.check(code, target(categoryId, branchId));
+        Asset a = reachable(assetId);
+        AssetCategory category = category(categoryId != null ? categoryId : a.getCategoryId());
+        Branch branch = reachableBranch(branchId != null ? branchId : a.getBranchId());
+        return codes.check(code, target(branch, category), a.getId());
     }
 
     private AssetCodeService.Target target(UUID categoryId, UUID branchId) {
