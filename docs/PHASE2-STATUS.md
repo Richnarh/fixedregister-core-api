@@ -145,6 +145,20 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - 409: `SECTOR_INACTIVE`, `BRANCH_CLOSED`, `LOCATION_CLOSED`, `ASSET_CODE_TAKEN`, `TAG_CODE_TAKEN` (concurrent requests
     too),
     `ASSET_DISPOSED`, `VERSION_CONFLICT`.
+- Done: media on assets. `AssetMediaTargets` tells the media module that a file on an asset or one of its events
+  is seen by whoever reaches the asset's branch; it depends on no service, so there is no bean cycle.
+  - `GET /assets/{id}/media` and `GET /assets/{id}/events/{eventId}/media` (ASSET_VIEW) list the files.
+  - `POST /assets/{id}/media` and `POST /assets/{id}/events/{eventId}/media` (ASSET_EDIT) take
+    `{mediaId, lock?}`: an uploaded, confirmed file of one's own. `lock` (default false on an asset, true on an
+    event) makes it evidence.
+  - Each new attachment is a `MEDIA_ATTACHED` event in the ledger (V25): `{mediaId, kind, fileName, locked,
+    eventId?}`. Attaching a file already on the same record changes nothing.
+  - Errors: 404 `ASSET_NOT_FOUND`, `EVENT_NOT_FOUND` (an event of another asset too), `MEDIA_NOT_FOUND`; 400
+    `MEDIA_REQUIRED`; 409 `MEDIA_ATTACHED` (on another record), `ASSET_DISPOSED`.
+  - `CrossTenantApiTest` gets B's event id for the event media routes (not run).
+- Done, for the label module: `AssetService.labelInfo(ids)`, the label data of up to 500 reachable assets in the
+  order asked (404 if any one is out of reach), and `AssetService.scan(code)`, the reachable assets a current code,
+  former code or tag code stands for.
 - Done: a location still holding assets that are not disposed of cannot be closed (409 `LOCATION_HAS_ASSETS`). This
   goes through a `LocationOccupancy` hook that the asset module implements, so the location module knows nothing of
   assets.

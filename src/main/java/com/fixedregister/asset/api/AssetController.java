@@ -3,6 +3,7 @@ package com.fixedregister.asset.api;
 import com.fixedregister.asset.application.AssetService;
 import com.fixedregister.asset.domain.Asset;
 import com.fixedregister.factory.Pagination;
+import com.fixedregister.media.application.MediaService;
 import com.fixedregister.records.PagedResult;
 import com.fixedregister.utils.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -75,6 +76,45 @@ public class AssetController {
     @Operation(summary = "The asset's history, oldest first")
     public ResponseEntity<ApiResponse<List<AssetService.EventView>>> events(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success("Events retrieved successfully", HttpStatus.OK, assets.events(id)));
+    }
+
+    /** An uploaded, confirmed file to attach; {@code lock} makes it evidence (never changed or removed again). */
+    public record AttachMediaRequest(@Nullable UUID mediaId, @Nullable Boolean lock) {
+        boolean locked() {
+            return Boolean.TRUE.equals(lock);
+        }
+    }
+
+    @GetMapping("/{id}/media")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "The photos, videos and documents on the asset, oldest first")
+    public ResponseEntity<ApiResponse<List<MediaService.MediaView>>> media(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Media retrieved successfully", HttpStatus.OK, assets.media(id)));
+    }
+
+    @PostMapping("/{id}/media")
+    @PreAuthorize("@access.can('ASSET_EDIT')")
+    @Operation(summary = "Attach an uploaded file to the asset (lock: true makes it evidence)")
+    public ResponseEntity<ApiResponse<MediaService.MediaView>> attach(@PathVariable UUID id, @RequestBody AttachMediaRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("File attached", HttpStatus.OK,
+                assets.attachMedia(id, null, request.mediaId(), request.locked())));
+    }
+
+    @GetMapping("/{id}/events/{eventId}/media")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "The files on one of the asset's events (evidence)")
+    public ResponseEntity<ApiResponse<List<MediaService.MediaView>>> eventMedia(@PathVariable UUID id, @PathVariable UUID eventId) {
+        return ResponseEntity.ok(ApiResponse.success("Media retrieved successfully", HttpStatus.OK, assets.eventMedia(id, eventId)));
+    }
+
+    @PostMapping("/{id}/events/{eventId}/media")
+    @PreAuthorize("@access.can('ASSET_EDIT')")
+    @Operation(summary = "Attach an uploaded file to one of the asset's events as evidence (lock defaults to true)")
+    public ResponseEntity<ApiResponse<MediaService.MediaView>> attachToEvent(@PathVariable UUID id, @PathVariable UUID eventId,
+                                                                            @RequestBody AttachMediaRequest request) {
+        boolean lock = request.lock() == null || request.lock();
+        return ResponseEntity.ok(ApiResponse.success("File attached", HttpStatus.OK,
+                assets.attachMedia(id, eventId, request.mediaId(), lock)));
     }
 
     static Pageable pageable(int page, int size, @Nullable String sort) {

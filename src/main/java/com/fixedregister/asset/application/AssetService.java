@@ -14,6 +14,7 @@ import com.fixedregister.factory.CrudService;
 import com.fixedregister.factory.Pagination;
 import com.fixedregister.factory.QueryBuilder;
 import com.fixedregister.location.application.LocationService;
+import com.fixedregister.media.application.MediaService;
 import com.fixedregister.organisation.application.BranchService;
 import com.fixedregister.organisation.domain.Branch;
 import com.fixedregister.records.PagedResult;
@@ -55,10 +56,12 @@ public class AssetService {
     private final MemberService members;
     private final CategoryService categories;
     private final AssetCodeService codes;
+    private final MediaService media;
 
     public AssetService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
-                        MemberService members, CategoryService categories, AssetCodeService codes) {
+                        MemberService members, CategoryService categories, AssetCodeService codes, MediaService media) {
         this.codes = codes;
+        this.media = media;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -262,6 +265,113 @@ public class AssetService {
         return get(a.getId());
     }
 
+    // ---- for labels and scan (the label module)
+
+    /** What a label prints about an asset. */
+    public record LabelInfo(UUID id, String code, String tagCode, String name, String sectorCode, String categoryName,
+                            String branchName) {
+    }
+
+    /** Most assets in one label request. */
+    public static final int LABEL_MAX = 500;
+
+    /**
+     * The label data of these assets, in the order asked. 404 {@code ASSET_NOT_FOUND} when any one is unknown, removed,
+     * of another organisation or out of reach (the whole request fails, so nothing is printed for an asset one cannot
+     * see); 400 {@code TOO_MANY_ASSETS} past {@value #LABEL_MAX}.
+     */
+    public List<LabelInfo> labelInfo(List<UUID> assetIds) {
+        if (assetIds == null || assetIds.isEmpty()) return List.of();
+        List<UUID> ids = new ArrayList<>(new LinkedHashSet<>(assetIds));
+        if (ids.size() > LABEL_MAX) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "At most " + LABEL_MAX + " assets at a time.", "TOO_MANY_ASSETS");
+        }
+        List<Asset> found = reachableAmong(ids);
+        if (found.size() != ids.size()) throw notFound();
+        Map<UUID, Asset> byId = new HashMap<>();
+        found.forEach(a -> byId.put(a.getId(), a));
+        Names names = names(found);
+        return ids.stream().map(byId::get).map(a -> new LabelInfo(a.getId(), a.getCode(), a.getTagCode(), a.getName(),
+                a.getSectorCode(), names.categories().get(a.getCategoryId()), names.branches().get(a.getBranchId()))).toList();
+    }
+
+    /**
+     * The reachable assets a scanned code stands for: its current code or a former one (alias), or a tag code. More
+     * than one under sector or branch scope; empty when none is reachable (answer 404).
+     */
+    public List<AssetView> scan(String code) {
+        if (code == null || code.isBlank()) return List.of();
+        LinkedHashSet<UUID> ids = new LinkedHashSet<>(codes.resolve(code));
+        Asset.query(cs.getEm()).whereIgnoreCase(Asset._tagCode, code.trim()).andWhereIsNull(Asset._deletedAt).list()
+                .forEach(a -> ids.add(a.getId()));
+        if (ids.isEmpty()) return List.of();
+        List<Asset> found = reachableAmong(new ArrayList<>(ids));
+        Names names = names(found);
+        return found.stream().map(a -> view(a, names)).toList();
+    }
+
+    /** Those of the ids that exist, are not removed and whose branch is within reach. */
+    private List<Asset> reachableAmong(List<UUID> ids) {
+        BranchScope scope = access.scope();
+        QueryBuilder<Asset> q = Asset.query(cs.getEm()).whereIn(Asset._id, ids).andWhereIsNull(Asset._deletedAt);
+        if (!scope.all()) {
+            List<UUID> reachable = branches.reachableIds(scope);
+            if (reachable.isEmpty()) return List.of();
+            q.andWhereIn(Asset._branchId, reachable);
+        }
+        return q.list();
+    }
+
+    // ---- media
+
+    /** The files on the asset itself, oldest first. */
+    public List<MediaService.MediaView> media(UUID assetId) {
+        return media.listFor(AssetMediaTargets.ASSET, reachable(assetId).getId());
+    }
+
+    /** The files on one of the asset's events (evidence), oldest first. 404 {@code EVENT_NOT_FOUND}. */
+    public List<MediaService.MediaView> eventMedia(UUID assetId, UUID eventId) {
+        Asset a = reachable(assetId);
+        return media.listFor(AssetMediaTargets.ASSET_EVENT, eventOf(a, eventId));
+    }
+
+    /**
+     * Attaches an uploaded file to the asset, or (eventId not null) to one of its events, and records MEDIA_ATTACHED
+     * in the ledger. {@code lock} makes it evidence: never changed or removed again. Attaching a file already on the
+     * same record changes nothing. 404 {@code MEDIA_NOT_FOUND}, {@code EVENT_NOT_FOUND}; 409 {@code MEDIA_ATTACHED}
+     * (on another record), {@code ASSET_DISPOSED}; 400 {@code MEDIA_REQUIRED}.
+     */
+    @Transactional
+    public MediaService.MediaView attachMedia(UUID assetId, UUID eventId, UUID mediaId, boolean lock) {
+        Asset a = reachable(assetId);
+        AssetRules.requireEditable(a);
+        if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the file to attach.", "MEDIA_REQUIRED");
+        String type = eventId == null ? AssetMediaTargets.ASSET : AssetMediaTargets.ASSET_EVENT;
+        UUID target = eventId == null ? a.getId() : eventOf(a, eventId);
+        boolean already = media.listFor(type, target).stream().anyMatch(m -> m.id().equals(mediaId));
+        MediaService.MediaView view = media.attach(mediaId, type, target, lock);
+        if (!already) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("mediaId", view.id().toString());
+            data.put("kind", view.kind().name());
+            data.put("fileName", view.fileName());
+            data.put("locked", view.locked());
+            if (eventId != null) data.put("eventId", eventId.toString());
+            appendEvent(a, "MEDIA_ATTACHED", data);
+        }
+        return view;
+    }
+
+    /** The event's id when it is one of this asset's; 404 {@code EVENT_NOT_FOUND} otherwise. */
+    private UUID eventOf(Asset a, UUID eventId) {
+        Long n = eventId == null ? Long.valueOf(0) : cs.sql("SELECT count(*) FROM asset_event WHERE id = :id AND asset_id = :asset")
+                .param("id", eventId)
+                .param("asset", a.getId())
+                .scalar(Long.class);
+        if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Event not found", "EVENT_NOT_FOUND");
+        return eventId;
+    }
+
     // ---- codes
 
     /** The code the next asset of this category (and branch) would get; nothing is reserved. */
@@ -299,6 +409,8 @@ public class AssetService {
     }
 
     private void appendEvent(Asset a, String type, Map<String, ?> data) {
+        // the asset's row lock orders its events: two attachments at once would otherwise both take the next number
+        cs.sql("SELECT 1 FROM asset WHERE id = :asset FOR UPDATE").param("asset", a.getId()).scalar(Integer.class);
         Integer last = cs.sql("SELECT max(seq) FROM asset_event WHERE asset_id = :asset").param("asset", a.getId()).scalar(Integer.class);
         boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
         OffsetDateTime now = AppTime.now();

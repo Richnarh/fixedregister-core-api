@@ -24,4 +24,11 @@ class AssetControllerTest {
                 .isInstanceOf(ApiError.class).hasMessageContaining("Cannot sort");
         assertThat(AssetController.pageable(0, 1000, null).getPageSize()).isLessThanOrEqualTo(100);
     }
+
+    @Test
+    void aFileIsEvidenceOnlyWhenLocked() {
+        assertThat(new AssetController.AttachMediaRequest(null, null).locked()).isFalse();
+        assertThat(new AssetController.AttachMediaRequest(null, false).locked()).isFalse();
+        assertThat(new AssetController.AttachMediaRequest(null, true).locked()).isTrue();
+    }
 }
