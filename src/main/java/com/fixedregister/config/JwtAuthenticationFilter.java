@@ -75,10 +75,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+        // the decoded path within the application: the public list and the support and enrol-only checks all see the
+        // same path (so %6De cannot pass for /me). Dot segments, semicolons and encoded slashes never get here: the
+        // security firewall refuses them with 400 (SecurityRoutesTest)
+        String routed = new org.springframework.web.util.UrlPathHelper().getPathWithinApplication(request);
         String token = extractToken(request);
 
-        if (isPublic(request.getMethod(), path)) {
+        if (isPublic(request.getMethod(), routed)) {
             // Public routes always run in the system context, even when a token is sent: sign-up, sign-in and
             // refresh bind the organisation they act on themselves.
             filterChain.doFilter(request, response);
@@ -98,8 +101,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        // the decoded, normalised path the controllers are matched on (so %6De cannot pass for /me)
-        String routed = new org.springframework.web.util.UrlPathHelper().getPathWithinApplication(request);
         if (ctx.isSupport() && supportBlocked(request.getMethod(), routed)) {
             write(response, HttpStatus.FORBIDDEN, "Not available in a support session.", "NOT_IN_SUPPORT_SESSION");
             return;
