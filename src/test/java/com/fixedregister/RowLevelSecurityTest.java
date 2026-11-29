@@ -18,7 +18,7 @@ class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
-            "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias");
+            "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -74,6 +74,11 @@ class RowLevelSecurityTest {
                         + b[1] + "', '{CAT}-{SEQ:5}')");
                 s.execute("INSERT INTO code_counter (id, organisation_id, counter_key, value) VALUES ('" + UUID.randomUUID()
                         + "', '" + b[1] + "', 'ORG|DESK-{5}', 1)");
+                // a photo of the asset
+                s.execute("INSERT INTO media (id, organisation_id, kind, content_type, size_bytes, sha256, storage_key, uploaded_by, "
+                        + "target_type, target_id, attached_at) VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', 'PHOTO', 'image/png', 16, '"
+                        + "0".repeat(64) + "', 'org/" + b[1] + "/media/" + UUID.randomUUID() + ".png', '" + b[2] + "', 'asset', '"
+                        + asset + "', now())");
             }
         }
     }

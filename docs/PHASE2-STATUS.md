@@ -186,10 +186,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   409 `MEDIA_ATTACHED` if it is on another one) and `listFor(targetType, targetId)`. The asset module implements
   `MediaTargets` and adds `/assets/{id}/media`.
 - Tests: unit tests only (`MediaServiceTest`, `MediaRulesTest`, `UploadsSniffTest`, `ModuleBoundaryTest`).
+  `media` is in `RowLevelSecurityTest` (a photo seeded per organisation) and in `CrossTenantApiTest` (B uploads and
+  confirms a photo through the local store); both compile but were not run, by instruction.
 - Not yet:
-  - `media` is not in `RowLevelSecurityTest` or `CrossTenantApiTest`. The edit was refused by the session's
-    permission checks, so it is left to the user; until then `CrossTenantApiTest` fails for want of a
-    `media/id`.
   - Confirming reads the whole file into memory: streaming, ranged sniffing and a server-side copy would allow
     longer videos.
   - No rate limit on uploads.

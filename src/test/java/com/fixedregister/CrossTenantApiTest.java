@@ -43,6 +43,8 @@ class CrossTenantApiTest {
         registry.add("spring.flyway.user", () -> "postgres");
         registry.add("spring.flyway.password", () -> "postgres");
         registry.add("auth.refresh-cookie.secure", () -> "false");
+        // the local file store signs its upload links with this
+        registry.add("storage.signing-key", () -> "test-signing-key-test-signing-key");
     }
 
     @LocalServerPort
@@ -94,6 +96,7 @@ class CrossTenantApiTest {
         idsOfB.put("branches/id", branchB);
         idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
                 .data().path("id").asString());
+        idsOfB.put("media/id", uploadPhoto(tokenB));
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);
@@ -151,11 +154,31 @@ class CrossTenantApiTest {
         return out.toString();
     }
 
+    /** B's Owner uploads and confirms a photo, left unattached (so only they see it); its id. */
+    private String uploadPhoto(String token) {
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
+        JsonNode ticket = api.post("/media/upload-url", token, Map.of("kind", "PHOTO", "contentType", "image/png", "size", png.length)).data();
+        try {
+            int put = java.net.http.HttpClient.newHttpClient().send(
+                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(ticket.path("url").asString()))
+                            .header("Content-Type", "image/png").PUT(java.net.http.HttpRequest.BodyPublishers.ofByteArray(png)).build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+            assertThat(put).as("upload to the local store").isEqualTo(200);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        return api.post("/media", token, Map.of("kind", "PHOTO", "key", ticket.path("key").asString())).data().path("id").asString();
+    }
+
     /** What B sees of its own data. */
     private String snapshotOfB() {
         return String.join("\n",
                 api.get("/branches?view=tree&includeClosed=true", tokenB).data().toString(),
                 api.get("/locations?size=100", tokenB).data().path("pageResult").toString(),
+                api.get("/media/unattached", tokenB).data().toString(),
                 api.get("/members?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/invitations?pending=false&size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/organisation", tokenB).data().toString(),
