@@ -33,7 +33,7 @@ import java.util.*;
 public class MemberService {
     private static final String MEMBER_SELECT = """
             SELECT m.id, m.user_id, u.email::text AS email, u.full_name, m.role_code, m.status, m.branch_scope,
-                   m.home_branch_id, b.name AS home_name, b.status AS home_status, m.joined_at, m.version
+                   m.home_branch_id, b.name AS home_name, b.status AS home_status, m.home_review, m.joined_at, m.version
             FROM membership m
             JOIN app_user u ON u.id = m.user_id
             JOIN branch b ON b.id = m.home_branch_id
@@ -57,8 +57,12 @@ public class MemberService {
         this.access = access;
     }
 
-    /** Members by name, filtered by name or email, status and role; removed members only when asked for. */
-    public PagedResult<MemberView> list(Pageable pageable, String search, Membership.Status status, String role) {
+    /**
+     * Members by name, filtered by name or email, status and role; removed members only when asked for.
+     * {@code needsHomeBranch}: only those whose home branch is closed or was moved out of their scope.
+     */
+    public PagedResult<MemberView> list(Pageable pageable, String search, Membership.Status status, String role,
+                                        boolean needsHomeBranch) {
         StringBuilder sql = new StringBuilder(MEMBER_SELECT);
         Map<String, Object> params = new HashMap<>();
         params.put("org", CurrentUser.organisationId());
@@ -72,6 +76,9 @@ public class MemberService {
         if (!scope.all()) {
             sql.append(" ").append(IN_SCOPE);
             params.put("paths", scope.sqlArray());
+        }
+        if (needsHomeBranch) {
+            sql.append(" AND (b.status = 'CLOSED' OR (m.home_review IS NOT NULL AND m.branch_scope = 'SELECTED'))");
         }
         if (role != null && !role.isBlank()) {
             sql.append(" AND m.role_code = :role");
@@ -150,6 +157,8 @@ public class MemberService {
             }
             member.setBranchScope(scope);
             rules.replaceBranches(member, extras);
+            // the Admin has looked at this member's branches: a flag from a branch move is settled (never by themselves)
+            if (!self) member.clearHomeReview();
         }
 
         cs.save(member);
@@ -198,6 +207,7 @@ public class MemberService {
         String previous = target.getRoleCode();
         target.setRoleCode(Role.OWNER);
         target.setBranchScope(Membership.BranchScope.ALL);
+        target.clearHomeReview();
         rules.replaceBranches(target, List.of());
         current.setRoleCode(Role.ADMIN);
         cs.save(target);
@@ -247,11 +257,14 @@ public class MemberService {
     private static MemberView view(Row r, Map<UUID, List<UUID>> extras, Map<UUID, BranchRef> refs) {
         UUID id = (UUID) r.get("id");
         String homeStatus = r.getString("home_status");
+        // a move's flag only matters while the member is limited to some branches
+        String issue = "CLOSED".equals(homeStatus) ? "CLOSED"
+                : "SELECTED".equals(r.getString("branch_scope")) ? r.getString("home_review") : null;
         return new MemberView(id, (UUID) r.get("user_id"), r.getString("email"), r.getString("full_name"),
                 r.getString("role_code"), r.getString("status"), r.getString("branch_scope"),
                 new BranchRef((UUID) r.get("home_branch_id"), r.getString("home_name"), homeStatus),
                 extras.getOrDefault(id, List.of()).stream().map(refs::get).filter(Objects::nonNull).toList(),
-                "CLOSED".equals(homeStatus), r.getOffsetDateTime("joined_at"), r.longValue("version"));
+                issue != null, issue, r.getOffsetDateTime("joined_at"), r.longValue("version"));
     }
 
     private static ApiError cannotChangeSelf() {

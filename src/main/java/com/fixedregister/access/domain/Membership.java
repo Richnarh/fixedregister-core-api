@@ -43,6 +43,29 @@ public class Membership extends OrganisationRecord {
     @Column(name = "last_active_branch_id")
     private UUID lastActiveBranchId;
 
+    /** Set by a branch move that took the home branch out of the member's scope; cleared when an Admin sets it again. */
+    public static final String _homeReview = "homeReview";
+    public static final String HOME_MOVED_OUT_OF_SCOPE = "MOVED_OUT_OF_SCOPE";
+    @Column(name = "home_review")
+    private String homeReview;
+
+    @Column(name = "home_review_at")
+    private java.time.OffsetDateTime homeReviewAt;
+
+    public String getHomeReview() {
+        return homeReview;
+    }
+
+    public java.time.OffsetDateTime getHomeReviewAt() {
+        return homeReviewAt;
+    }
+
+    /** The Admin has set the home branch or branch access again: the move's flag is settled. */
+    public void clearHomeReview() {
+        this.homeReview = null;
+        this.homeReviewAt = null;
+    }
+
     public static final String _joinedAt = "joinedAt";
     @Column(name = "joined_at")
     private OffsetDateTime joinedAt;

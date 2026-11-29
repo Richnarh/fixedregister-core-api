@@ -269,6 +269,7 @@ public class InvitationService {
         membership.setHomeBranchId(home.getId());
         membership.setLastActiveBranchId(null);
         membership.setBranchScope(invitation.getBranchScope());
+        membership.clearHomeReview();
         membership.setJoinedAt(AppTime.now());
         cs.save(membership);
         cs.flush();

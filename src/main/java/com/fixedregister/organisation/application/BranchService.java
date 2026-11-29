@@ -201,6 +201,8 @@ public class BranchService {
         String oldPath = moving.getPath();
         String newPrefix = newParent == null ? "" : newParent.getPath();
         cs.flush();
+        // members whose home branch now sits under one of their extra branches; any of them the move takes out is flagged
+        List<UUID> homeInScopeBefore = membersWithHomeUnderExtra(moving.getOrganisationId(), oldPath);
         // one UPDATE for the whole subtree: new prefix || the part of each path from the moving branch down
         cs.sql("""
                         UPDATE branch
@@ -221,14 +223,56 @@ public class BranchService {
                 .param("org", moving.getOrganisationId())
                 .update();
         cs.getEm().clear();
+        List<UUID> flagged = flagMovedOutOfScope(moving.getOrganisationId(), homeInScopeBefore);
 
         Branch moved = cs.getById(Branch.class, id);
         Map<String, Object> changes = new LinkedHashMap<>();
         changes.put("parentId", Arrays.asList(oldParent == null ? null : oldParent.toString(),
                 moved.getParentId() == null ? null : moved.getParentId().toString()));
         changes.put("path", List.of(oldPath, moved.getPath()));
+        changes.put("membersNeedingHomeBranch", flagged.size());
         audit.record(moved.getOrganisationId(), CurrentUser.id(), "BRANCH_MOVED", "branch", moved.getId(), changes);
+        for (UUID membershipId : flagged) {
+            audit.record(moved.getOrganisationId(), CurrentUser.id(), "HOME_BRANCH_OUT_OF_SCOPE", "membership", membershipId,
+                    Map.of("branchMoved", moved.getId().toString()));
+        }
         return toDto(moved);
+    }
+
+    /**
+     * SELECTED-scope members whose home branch is in the moved subtree at {@code movedPath} and lies strictly under one
+     * of their extra branches (only they can lose that; an extra above the home moves together with it). Their rows
+     * are locked, so an Admin's edit of the same member waits for the move instead of being overwritten by the flag.
+     * Native: ltree. Members out of the mover's reach are flagged too (and counted in the move's audit entry).
+     */
+    private List<UUID> membersWithHomeUnderExtra(UUID organisationId, String movedPath) {
+        return cs.sql("""
+                        SELECT m.id FROM membership m JOIN branch h ON h.id = m.home_branch_id
+                        WHERE m.organisation_id = :org AND m.branch_scope = 'SELECTED' AND m.status <> 'REMOVED'
+                          AND h.path <@ CAST(:moved AS ltree)
+                          AND EXISTS (SELECT 1 FROM membership_branch mb JOIN branch e ON e.id = mb.branch_id
+                                      WHERE mb.membership_id = m.id AND e.id <> h.id AND h.path <@ e.path)
+                        FOR UPDATE OF m""")
+                .param("org", organisationId)
+                .param("moved", movedPath)
+                .rows().stream().map(r -> (UUID) r.get("id")).toList();
+    }
+
+    /** Of {@code candidates}, flags (and returns) those whose home branch no longer lies under any of their extra branches. */
+    private List<UUID> flagMovedOutOfScope(UUID organisationId, List<UUID> candidates) {
+        if (candidates.isEmpty()) return List.of();
+        return cs.sql("""
+                        UPDATE membership m SET home_review = 'MOVED_OUT_OF_SCOPE', home_review_at = now(),
+                                                version = m.version + 1, updated_at = now(), updated_by = :by
+                        FROM branch h
+                        WHERE h.id = m.home_branch_id AND m.organisation_id = :org AND m.id = ANY(CAST(:ids AS uuid[]))
+                          AND NOT EXISTS (SELECT 1 FROM membership_branch mb JOIN branch e ON e.id = mb.branch_id
+                                          WHERE mb.membership_id = m.id AND e.id <> h.id AND h.path <@ e.path)
+                        RETURNING m.id""")
+                .param("org", organisationId)
+                .param("ids", "{" + String.join(",", candidates.stream().map(UUID::toString).toList()) + "}")
+                .param("by", Auditor.current())
+                .rows().stream().map(r -> (UUID) r.get("id")).toList();
     }
 
     /** The new depth of the deepest branch of a subtree whose top moves from {@code oldTop} to {@code newTop}. */

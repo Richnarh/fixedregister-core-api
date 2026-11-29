@@ -83,7 +83,13 @@ Deviations made on purpose are listed at the end.
 ### Organisations, branch hierarchy, roles and permissions
 - Done: organisation codes (ORG- + 6 Crockford Base32, retried on collision), several organisations per person with the switcher, always one Owner, ownership transfer; branch labels from the counter, ltree paths with GiST index, subtree and ancestors, depth cap 5, move with cycle and depth checks in one statement, audit entry, close only without open sub-branches, closed branches read only, reopen, last open branch cannot close, Head office at sign-up, branch types; the permission matrix; Admin cannot grant Owner; branch scope all/selected, worked out once per request, `@access.can(...)`; home branch required and always reachable; landing branch and `homeBranch` / `activeBranch` / `accessibleBranches` on sign-in and `/me`; `PUT /me/active-branch`; members with a closed home branch flagged (`needsHomeBranch`); invitations with role, home branch and extra branches, 7-day hashed link, accept as new or existing user, revoke, resend, every step audited.
 - Done: accepting an invitation with Google or Apple (the ID token's email must be the invited one). An actor limited to some branches sees and manages only members and invitations limited to branches they reach. An invitation stops working when its sender may no longer grant what it gives.
-- Partial: members whose home branch was moved out of their scope are not flagged yet. Concurrent tree changes are serialised per organisation.
+- Done (carry-over item 11): members whose home branch was moved out of their scope are flagged.
+  - **What counts as out of scope:** access always includes the home branch, so this means a branch move took a SELECTED member's home branch out from under all of their extra branches; their access quietly followed it elsewhere in the tree.
+  - **Flagging:** the move flags them in the same transaction (`membership.home_review`), audits each one (`HOME_BRANCH_OUT_OF_SCOPE`) and counts them on `BRANCH_MOVED`.
+  - **On the members screen:** `needsHomeBranch` with `homeBranchIssue` `CLOSED` or `MOVED_OUT_OF_SCOPE`, and `GET /members?needsHomeBranch=true`.
+  - **Clearing:** the flag clears when another Admin sets the member's home branch or branch access, on re-joining by invitation, or on becoming Owner. It is ignored for members with access to all branches.
+  - **Accepted:** the count and per-member entries name members outside a branch-limited mover's reach.
+  - Concurrent tree changes are serialised per organisation.
 
 ### Audit log, platform admin and support access
 - Done: append-only table and writer; entries for the actions above and `REFRESH_TOKEN_REUSED`.

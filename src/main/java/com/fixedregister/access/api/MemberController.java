@@ -32,14 +32,15 @@ public class MemberController {
 
     @GetMapping("/members")
     @PreAuthorize("@access.can('USER_MANAGE')")
-    @Operation(summary = "Members with role, home branch and branch scope (?q=&status=&role=)")
+    @Operation(summary = "Members with role, home branch and branch scope (?q=&status=&role=&needsHomeBranch=true)")
     public ResponseEntity<ApiResponse<PagedResult<MemberView>>> list(@RequestParam(defaultValue = "0") int page,
                                                                      @RequestParam(defaultValue = "25") int size,
                                                                      @RequestParam(required = false) @Nullable String q,
                                                                      @RequestParam(required = false) Membership.@Nullable Status status,
-                                                                     @RequestParam(required = false) @Nullable String role) {
+                                                                     @RequestParam(required = false) @Nullable String role,
+                                                                     @RequestParam(defaultValue = "false") boolean needsHomeBranch) {
         return ResponseEntity.ok(ApiResponse.success("Members retrieved successfully", HttpStatus.OK,
-                memberService.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), q, status, role)));
+                memberService.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), q, status, role, needsHomeBranch)));
     }
 
     @GetMapping("/members/{id}")

@@ -66,10 +66,14 @@ public final class AccessRecords {
 
     // ---- members
 
+    /**
+     * {@code needsHomeBranch}: an Admin must give the member a new home branch, because it is closed
+     * ({@code homeBranchIssue} CLOSED) or a branch move took it out of their scope (MOVED_OUT_OF_SCOPE).
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MemberView(UUID id, UUID userId, String email, String fullName, String role, String status,
                              String branchScope, BranchRef homeBranch, List<BranchRef> branches,
-                             boolean needsHomeBranch, OffsetDateTime joinedAt, long version) {
+                             boolean needsHomeBranch, String homeBranchIssue, OffsetDateTime joinedAt, long version) {
     }
 
     /** Change any of role, status (ACTIVE or SUSPENDED), home branch and branch scope; send the version read. */
