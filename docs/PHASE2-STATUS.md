@@ -401,28 +401,43 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 
 ## Required evidence
 
-- Done (V29): `evidence_rule`. A rule says that events of a type (`REGISTERED` or `UPDATED`; transfers, checks and
-  disposal join with their workflows) need at least `min_count` (1 to 10) locked files of a kind (PHOTO, VIDEO,
+- Done (V29, V30): `evidence_rule`. A rule says that events of a type (`REGISTERED` or `UPDATED`; transfers, checks
+  and disposal join with their workflows) need at least `min_count` (1 to 10) locked files of a kind (PHOTO, VIDEO,
   DOCUMENT) or of any kind.
-  - It applies to every sector, one sector, or one category and the categories below it.
-  - The category reference carries the sector, so a rule cannot point across sectors.
-  - RLS is on.
-- Done: `GET /evidence-rules` (ASSET_VIEW) and `POST`/`PATCH /evidence-rules/{id}` (CATEGORY_MANAGE; version;
-  `active: false` switches a rule off, `anyKind: true` drops the kind).
-  - Rules of sectors out of reach do not exist for the person.
-  - A rule for every sector is set or changed only by someone who reaches them all (403 `SECTOR_OUT_OF_SCOPE`).
-  - Errors: 400 `EVENT_TYPE_INVALID`, `MIN_COUNT_INVALID`, `SECTOR_REQUIRED`, `SECTOR_NOT_ENABLED`; 404
-    `CATEGORY_NOT_FOUND`, `EVIDENCE_RULE_NOT_FOUND`, `SECTOR_NOT_FOUND`; 409 `VERSION_CONFLICT`.
-- Done: `GET /assets/{id}/evidence` (ASSET_VIEW): `{assetId, complete, events: [{eventId, seq, type, checks:
-  [{ruleId, description, kind, minCount, have, met}], complete}]}`.
-  - Only locked files on the event count.
+  - It applies to every sector, one sector, or one category and the categories below it. The category reference
+    carries the sector. RLS is on.
+  - One active rule per sector, category, event type and kind (unique index; 409 `EVIDENCE_RULE_EXISTS`).
+- How rules work:
+  - Evidence is the locked files on a ledger event; files on the asset itself are its photos and documents.
+  - Every covering rule must hold on its own; they are not added up. An any-kind rule counts every locked file, also
+    those that meet a kind rule.
+  - A rule covers events from its creation on (`occurred_at >= created_at`), so a new rule never turns past events
+    incomplete. It uses the asset's sector and category as they are now.
+  - A rule whose category was removed covers nothing.
   - A rule never blocks an event: a photo is often taken after registering, and the status shows what is missing.
-- Done: `POST /evidence` (ASSET_EDIT) takes `{eventId, mediaId}` and attaches the file to that ledger event,
-  locked. It goes through `POST /assets/{id}/events/{eventId}/media`, with the same checks and the same
-  MEDIA_ATTACHED event.
-- Tests: unit tests only (`EvidenceRulesTest`, `ModuleBoundaryTest`). Integration tests were neither written nor run.
+- Done: `GET /evidence-rules` (ASSET_VIEW) and `POST` / `PATCH /evidence-rules/{id}` (CATEGORY_MANAGE; version;
+  `active: false` switches a rule off, `anyKind: true` drops the kind). Every input is checked before anything is
+  written.
+  - Rules of sectors out of reach do not exist for the person. Reach is checked before whether the sector is enabled,
+    so a limited member cannot tell the two apart.
+  - A rule for every sector is set or changed only by someone who reaches them all (403 `SECTOR_OUT_OF_SCOPE`).
+  - Errors: 400 `EVENT_TYPE_INVALID`, `MIN_COUNT_INVALID`, `DESCRIPTION_TOO_LONG`, `SECTOR_REQUIRED`,
+    `SECTOR_NOT_ENABLED`, `VERSION_REQUIRED`; 404 `SECTOR_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `EVIDENCE_RULE_NOT_FOUND`;
+    409 `SECTOR_INACTIVE`, `VERSION_CONFLICT`, `EVIDENCE_RULE_EXISTS`.
+- Done: `GET /assets/{id}/evidence` (ASSET_VIEW) answers `{assetId, complete, closed, events: [{eventId, seq, type,
+  occurredAt, checks: [{ruleId, description, kind, minCount, have, met}], files: [{mediaId, kind, fileName, sha256,
+  lockedAt}], complete}]}`.
+  - Only REGISTERED and UPDATED events are listed.
+  - A disposed asset is `closed` and counts as complete: nothing more can be added.
+- Done: `POST /evidence` (ASSET_EDIT) takes `{eventId, mediaId}` and attaches the file to a REGISTERED or UPDATED event,
+  locked. It goes through the same checks as `POST /assets/{id}/events/{eventId}/media`.
+  - Errors: 400 `EVENT_REQUIRED`, `MEDIA_REQUIRED`, `EVENT_TYPE_INVALID`; 404 `EVENT_NOT_FOUND` (also for another
+    organisation's event, or one on an asset out of reach).
+- Done: a file locked later (attached unlocked, then locked as evidence) gets a `MEDIA_LOCKED` ledger event.
+- Tests: unit tests only (`EvidenceRulesTest`, `EvidenceServiceTest`, `ModuleBoundaryTest`). Integration tests were
+  neither written nor run. `CrossTenantApiTest` does not cover `POST /evidence`, whose ids are in the body: B's event
+  with A's token, and A's event with B's file, should both answer 404.
 - Not yet: a list or filter of assets with missing evidence; evidence rules on the workflow events of Phase 3.
-
 ## Not started
 
 Nothing else of the spec's outline. What is left is in the "Not yet" lines of each section above.

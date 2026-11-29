@@ -403,16 +403,19 @@ public class AssetService {
         if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the file to attach.", "MEDIA_REQUIRED");
         String type = eventId == null ? AssetMediaTargets.ASSET : AssetMediaTargets.ASSET_EVENT;
         UUID target = eventId == null ? a.getId() : eventOf(a, eventId);
-        boolean already = media.listFor(type, target).stream().anyMatch(m -> m.id().equals(mediaId));
+        MediaService.MediaView before = media.listFor(type, target).stream().filter(m -> m.id().equals(mediaId)).findFirst().orElse(null);
         MediaService.MediaView view = media.attach(mediaId, type, target, lock);
-        if (!already) {
+        // a new file is MEDIA_ATTACHED; a file already there that becomes evidence now is MEDIA_LOCKED, so the
+        // history shows when it was locked
+        String event = before == null ? "MEDIA_ATTACHED" : !before.locked() && view.locked() ? "MEDIA_LOCKED" : null;
+        if (event != null) {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("mediaId", view.id().toString());
             data.put("kind", view.kind().name());
             data.put("fileName", view.fileName());
             data.put("locked", view.locked());
             if (eventId != null) data.put("eventId", eventId.toString());
-            appendEvent(a, "MEDIA_ATTACHED", data);
+            appendEvent(a, event, data);
         }
         return view;
     }

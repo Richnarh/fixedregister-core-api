@@ -2,6 +2,7 @@ package com.fixedregister.asset.application;
 
 import com.fixedregister.access.application.AccessService;
 import com.fixedregister.access.application.SectorScope;
+import com.fixedregister.asset.domain.Asset;
 import com.fixedregister.asset.domain.EvidenceRule;
 import com.fixedregister.catalogue.domain.AssetCategory;
 import com.fixedregister.catalogue.domain.OrganisationSector;
@@ -15,13 +16,22 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.*;
 
 /**
- * Required-evidence rules and each asset's evidence status. A rule never blocks an event (a photo is often taken after
- * registering); the status lists, event by event, what each covering rule needs and how many locked files the event
- * has. Rules of a sector the person does not reach do not exist for them (404); a rule for every sector is set only by
- * someone who reaches them all.
+ * Required-evidence rules and each asset's evidence status.
+ * <ul>
+ *   <li>Evidence is the locked files on a ledger event. Files on the asset itself are its photos and documents, not
+ *       evidence of an event.</li>
+ *   <li>A rule never blocks an event (a photo is often taken after registering). The status lists, event by event,
+ *       what each covering rule needs and which locked files the event has. How rules combine is in
+ *       {@link EvidenceRules}.</li>
+ *   <li>A rule covers events from its creation on, with the asset's sector and category as they are now.</li>
+ *   <li>A disposed asset's status is {@code closed}: its evidence can no longer change, so it is never "incomplete".</li>
+ *   <li>Rules of a sector the person does not reach do not exist for them (404). A rule for every sector is set only
+ *       by someone who reaches them all.</li>
+ * </ul>
  */
 @Service
 @Transactional(readOnly = true, noRollbackFor = ApiError.class)
@@ -39,7 +49,7 @@ public class EvidenceService {
     }
 
     public record RuleView(UUID id, String sectorCode, UUID categoryId, String eventType, Media.Kind kind, int minCount,
-                           String description, boolean active, long version) {
+                           String description, boolean active, OffsetDateTime createdAt, long version) {
     }
 
     public record NewRule(String sectorCode, UUID categoryId, String eventType, Media.Kind kind, Integer minCount,
@@ -50,11 +60,19 @@ public class EvidenceService {
     public record RuleChange(Long version, Media.Kind kind, Boolean anyKind, Integer minCount, String description, Boolean active) {
     }
 
-    public record EventEvidence(UUID eventId, int seq, String type, List<EvidenceRules.Check> checks, boolean complete) {
+    /** A locked file on an event, enough to show and verify it (the sha256 of its bytes). */
+    public record EvidenceFile(UUID mediaId, Media.Kind kind, String fileName, String sha256, OffsetDateTime lockedAt) {
     }
 
-    /** {@code complete}: every covering rule of every event is met. */
-    public record AssetEvidence(UUID assetId, boolean complete, List<EventEvidence> events) {
+    public record EventEvidence(UUID eventId, int seq, String type, OffsetDateTime occurredAt, List<EvidenceRules.Check> checks,
+                                List<EvidenceFile> files, boolean complete) {
+    }
+
+    /**
+     * {@code complete}: every covering rule of every event is met; {@code closed}: the asset is disposed of, so nothing
+     * more can be added and it counts as complete. Only events a rule can name (REGISTERED, UPDATED) are listed.
+     */
+    public record AssetEvidence(UUID assetId, boolean complete, boolean closed, List<EventEvidence> events) {
     }
 
     // ---- rules
@@ -67,26 +85,32 @@ public class EvidenceService {
     }
 
     /**
-     * 400 {@code EVENT_TYPE_INVALID}, {@code MIN_COUNT_INVALID}, {@code SECTOR_NOT_ENABLED}, {@code SECTOR_REQUIRED}
-     * (a category rule names its sector); 404 {@code SECTOR_NOT_FOUND}, {@code CATEGORY_NOT_FOUND}; 403
-     * {@code SECTOR_OUT_OF_SCOPE} for a rule of every sector by someone limited to some.
+     * 400 {@code EVENT_TYPE_INVALID}, {@code MIN_COUNT_INVALID}, {@code DESCRIPTION_TOO_LONG}, {@code SECTOR_REQUIRED}
+     * (a category rule names its sector), {@code SECTOR_NOT_ENABLED}; 404 {@code SECTOR_NOT_FOUND} (out of reach),
+     * {@code CATEGORY_NOT_FOUND}; 403 {@code SECTOR_OUT_OF_SCOPE} for a rule of every sector by someone limited to some;
+     * 409 {@code SECTOR_INACTIVE}, {@code EVIDENCE_RULE_EXISTS} (the same active rule is there already).
      */
     @Transactional
     public RuleView create(NewRule in) {
+        // every check first, then the row
+        String eventType = EvidenceRules.eventType(in.eventType());
+        int minCount = EvidenceRules.minCount(in.minCount());
+        String description = description(in.description());
         String sector = in.sectorCode() == null || in.sectorCode().isBlank() ? null : in.sectorCode().trim().toUpperCase(Locale.ROOT);
         if (sector == null && in.categoryId() != null) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "A category rule names the category's sector.", "SECTOR_REQUIRED");
         }
         if (sector == null) {
-            if (!access.sectorScope().all()) {
-                throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector sets a rule for all of them.",
-                        "SECTOR_OUT_OF_SCOPE");
-            }
+            requireAllSectors("sets a rule for all of them");
         } else {
-            boolean enabled = OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, sector)
-                    .andWhereIsNull(OrganisationSector._deletedAt).count() > 0;
-            if (!enabled) throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
+            // reach first: a sector out of reach answers the same 404 whether or not it is enabled
             access.requireSector(sector);
+            OrganisationSector s = OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, sector)
+                    .andWhereIsNull(OrganisationSector._deletedAt).execute();
+            if (s == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
+            if (!(s.getStatus() == OrganisationSector.Status.TRIAL || s.getStatus() == OrganisationSector.Status.ACTIVE)) {
+                throw new ApiError(HttpStatus.CONFLICT, "This sector is not active for the organisation.", "SECTOR_INACTIVE");
+            }
         }
         if (in.categoryId() != null) {
             AssetCategory c = AssetCategory.query(cs.getEm()).where(AssetCategory._id, in.categoryId())
@@ -95,86 +119,160 @@ public class EvidenceService {
                 throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
             }
         }
+        String kind = in.kind() == null ? null : in.kind().name();
+        requireUnique(sector, in.categoryId(), eventType, kind, null);
         EvidenceRule r = new EvidenceRule();
         r.setId(JavaUtils.genId());
         r.setOrganisationId(CurrentUser.organisationId());
         r.setSectorCode(sector);
         r.setCategoryId(in.categoryId());
-        r.setEventType(EvidenceRules.eventType(in.eventType()));
-        r.setMediaKind(in.kind() == null ? null : in.kind().name());
-        r.setMinCount(EvidenceRules.minCount(in.minCount()));
-        r.setDescription(description(in.description()));
-        cs.save(r);
-        cs.flush();
+        r.setEventType(eventType);
+        r.setMediaKind(kind);
+        r.setMinCount(minCount);
+        r.setDescription(description);
+        save(r);
         return view(r);
     }
 
-    /** 404 {@code EVIDENCE_RULE_NOT_FOUND}; 409 {@code VERSION_CONFLICT}. {@code anyKind: true} drops the kind. */
+    /**
+     * 404 {@code EVIDENCE_RULE_NOT_FOUND}; 400 {@code VERSION_REQUIRED}, {@code MIN_COUNT_INVALID},
+     * {@code DESCRIPTION_TOO_LONG}; 409 {@code VERSION_CONFLICT}, {@code EVIDENCE_RULE_EXISTS}. {@code anyKind: true}
+     * drops the kind.
+     */
     @Transactional
     public RuleView update(UUID id, RuleChange in) {
         EvidenceRule r = rule(id);
-        if (r.getSectorCode() == null && !access.sectorScope().all()) {
-            throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector changes a rule for all of them.",
-                    "SECTOR_OUT_OF_SCOPE");
-        }
+        if (r.getSectorCode() == null) requireAllSectors("changes a rule for all of them");
         if (in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
         if (in.version() != r.getVersion()) {
             throw new ApiError(HttpStatus.CONFLICT, "This rule was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
         }
-        if (Boolean.TRUE.equals(in.anyKind())) r.setMediaKind(null);
-        else if (in.kind() != null) r.setMediaKind(in.kind().name());
-        if (in.minCount() != null) r.setMinCount(EvidenceRules.minCount(in.minCount()));
-        if (in.description() != null) r.setDescription(description(in.description()));
-        if (in.active() != null) r.setActive(in.active());
-        cs.save(r);
-        cs.flush();
+        // every check first, then the changes
+        Integer minCount = in.minCount() == null ? null : EvidenceRules.minCount(in.minCount());
+        String description = in.description() == null ? null : description(in.description());
+        String kind = Boolean.TRUE.equals(in.anyKind()) ? null : in.kind() != null ? in.kind().name() : r.getMediaKind();
+        boolean active = in.active() != null ? in.active() : r.isActive();
+        if (active) requireUnique(r.getSectorCode(), r.getCategoryId(), r.getEventType(), kind, r.getId());
+        r.setMediaKind(kind);
+        if (minCount != null) r.setMinCount(minCount);
+        if (in.description() != null) r.setDescription(description);
+        r.setActive(active);
+        save(r);
         return view(r);
     }
 
     // ---- status
 
-    /** Event by event, what the covering active rules need and whether the event's locked files meet them. */
+    /** Event by event (REGISTERED and UPDATED), what the covering active rules need and the event's locked files. */
     public AssetEvidence status(UUID assetId) {
         AssetService.AssetView asset = assets.get(assetId);
+        boolean closed = asset.status() == Asset.Status.DISPOSED;
         String categoryPath = categoryPath(asset.categoryId());
         Map<UUID, String> paths = new HashMap<>();
         List<EvidenceRules.Rule> rules = new ArrayList<>();
         for (EvidenceRule r : EvidenceRule.query(cs.getEm()).where(EvidenceRule._active, true).andWhereIsNull(EvidenceRule._deletedAt).list()) {
             String path = r.getCategoryId() == null ? null : paths.computeIfAbsent(r.getCategoryId(), this::categoryPath);
-            if (r.getCategoryId() != null && path == null) continue; // its category is gone
+            // a rule whose category was removed covers nothing any more
+            if (r.getCategoryId() != null && path == null) continue;
             rules.add(new EvidenceRules.Rule(r.getId(), r.getSectorCode(), path, r.getEventType(),
-                    r.getMediaKind() == null ? null : Media.Kind.valueOf(r.getMediaKind()), r.getMinCount(), r.getDescription()));
+                    r.getMediaKind() == null ? null : Media.Kind.valueOf(r.getMediaKind()), r.getMinCount(), r.getDescription(),
+                    r.getCreatedAt()));
         }
         List<EventEvidence> events = new ArrayList<>();
         boolean complete = true;
         for (AssetService.EventView e : assets.events(asset.id())) {
-            List<EvidenceRules.Check> checks = List.of();
-            if (rules.stream().anyMatch(r -> EvidenceRules.applies(r, asset.sectorCode(), categoryPath, e.type()))) {
-                List<Media.Kind> locked = media.listFor(AssetMediaTargets.ASSET_EVENT, e.id()).stream()
-                        .filter(MediaService.MediaView::locked).map(MediaService.MediaView::kind).toList();
-                checks = EvidenceRules.check(rules, asset.sectorCode(), categoryPath, e.type(), locked);
-            }
+            if (!EvidenceRules.eligible(e.type())) continue;
+            List<EvidenceFile> files = media.listFor(AssetMediaTargets.ASSET_EVENT, e.id()).stream()
+                    .filter(MediaService.MediaView::locked)
+                    .map(m -> new EvidenceFile(m.id(), m.kind(), m.fileName(), m.sha256(), m.lockedAt()))
+                    .toList();
+            List<EvidenceRules.Check> checks = EvidenceRules.check(rules, asset.sectorCode(), categoryPath, e.type(), e.occurredAt(),
+                    files.stream().map(EvidenceFile::kind).toList());
             boolean met = checks.stream().allMatch(EvidenceRules.Check::met);
             complete &= met;
-            events.add(new EventEvidence(e.id(), e.seq(), e.type(), checks, met));
+            events.add(new EventEvidence(e.id(), e.seq(), e.type(), e.occurredAt(), checks, files, met));
         }
-        return new AssetEvidence(asset.id(), complete, events);
+        return new AssetEvidence(asset.id(), closed || complete, closed, events);
     }
 
-    /** {@code POST /evidence}: a file attached to an event of the ledger, locked. The event says which asset. */
+    /**
+     * {@code POST /evidence}: a file attached, locked, to a ledger event that a rule can name (REGISTERED, UPDATED). 400
+     * {@code EVENT_REQUIRED}, {@code MEDIA_REQUIRED}, {@code EVENT_TYPE_INVALID}; 404 {@code EVENT_NOT_FOUND} (unknown,
+     * of another organisation or on an asset out of reach); then the checks of
+     * {@link AssetService#attachMedia}.
+     */
     @Transactional
     public MediaService.MediaView attach(UUID eventId, UUID mediaId) {
-        UUID assetId = eventId == null ? null
-                : cs.sql("SELECT asset_id FROM asset_event WHERE id = :id").param("id", eventId).scalar(UUID.class);
-        if (assetId == null) throw new ApiError(HttpStatus.NOT_FOUND, "Event not found", "EVENT_NOT_FOUND");
-        // reach, sector and the ledger entry are all checked there
+        if (eventId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the event the evidence is for.", "EVENT_REQUIRED");
+        if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the file to attach.", "MEDIA_REQUIRED");
+        var event = cs.sql("SELECT asset_id, event_type FROM asset_event WHERE id = :id AND organisation_id = :org")
+                .param("id", eventId)
+                .param("org", CurrentUser.organisationId())
+                .first(r -> new Object[]{r.get("asset_id"), r.getString("event_type")})
+                .orElseThrow(EvidenceService::eventNotFound);
+        UUID assetId = (UUID) event[0];
+        // an event on an asset out of reach does not exist for the caller either
+        try {
+            assets.get(assetId);
+        } catch (ApiError e) {
+            if (e.getStatus() == HttpStatus.NOT_FOUND) throw eventNotFound();
+            throw e;
+        }
+        if (!EvidenceRules.eligible((String) event[1])) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Evidence goes on a " + String.join(" or ", EvidenceRules.EVENT_TYPES) + " event.",
+                    "EVENT_TYPE_INVALID");
+        }
         return assets.attachMedia(assetId, eventId, mediaId, true);
     }
 
     // ---- helpers
 
+    private void requireAllSectors(String what) {
+        if (!access.sectorScope().all()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector " + what + ".", "SECTOR_OUT_OF_SCOPE");
+        }
+    }
+
+    /** 409 {@code EVIDENCE_RULE_EXISTS} when another active rule asks the same of the same events. */
+    private void requireUnique(String sector, UUID categoryId, String eventType, String kind, UUID self) {
+        long same = cs.sql("""
+                        SELECT count(*) FROM evidence_rule
+                        WHERE active AND deleted_at IS NULL AND event_type = :type
+                          AND COALESCE(sector_code, '') = :sector AND COALESCE(media_kind, '') = :kind
+                          AND COALESCE(category_id::text, '') = :category AND (CAST(:self AS uuid) IS NULL OR id <> CAST(:self AS uuid))""")
+                .param("type", eventType)
+                .param("sector", sector == null ? "" : sector)
+                .param("kind", kind == null ? "" : kind)
+                .param("category", categoryId == null ? "" : categoryId.toString())
+                .param("self", self == null ? null : self.toString())
+                .scalar(Long.class);
+        if (same > 0) throw exists();
+    }
+
+    /** Saves and flushes; the unique index catches a duplicate that a concurrent request created meanwhile. */
+    private void save(EvidenceRule r) {
+        try {
+            cs.save(r);
+            cs.flush();
+        } catch (org.hibernate.exception.ConstraintViolationException e) {
+            if (e.getConstraintName() != null && e.getConstraintName().contains("uq_evidence_rule_active")) throw exists();
+            throw e;
+        }
+    }
+
+    private static ApiError exists() {
+        return new ApiError(HttpStatus.CONFLICT, "The same rule is there already.", "EVIDENCE_RULE_EXISTS");
+    }
+
+    private static ApiError eventNotFound() {
+        return new ApiError(HttpStatus.NOT_FOUND, "Event not found", "EVENT_NOT_FOUND");
+    }
+
+    /** The category's path, or null when there is none or it was removed. */
     private String categoryPath(UUID categoryId) {
-        AssetCategory c = categoryId == null ? null : cs.findById(AssetCategory.class, categoryId).orElse(null);
+        if (categoryId == null) return null;
+        AssetCategory c = AssetCategory.query(cs.getEm()).where(AssetCategory._id, categoryId)
+                .andWhereIsNull(AssetCategory._deletedAt).execute();
         return c == null ? null : c.getPath();
     }
 
@@ -187,7 +285,7 @@ public class EvidenceService {
         return r;
     }
 
-    private static String description(String d) {
+    static String description(String d) {
         String v = JavaUtils.trimToNull(d);
         if (v != null && v.length() > 200) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 200 characters.", "DESCRIPTION_TOO_LONG");
         return v;
@@ -196,6 +294,6 @@ public class EvidenceService {
     private static RuleView view(EvidenceRule r) {
         return new RuleView(r.getId(), r.getSectorCode(), r.getCategoryId(), r.getEventType(),
                 r.getMediaKind() == null ? null : Media.Kind.valueOf(r.getMediaKind()), r.getMinCount(), r.getDescription(),
-                r.isActive(), r.getVersion());
+                r.isActive(), r.getCreatedAt(), r.getVersion());
     }
 }
