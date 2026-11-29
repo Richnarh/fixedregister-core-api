@@ -48,7 +48,7 @@ class AssetMediaTargets implements MediaTargets {
     /** The asset exists (not removed) in the organisation and its branch is within reach. */
     boolean reachable(UUID assetId) {
         Asset asset = cs.findById(Asset.class, assetId).orElse(null);
-        if (asset == null || asset.getDeletedAt() != null) return false;
+        if (asset == null || asset.getDeletedAt() != null || !access.sectorScope().reaches(asset.getSectorCode())) return false;
         Branch branch = cs.findById(Branch.class, asset.getBranchId()).orElse(null);
         return branch != null && access.scope().reaches(branch.getPath());
     }

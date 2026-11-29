@@ -26,6 +26,7 @@ import java.util.UUID;
 @Transactional(readOnly = true, noRollbackFor = com.fixedregister.exception.ApiError.class)
 public class AccessService {
     private static final String SCOPE_ATTRIBUTE = AccessService.class.getName() + ".scope";
+    private static final String SECTOR_SCOPE_ATTRIBUTE = AccessService.class.getName() + ".sectorScope";
 
     private final CrudService cs;
     private final PermissionCatalog catalog;
@@ -60,6 +61,51 @@ public class AccessService {
         BranchScope scope = ctx.isSupport() ? BranchScope.everything() : computeScope(ctx.membershipId());
         if (request != null) request.setAttribute(SCOPE_ATTRIBUTE, scope, RequestAttributes.SCOPE_REQUEST);
         return scope;
+    }
+
+    /** The current membership's reachable sectors, worked out once per request. A support session reaches all. */
+    public SectorScope sectorScope() {
+        RequestAttributes request = RequestContextHolder.getRequestAttributes();
+        if (request != null && request.getAttribute(SECTOR_SCOPE_ATTRIBUTE, RequestAttributes.SCOPE_REQUEST) instanceof SectorScope cached) {
+            return cached;
+        }
+        RequestContext ctx = RequestContext.current();
+        SectorScope scope = ctx.isSupport() ? SectorScope.everything() : computeSectorScope(ctx.membershipId());
+        if (request != null) request.setAttribute(SECTOR_SCOPE_ATTRIBUTE, scope, RequestAttributes.SCOPE_REQUEST);
+        return scope;
+    }
+
+    /** The Owner and members with sector scope ALL reach every sector; others only those listed for them. */
+    public SectorScope computeSectorScope(UUID membershipId) {
+        Membership membership = membershipId == null ? null : cs.findById(Membership.class, membershipId).orElse(null);
+        if (membership == null) return new SectorScope(false, Set.of());
+        if (com.fixedregister.reference.domain.Role.OWNER.equals(membership.getRoleCode())
+                || membership.getSectorScope() == Membership.SectorScope.ALL) {
+            return SectorScope.everything();
+        }
+        Set<String> codes = new HashSet<>();
+        com.fixedregister.access.domain.MembershipSector.query(cs.getEm())
+                .where(com.fixedregister.access.domain.MembershipSector._membershipId, membershipId)
+                .andWhereIsNull(com.fixedregister.access.domain.MembershipSector._deletedAt)
+                .list().forEach(ms -> codes.add(ms.getSectorCode()));
+        return new SectorScope(false, codes);
+    }
+
+    /** 404 {@code SECTOR_NOT_FOUND} unless the current membership reaches the sector. */
+    public void requireSector(String sectorCode) {
+        if (!sectorScope().reaches(sectorCode)) {
+            throw new com.fixedregister.exception.ApiError(org.springframework.http.HttpStatus.NOT_FOUND, "Sector not found",
+                    "SECTOR_NOT_FOUND");
+        }
+    }
+
+    /** Remembers the sector the person works in, null for All sectors (the caller checked it is reachable). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY,
+            noRollbackFor = com.fixedregister.exception.ApiError.class)
+    public void rememberActiveSector(UUID membershipId, String sectorCode) {
+        Membership membership = cs.getById(Membership.class, membershipId);
+        membership.setActiveSectorCode(sectorCode);
+        cs.save(membership);
     }
 
     /** Remembers the branch the person works in (a view setting; the caller checked it is open and reachable). */

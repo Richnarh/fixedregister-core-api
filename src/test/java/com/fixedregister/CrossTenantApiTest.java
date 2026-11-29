@@ -93,12 +93,19 @@ class CrossTenantApiTest {
         String desksB = api.get("/categories?sector=EDUCATION", tokenB).data().get(0).path("children").get(0).path("id").asString();
         idsOfB.put("assets/id", api.post("/assets", tokenB, Map.of("categoryId", desksB, "branchId", headB, "name", "Desk 1"))
                 .data().path("id").asString());
+        // B's asset code: scanning it with A's token must find nothing
+        idsOfB.put("scan/code", api.get("/assets/" + idsOfB.get("assets/id"), tokenB).data().path("code").asString());
+        idsOfB.put("imports/id", uploadImport(tokenB));
+        idsOfB.put("evidence-rules/id", api.post("/evidence-rules", tokenB, Map.of("eventType", "REGISTERED", "kind", "PHOTO"))
+                .data().path("id").asString());
         idsOfB.put("assets/eventId", api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().get(0)
                 .path("id").asString());
         idsOfB.put("branches/id", branchB);
         idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
                 .data().path("id").asString());
         idsOfB.put("media/id", uploadPhoto(tokenB));
+        idsOfB.put("saved-views/id", api.post("/saved-views", tokenB, Map.of("name", "Bravo desks", "shared", true))
+                .data().path("id").asString());
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);
@@ -156,6 +163,40 @@ class CrossTenantApiTest {
         return out.toString();
     }
 
+    /** B's Owner uploads a one-row Education workbook and has it checked; the import job's id. */
+    private String uploadImport(String token) {
+        byte[] xlsx;
+        try (var wb = new org.apache.poi.xssf.usermodel.XSSFWorkbook(); var out = new java.io.ByteArrayOutputStream()) {
+            var sheet = wb.createSheet("Assets");
+            var keys = sheet.createRow(1);
+            keys.createCell(0).setCellValue("category");
+            keys.createCell(1).setCellValue("name");
+            var row = sheet.createRow(2);
+            row.createCell(0).setCellValue("STUDENT_FURNITURE");
+            row.createCell(1).setCellValue("Imported desk");
+            wb.write(out);
+            xlsx = out.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        JsonNode ticket = api.post("/imports/upload-url", token, Map.of("size", xlsx.length)).data();
+        try {
+            int put = java.net.http.HttpClient.newHttpClient().send(
+                    java.net.http.HttpRequest.newBuilder(java.net.URI.create(ticket.path("url").asString()))
+                            .header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                            .PUT(java.net.http.HttpRequest.BodyPublishers.ofByteArray(xlsx)).build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode();
+            assertThat(put).as("upload to the local store").isEqualTo(200);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+        return api.post("/imports", token, Map.of("sectorCode", "EDUCATION", "key", ticket.path("key").asString()))
+                .data().path("id").asString();
+    }
+
     /** B's Owner uploads and confirms a photo, left unattached (so only they see it); its id. */
     private String uploadPhoto(String token) {
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 'I', 'H', 'D', 'R'};
@@ -181,12 +222,15 @@ class CrossTenantApiTest {
                 api.get("/branches?view=tree&includeClosed=true", tokenB).data().toString(),
                 api.get("/locations?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/media/unattached", tokenB).data().toString(),
+                api.get("/saved-views", tokenB).data().toString(),
                 api.get("/members?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/invitations?pending=false&size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/organisation", tokenB).data().toString(),
                 api.get("/categories", tokenB).data().toString(),
                 api.get("/fields", tokenB).data().toString(),
                 api.get("/assets?size=100", tokenB).data().path("pageResult").toString(),
+                api.get("/imports", tokenB).data().toString(),
+                api.get("/evidence-rules", tokenB).data().toString(),
                 api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().toString(),
                 api.get("/me/mfa", tokenB).data().toString(),
                 String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),

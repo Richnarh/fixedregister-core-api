@@ -36,7 +36,18 @@ class AssetMediaTargetsTest {
         desk = new Asset();
         desk.setId(UUID.randomUUID());
         desk.setBranchId(east);
+        desk.setSectorCode("EDUCATION");
         when(cs.findById(Asset.class, desk.getId())).thenReturn(Optional.of(desk));
+        when(access.sectorScope()).thenReturn(com.fixedregister.access.application.SectorScope.everything());
+    }
+
+    @Test
+    void aFileOnAnAssetOfASectorOutOfReachIsNotSeen() {
+        when(access.scope()).thenReturn(BranchScope.everything());
+        when(access.sectorScope()).thenReturn(new com.fixedregister.access.application.SectorScope(false, java.util.Set.of("GENERAL_BUSINESS")));
+        assertThat(targets.canSee("asset", desk.getId())).isFalse();
+        when(access.sectorScope()).thenReturn(new com.fixedregister.access.application.SectorScope(false, java.util.Set.of("EDUCATION")));
+        assertThat(targets.canSee("asset", desk.getId())).isTrue();
     }
 
     @Test

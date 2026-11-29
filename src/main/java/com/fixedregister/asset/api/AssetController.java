@@ -50,6 +50,13 @@ public class AssetController {
                 assets.list(pageable(page, size, sort), sector, categoryId, branchId, status, q)));
     }
 
+    @GetMapping("/summary")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "The All sectors view: assets per reachable sector and status, with their cost per currency")
+    public ResponseEntity<ApiResponse<AssetService.Summary>> summary() {
+        return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, assets.summary()));
+    }
+
     @PostMapping
     @PreAuthorize("@access.can('ASSET_CREATE')")
     @Operation(summary = "Register an asset; branchId may be left out when you reach only one open branch")

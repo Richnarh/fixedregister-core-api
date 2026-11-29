@@ -71,10 +71,12 @@ public class AssetCodeController {
 
     @GetMapping("/check")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Whether a typed code fits and is free (?code=&categoryId=&branchId=)")
+    @Operation(summary = "Whether a typed code fits and is free (?code=&categoryId=&branchId=; &assetId= when editing)")
     public ResponseEntity<ApiResponse<AssetCodeService.Check>> check(@RequestParam(required = false) @Nullable String code,
                                                                      @RequestParam(required = false) @Nullable UUID categoryId,
-                                                                     @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Code checked", HttpStatus.OK, assets.checkCode(code, categoryId, branchId)));
+                                                                     @RequestParam(required = false) @Nullable UUID branchId,
+                                                                     @RequestParam(required = false) @Nullable UUID assetId) {
+        return ResponseEntity.ok(ApiResponse.success("Code checked", HttpStatus.OK,
+                assets.checkCode(code, categoryId, branchId, assetId)));
     }
 }

@@ -145,6 +145,14 @@ public class Pagination<T> {
         return qb.count();
     }
 
+    /**
+     * The same page (number, size, count, pages) with other content, e.g. a page of ids from a native query turned
+     * into views in one batch. {@code content} must be the page's items in its order.
+     */
+    public static <R> PagedResult<R> withContent(PagedResult<?> page, List<R> content) {
+        return new PagedResult<>(List.copyOf(content), page.page(), page.pageSize(), page.count(), page.totalPages());
+    }
+
     public <R> PagedResult<R> map(PagedResult<T> pagedResult, Function<T, R> mapper) {
         List<R> mappedContent = pagedResult.pageResult().stream()
                 .map(mapper)

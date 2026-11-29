@@ -31,6 +31,8 @@ class AssetServiceTest {
         assertThat(service.labelInfo(null)).isEmpty();
         assertThat(service.scan(" ")).isEmpty();
         assertThat(service.scan(null)).isEmpty();
+        assertThat(service.views(List.of())).isEmpty();
+        assertThat(service.views(null)).isEmpty();
         verifyNoInteractions(cs, access);
     }
 

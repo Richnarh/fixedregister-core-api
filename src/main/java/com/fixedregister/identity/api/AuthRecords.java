@@ -57,6 +57,14 @@ public final class AuthRecords {
     public record UpdateProfileRequest(@Size(min = 1, max = 160) String fullName) {
     }
 
+    /** The sector to work in; null (or left out) for All sectors. */
+    public record ActiveSectorRequest(String sectorCode) {
+    }
+
+    /** A sector the person reaches, for the sector switcher. */
+    public record SectorRef(String code, String name) {
+    }
+
     public record ActiveBranchRequest(@NotNull UUID branchId) {
     }
 
@@ -99,8 +107,13 @@ public final class AuthRecords {
 
     /** The signed-in person in their active organisation; also what {@code GET /me} returns. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    /**
+     * {@code activeSector}: the sector switcher's choice, null for All sectors; {@code accessibleSectors}: the enabled
+     * sectors the person reaches, in the catalogue's order.
+     */
     public record SessionView(UserView user, OrganisationView organisation, MembershipView membership,
-                              BranchDTO homeBranch, BranchDTO activeBranch, List<BranchDTO> accessibleBranches) {
+                              BranchDTO homeBranch, BranchDTO activeBranch, List<BranchDTO> accessibleBranches,
+                              String activeSector, List<SectorRef> accessibleSectors) {
     }
 
     /**
@@ -114,7 +127,7 @@ public final class AuthRecords {
     public record OrganisationView(UUID id, String code, String name, String status, String verificationStatus) {
     }
 
-    public record MembershipView(UUID id, String role, String branchScope, List<String> permissions) {
+    public record MembershipView(UUID id, String role, String branchScope, List<String> permissions, String sectorScope) {
     }
 
     /**

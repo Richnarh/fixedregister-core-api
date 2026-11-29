@@ -82,6 +82,35 @@ public final class AssetRules {
         return Objects.equals(a, b);
     }
 
+    /** One row of the All sectors count: assets of a sector, status and currency, and their cost. */
+    public record Count(String sectorCode, String status, String currency, long assets, java.math.BigDecimal cost) {
+    }
+
+    /**
+     * Folds the counts into one summary per sector (every listed sector, in order, even with no assets) and a total.
+     * Statuses and currencies are sorted by name.
+     */
+    public static AssetService.Summary summary(List<String> sectors, List<Count> counts) {
+        Map<String, List<Count>> bySector = new LinkedHashMap<>();
+        for (String s : sectors) bySector.put(s, new ArrayList<>());
+        for (Count c : counts) bySector.computeIfAbsent(c.sectorCode(), k -> new ArrayList<>()).add(c);
+        List<AssetService.SectorSummary> out = new ArrayList<>();
+        for (Map.Entry<String, List<Count>> e : bySector.entrySet()) out.add(fold(e.getKey(), e.getValue()));
+        return new AssetService.Summary(out, fold(null, counts));
+    }
+
+    private static AssetService.SectorSummary fold(String sector, List<Count> counts) {
+        long assets = 0;
+        Map<String, Long> byStatus = new TreeMap<>();
+        Map<String, java.math.BigDecimal> cost = new TreeMap<>();
+        for (Count c : counts) {
+            assets += c.assets();
+            byStatus.merge(c.status(), c.assets(), Long::sum);
+            if (c.cost() != null && c.cost().signum() != 0) cost.merge(c.currency(), c.cost(), java.math.BigDecimal::add);
+        }
+        return new AssetService.SectorSummary(sector, assets, byStatus, cost);
+    }
+
     /** The next event number of an asset with {@code last} events. */
     public static int nextSeq(Integer last) {
         return last == null ? 1 : last + 1;

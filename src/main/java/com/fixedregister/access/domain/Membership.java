@@ -19,6 +19,9 @@ public class Membership extends OrganisationRecord {
 
     public enum BranchScope { ALL, SELECTED }
 
+    /** Every sector of the organisation, or only those in membership_sector. */
+    public enum SectorScope { ALL, SELECTED }
+
     public static final String _userId = "userId";
     @Column(name = "user_id", nullable = false, updatable = false)
     private UUID userId;
@@ -42,6 +45,31 @@ public class Membership extends OrganisationRecord {
 
     @Column(name = "last_active_branch_id")
     private UUID lastActiveBranchId;
+
+    public static final String _sectorScope = "sectorScope";
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sector_scope", nullable = false)
+    private SectorScope sectorScope = SectorScope.ALL;
+
+    /** The sector switcher's choice; null for All sectors. A view setting, not access. */
+    @Column(name = "active_sector_code")
+    private String activeSectorCode;
+
+    public SectorScope getSectorScope() {
+        return sectorScope;
+    }
+
+    public void setSectorScope(SectorScope sectorScope) {
+        this.sectorScope = sectorScope;
+    }
+
+    public String getActiveSectorCode() {
+        return activeSectorCode;
+    }
+
+    public void setActiveSectorCode(String activeSectorCode) {
+        this.activeSectorCode = activeSectorCode;
+    }
 
     /** Set by a branch move that took the home branch out of the member's scope; cleared when an Admin sets it again. */
     public static final String _homeReview = "homeReview";

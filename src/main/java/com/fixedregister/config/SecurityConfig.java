@@ -83,7 +83,8 @@ public class SecurityConfig {
                 .toList());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-Request-Id"));
-        cors.setExposedHeaders(List.of("Idempotency-Replayed", "Retry-After", "X-Request-Id", "Content-Disposition"));
+        cors.setExposedHeaders(List.of("Idempotency-Replayed", "Retry-After", "X-Request-Id", "Content-Disposition",
+                "X-Label-Count", "X-Page-Count"));
         cors.setAllowCredentials(true);
         cors.setMaxAge(3600L);
 

@@ -41,8 +41,30 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 
 - Done: the four new tenant tables are in the V18 RLS loop and in `RowLevelSecurityTest`. `/sectors/{code}` is
   global and is left out of `CrossTenantApiTest`; `SectorCatalogueTest` covers the organisation's own data.
+- Done (V28): sector-limited roles.
+  - A member reaches every sector (`sector_scope` ALL, the default) or only those in `membership_sector`
+    (SELECTED). The Owner always reaches every sector.
+  - `AccessService.sectorScope()` and `requireSector()` apply it once per request.
+  - Categories, fields, assets, media on assets, asset codes, imports, labels and scans of other sectors answer 404
+    (`CATEGORY_NOT_FOUND`, `FIELD_NOT_FOUND`, `ASSET_NOT_FOUND`, `IMPORT_NOT_FOUND`, `SECTOR_NOT_FOUND`).
+  - `PATCH /members/{id}` takes `sectorScope` and `sectorCodes`; `MemberView` gains `sectorScope` and
+    `sectorCodes`. Errors: 400 `OWNER_ALL_SECTORS`, `SECTORS_REQUIRED`, `SECTOR_NOT_ENABLED`,
+    `SECTOR_OUT_OF_SCOPE` (a manager limited to some sectors grants only those, never ALL), `CANNOT_CHANGE_SELF`.
+  - Only someone who reaches every sector sets the default code pattern.
+  - `membership_sector` has RLS and is in `RowLevelSecurityTest`.
+- Done: the sector switcher. `PUT /me/active-sector` takes `{sectorCode}`, or null for All sectors; it is a view
+  setting, like the active branch, and not audited. 404 `SECTOR_NOT_FOUND` for a sector that is not enabled or out
+  of reach.
+  - `SessionView` (`GET /me`, sign-in) gains `activeSector` (null: All sectors) and `accessibleSectors` (code and
+    name, in catalogue order). `MembershipView` gains `sectorScope`.
+  - When a member's scope no longer reaches their active sector, it goes back to All sectors.
+- Done: the All sectors view, `GET /assets/summary` (ASSET_VIEW).
+  - For every reachable sector, even one with no assets yet: the assets, the count per status and the cost per
+    currency, plus a `total`.
+  - Limited to branches and sectors in reach.
 - Not started: plans and billing (`plan` is `STANDARD` for now); trial expiry; disabling a sector; moving an
-  organisation to a newer template version; the sector switcher and the All sectors view; sector-limited roles.
+  organisation to a newer template version; sector scope on invitations (an invited member starts with every
+  sector, and an Admin limits them afterwards).
 
 ## Categories and fields
 
@@ -237,7 +259,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   `GET /asset-codes/check` (ASSET_VIEW).
   - `generate` takes `{categoryId, branchId?}` and returns `{code}`, the code the next asset would get; nothing is
     reserved.
-  - `check` takes `?code=&categoryId=&branchId=` and returns `{code, valid, available, message}`.
+  - `check` takes `?code=&categoryId=&branchId=` and returns `{code, valid, available, message}`. With `&assetId=`
+    (an edit), the asset's own current code and aliases count as available, and its category and branch are the
+    defaults.
 - Ready for later work: `AssetCodeService.resolve(code)` (current or alias, for scan) and `retire(assetId)` (for
   disposal).
 - Tests: unit tests only (`AssetCodesTest`, `AssetRulesTest`, `ModuleBoundaryTest`). Integration tests were neither
@@ -246,7 +270,159 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   suite.
 - Not yet: re-claiming a code when an asset moves branch under BRANCH scope (there are no transfers yet).
 
+## Labels and scan
+
+- Done: `POST /labels` (LABEL_PRINT) `{assetIds, layout?, symbol?, skip?}` answers a PDF (`asset-labels.pdf`,
+  headers `X-Label-Count` and `X-Page-Count`), drawn with Apache PDFBox and ZXing. No migration.
+
+  | Layout | Labels | Size |
+  |---|---|---|
+  | `A4_3X8` (default) | 24 per A4 sheet | 63.5 x 33.9 mm |
+  | `A4_2X7` | 14 per A4 sheet | 99.1 x 38.1 mm |
+  | `THERMAL_50X25` | one per page | 50 x 25 mm |
+  | `THERMAL_62X29` | one per page | 62 x 29 mm |
+
+  - Each label: a QR code (default) or a Code 128 barcode with its quiet zone, then the organisation, the asset's
+    name, its code (shrunk to fit, never cut) and branch - category. The code is the asset code, or else its tag
+    code.
+  - The QR holds `<APP_WEB_URL>/scan/<code>?o=<organisation code>`, so a phone camera opens the web app. `o` only
+    lets the app offer to switch organisation; lookups never use it.
+  - `skip` leaves used positions empty on the first A4 sheet. An asset listed twice gets one label.
+  - Errors:
+    - 400 `ASSETS_REQUIRED`, `TOO_MANY_ASSETS` (past 500), `SKIP_OUT_OF_RANGE`;
+    - 400 `ASSET_CODE_MISSING`, `CODE_NOT_BARCODABLE` (Code 128 holds printable ASCII only),
+      `BARCODE_TOO_DENSE` (bars under 0.19 mm on A4 or 0.25 mm on thermal: use QR or a wider label); these three
+      name the assets in `data`;
+    - 404 `ASSET_NOT_FOUND` when any asset is out of reach.
+  - The PDF is drawn outside any transaction; each print is audited as `LABELS_PRINTED` (count, layout, symbol,
+    asset ids).
+  - Errors from any endpoint are now always JSON, whatever the `Accept` header, so a PDF client still gets its
+    error code.
+- Done: `GET /scan/{code}` and `GET /scan?value=` (ASSET_VIEW): the reachable assets a code stands for (current
+  code, former code or tag code; more than one under sector or branch scope), or 404 `SCAN_NOT_FOUND`.
+  - `value` also takes the whole URL a QR holds. Codes with `/` or `%` must use `?value=`, since the firewall
+    refuses them in a path.
+- Tests: unit tests only (`LabelSheetTest`, `LabelServiceTest`, `LabelRulesTest`, `ModuleBoundaryTest`).
+  `CrossTenantApiTest` gets B's asset code for `/scan/{code}`; it compiles but was not run.
+- Not yet:
+  - label templates per organisation (logo, which fields);
+  - a rate limit on `POST /labels`, which is CPU-heavy;
+  - snapping barcode bars to whole thermal dots.
+
+## Excel import
+
+- Done (V26): `import_job` (VALIDATED, INVALID or IMPORTED, with the row, error and import counts) and
+  `import_row_error` (row, column key, message). RLS is on; both are in `RowLevelSecurityTest`. The code registry's
+  reference to the asset is now `DEFERRABLE INITIALLY DEFERRED`, so an imported row claims its code before its
+  asset row is written.
+- Done: `GET /imports/template?sector=` (ASSET_IMPORT), the sector's workbook (Apache POI 5.5.1).
+  - Sheet Assets, row 1: the column names people read (`*` marks a required column, a comment gives the format).
+  - Sheet Assets, row 2: the keys the import reads: `category`, `name`, `code`, `tag_code`, `branch`, `location`,
+    `status`, `acquired_condition`, `current_condition`, `acquisition_date`, `acquisition_cost`, `currency`,
+    `supplier`, `invoice_number`, `description`, then `f.<field key>` for each visible field of the sector.
+  - Data starts on row 3. Drop-down lists are offered for categories, branches, statuses, conditions, options and
+    yes/no.
+  - Help sheets: Categories (code and path), Fields (type, options, unit, limits) and Branches.
+- Done: `POST /imports/upload-url` takes `{size}`: an .xlsx of at most 10 MB. `Uploads` now recognises a workbook
+  by its ZIP signature and its `xl/workbook.xml` part. `Uploads.read` reads a confirmed file again.
+- Done: `POST /imports` (`Idempotency-Key`) takes `{sectorCode, key, fileName?}`. It checks every row and answers
+  201 with the job and its report: `problems` holds the first 1000, by row and column, and `errorCount` all of them.
+  - File problems are reported on row 0: not a workbook, no keys in row 2, a key twice, an unknown column, a
+    missing `category` or `name` column, no rows, or more than 10,000 rows.
+  - Row checks:
+    - the category must be one of the sector's visible categories;
+    - the branch is matched by code, label or a name no other branch shares, among the open branches the importer
+      reaches, and may be empty when there is only one;
+    - the location is matched by code and must be open and of that branch;
+    - status and conditions are read as people write them ("under repair"), and DISPOSED is refused;
+    - dates may be date cells, yyyy-mm-dd or dd/mm/yyyy;
+    - cost, currency, codes and tag codes may not repeat within the file or match one already in use;
+    - each field value is converted for its type (MULTI_SELECT is split on `;` or `,`) and then checked by
+      `FieldRules`.
+  - The checks are pure (`ImportCheck`, `ImportRules`, `ImportSheet`). The organisation's categories, fields,
+    branches, locations, tags and typed codes are loaded once per file.
+- Done: `GET /imports` (the latest 50) and `GET /imports/{id}` (with its report).
+- Done: `POST /imports/{id}/commit` reads and checks the file again.
+  - If the register changed so that a row no longer fits, nothing is imported and the job is INVALID with the new
+    report (200).
+  - Otherwise every row is registered in one transaction, all or nothing. Rows with typed codes go first; the others
+    get generated codes. Each row is a code claim, the asset row and its REGISTERED event (with `importRow`), written
+    with native SQL. One `ASSETS_IMPORTED` audit event stands for the batch.
+  - 409 `IMPORT_DONE` and `IMPORT_NOT_VALIDATED`; 404 `IMPORT_NOT_FOUND`; 400 `SECTOR_NOT_ENABLED`; 409
+    `SECTOR_INACTIVE`. A concurrent commit of the same job waits on its row lock and then sees IMPORTED.
+- Tests: unit tests only (`ImportRulesTest`, `ImportSheetTest`, `ImportCheckTest`, `ModuleBoundaryTest`). Integration
+  tests were neither written nor run, by instruction. `CrossTenantApiTest` gets B's import (a one-row workbook) and
+  `RowLevelSecurityTest` the two tables, neither run. The spec's "10,000 rows in under 2 minutes" needs the database
+  and is not measured yet.
+- Not yet: custodians in the sheet; updating existing assets from a sheet; Nginx's proxy timeout for the commit
+  request (a large import may take over a minute).
+
+## Search and saved views
+
+- Done: `POST /assets/search` (ASSET_VIEW) `{filter, page, size, sort?, descending?}` gives a page of assets, within
+  the person's reach. All parts of the filter hold together:
+
+  | Filter | Matches |
+  |---|---|
+  | `q` | name, code, tag code or description containing it (ignoring case, `%` and `_` literal) |
+  | `sector`, `categoryId`, `branchId`, `locationId` | that one and everything below it |
+  | `custodianMembershipId` | that custodian |
+  | `statuses`, `conditions` | any of them (current condition) |
+  | `acquiredFrom`/`acquiredTo`, `costMin`/`costMax` | inclusive ranges |
+  | `hasCode`, `hasPhoto` | with (true) or without (false) |
+  | `attributes` | by field key of the sector: TEXT contains, numbers and dates `{min, max}`, BOOLEAN true or false, SELECT and MULTI_SELECT any of the given options |
+
+  - Sorts: name, code, createdAt, updatedAt, acquisitionDate, acquisitionCost or status; newest first by default.
+  - One native query (AssetSearchSql): values, attribute keys and patterns are all parameters, and the sort comes
+    from a fixed list. Field keys are checked against the sector's definitions; options are matched as the field
+    spells them, ignoring case.
+  - Errors: 400 `FILTER_INVALID`, `FIELD_UNKNOWN`, `SECTOR_REQUIRED` (attributes without a sector); 404
+    `BRANCH_NOT_FOUND`, `LOCATION_NOT_FOUND`, `CATEGORY_NOT_FOUND` for one out of reach or of another
+    organisation.
+- Done: saved views (V27, `saved_view`), at `/saved-views` (ASSET_VIEW).
+  - `GET` lists your views first, then the shared ones; `POST` `{name, shared?, filter?, columns?, sort?,
+    descending?}` (opted into `Idempotency-Key`); `GET /{id}`; `PATCH /{id}` with the version; `DELETE /{id}?version=`.
+  - `GET /{id}/assets?page&size` runs the view with the runner's own reach. Something it names that the runner
+    cannot reach gives an empty page, not 404; a stored filter that can no longer be read gives 409
+    `VIEW_FILTER_UNREADABLE`.
+  - A view is its owner's. A private one is 404 to others, and only the owner changes it (403). A shared view left
+    behind can also be removed by an Owner or Admin (SECTOR_MANAGE). Support sessions read shared views and keep
+    none (403 `NOT_IN_SUPPORT_SESSION`).
+  - Columns are the list's own keys or `attr:<field key>`, at most 30. Names are unique per owner, ignoring case
+    (409 `VIEW_NAME_TAKEN`), and an owner keeps at most 50 views.
+  - Errors: 400 `NAME_REQUIRED`, `NAME_TOO_LONG`, `COLUMN_UNKNOWN`, `TOO_MANY_COLUMNS`, `TOO_MANY_VIEWS`,
+    `VERSION_REQUIRED`; 404 `VIEW_NOT_FOUND`; 409 `VERSION_CONFLICT`.
+- Tests: unit tests only (`AssetSearchSqlTest`, `SavedViewServiceTest`, `SavedViewRulesTest`, `ModuleBoundaryTest`).
+  `saved_view` is in `RowLevelSecurityTest`, and `CrossTenantApiTest` gets B's view; they compile but were not run.
+- Done: the sector limit of members (V28). Search finds only assets of the sectors the member reaches. A filter
+  naming another sector answers 404 `SECTOR_NOT_FOUND`, and naming a category of one 404 `CATEGORY_NOT_FOUND`;
+  its fields are never read. A saved view of such a sector still lists, and running it gives an empty page.
+- Not yet: full-text ranking.
+
+## Required evidence
+
+- Done (V29): `evidence_rule`. A rule says that events of a type (`REGISTERED` or `UPDATED`; transfers, checks and
+  disposal join with their workflows) need at least `min_count` (1 to 10) locked files of a kind (PHOTO, VIDEO,
+  DOCUMENT) or of any kind.
+  - It applies to every sector, one sector, or one category and the categories below it.
+  - The category reference carries the sector, so a rule cannot point across sectors.
+  - RLS is on.
+- Done: `GET /evidence-rules` (ASSET_VIEW) and `POST`/`PATCH /evidence-rules/{id}` (CATEGORY_MANAGE; version;
+  `active: false` switches a rule off, `anyKind: true` drops the kind).
+  - Rules of sectors out of reach do not exist for the person.
+  - A rule for every sector is set or changed only by someone who reaches them all (403 `SECTOR_OUT_OF_SCOPE`).
+  - Errors: 400 `EVENT_TYPE_INVALID`, `MIN_COUNT_INVALID`, `SECTOR_REQUIRED`, `SECTOR_NOT_ENABLED`; 404
+    `CATEGORY_NOT_FOUND`, `EVIDENCE_RULE_NOT_FOUND`, `SECTOR_NOT_FOUND`; 409 `VERSION_CONFLICT`.
+- Done: `GET /assets/{id}/evidence` (ASSET_VIEW): `{assetId, complete, events: [{eventId, seq, type, checks:
+  [{ruleId, description, kind, minCount, have, met}], complete}]}`.
+  - Only locked files on the event count.
+  - A rule never blocks an event: a photo is often taken after registering, and the status shows what is missing.
+- Done: `POST /evidence` (ASSET_EDIT) takes `{eventId, mediaId}` and attaches the file to that ledger event,
+  locked. It goes through `POST /assets/{id}/events/{eventId}/media`, with the same checks and the same
+  MEDIA_ATTACHED event.
+- Tests: unit tests only (`EvidenceRulesTest`, `ModuleBoundaryTest`). Integration tests were neither written nor run.
+- Not yet: a list or filter of assets with missing evidence; evidence rules on the workflow events of Phase 3.
+
 ## Not started
 
-Evidence rules, labels and scan, import,
-search and saved views; the sector switcher, the All sectors view and sector-limited roles.
+Nothing else of the spec's outline. What is left is in the "Not yet" lines of each section above.

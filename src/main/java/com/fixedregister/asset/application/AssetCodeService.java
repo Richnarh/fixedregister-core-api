@@ -31,9 +31,11 @@ public class AssetCodeService {
     static final int MAX_TRIES = 1000;
 
     private final CrudService cs;
+    private final com.fixedregister.access.application.AccessService access;
 
-    public AssetCodeService(CrudService cs) {
+    public AssetCodeService(CrudService cs, com.fixedregister.access.application.AccessService access) {
         this.cs = cs;
+        this.access = access;
     }
 
     /** {@code defaultPattern} applies to every sector without its own; {@code codesExist}: the scope is locked. */
@@ -100,6 +102,11 @@ public class AssetCodeService {
                 .andWhereIsNull(OrganisationSector._deletedAt).count() == 0) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Enable this sector first.", "SECTOR_NOT_ENABLED");
         }
+        // the default pattern applies to every sector: only for whoever reaches them all
+        if (sector != null) access.requireSector(sector);
+        else if (!access.sectorScope().all()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector sets the default pattern.", "SECTOR_OUT_OF_SCOPE");
+        }
         if (pattern == null || pattern.isBlank()) {
             cs.sql("DELETE FROM code_pattern WHERE COALESCE(sector_code, '') = :sector")
                     .param("sector", sector == null ? "" : sector)
@@ -141,12 +148,21 @@ public class AssetCodeService {
 
     /** Whether a typed code fits the form and is free for this target. */
     public Check check(String code, Target t) {
+        return check(code, t, null);
+    }
+
+    /**
+     * As {@link #check(String, Target)}, for an asset being edited: its own current code, or one of its aliases (which
+     * an edit may bring back), counts as available.
+     */
+    public Check check(String code, Target t, UUID assetId) {
         if (!AssetCodes.valid(code)) {
             return new Check(code == null ? null : code.trim().toUpperCase(Locale.ROOT), false, false,
                     "1 to 60 letters, digits or - _ / . starting with a letter or digit");
         }
         String c = AssetCodes.normalise(code);
-        boolean free = !taken(AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId()), c);
+        String scopeKey = AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId());
+        boolean free = !taken(scopeKey, c) || (assetId != null && ownCode(assetId, scopeKey, c));
         return new Check(c, true, free, free ? null : "This code is or was used by another asset.");
     }
 
@@ -159,6 +175,19 @@ public class AssetCodeService {
                 .list(r -> (UUID) r.get("asset_id"));
     }
 
+    /** Of these (normalised) codes, the ones the registry already has, as {@code scopeKey + "|" + code}. */
+    public Set<String> registered(Collection<String> codes) {
+        if (codes.isEmpty()) return Set.of();
+        Set<String> out = new HashSet<>();
+        List<String> all = new ArrayList<>(codes);
+        for (int i = 0; i < all.size(); i += 1000) {
+            cs.sql("SELECT scope_key, code FROM asset_code_alias WHERE code IN (:codes)")
+                    .param("codes", all.subList(i, Math.min(all.size(), i + 1000)))
+                    .rows().forEach(r -> out.add(r.getString("scope_key") + "|" + r.getString("code")));
+        }
+        return out;
+    }
+
     // ---- writing codes (inside the asset's transaction)
 
     /**
@@ -167,13 +196,30 @@ public class AssetCodeService {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public String assign(UUID assetId, Target t, String typed) {
-        String scopeKey = AssetCodes.scopeKey(scope(), t.sectorCode(), t.branchId());
+        return assign(plan(), assetId, t, typed);
+    }
+
+    /** The scope and patterns, read once for many codes (an import). */
+    public record Plan(Settings settings) {
+        public String scopeKey(Target t) {
+            return AssetCodes.scopeKey(settings.scope(), t.sectorCode(), t.branchId());
+        }
+    }
+
+    public Plan plan() {
+        return new Plan(settings());
+    }
+
+    /** {@link #assign(UUID, Target, String)} with the settings already read. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public String assign(Plan plan, UUID assetId, Target t, String typed) {
+        String scopeKey = plan.scopeKey(t);
         if (typed != null && !typed.isBlank()) {
             String code = AssetCodes.normalise(typed);
             if (!claim(assetId, scopeKey, code)) throw taken(code);
             return code;
         }
-        AssetCodes.Template template = template(t);
+        AssetCodes.Template template = template(plan.settings(), t);
         String counter = AssetCodes.counterKey(scopeKey, template);
         for (int i = 0; i < MAX_TRIES; i++) {
             String code = template.render(next(counter));
@@ -268,12 +314,25 @@ public class AssetCodeService {
                 .scalar(Long.class) > 0;
     }
 
+    /** Whether this code is the asset's current code or one of its aliases (not retired). */
+    private boolean ownCode(UUID assetId, String scopeKey, String code) {
+        return cs.sql("SELECT count(*) FROM asset_code_alias WHERE scope_key = :scope AND code = :code AND asset_id = :asset "
+                        + "AND kind IN ('CURRENT', 'ALIAS')")
+                .param("scope", scopeKey)
+                .param("code", code)
+                .param("asset", assetId)
+                .scalar(Long.class) > 0;
+    }
+
     private boolean codesExist() {
         return cs.sql("SELECT count(*) FROM asset_code_alias").scalar(Long.class) > 0;
     }
 
     private AssetCodes.Template template(Target t) {
-        Settings s = settings();
+        return template(settings(), t);
+    }
+
+    private static AssetCodes.Template template(Settings s, Target t) {
         String pattern = s.sectorPatterns().getOrDefault(t.sectorCode(), s.defaultPattern());
         return AssetCodes.template(pattern, new AssetCodes.Parts(t.sectorCode(), t.branchCode(), t.categoryCode(),
                 AppTime.now().toLocalDate()));
