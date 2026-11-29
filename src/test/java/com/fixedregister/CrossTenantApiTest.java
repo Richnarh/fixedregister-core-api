@@ -88,6 +88,8 @@ class CrossTenantApiTest {
         idsOfB.put("categories/id", api.get("/categories", tokenB).data().get(0).path("id").asString());
         idsOfB.put("fields/id", api.get("/fields", tokenB).data().get(0).path("id").asString());
         idsOfB.put("branches/id", branchB);
+        idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
+                .data().path("id").asString());
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);
@@ -149,6 +151,7 @@ class CrossTenantApiTest {
     private String snapshotOfB() {
         return String.join("\n",
                 api.get("/branches?view=tree&includeClosed=true", tokenB).data().toString(),
+                api.get("/locations?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/members?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/invitations?pending=false&size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/organisation", tokenB).data().toString(),

@@ -370,12 +370,21 @@ public class BranchService {
             qb.where(Branch._organisationId, CurrentUser.organisationId());
             return;
         }
-        List<UUID> ids = scope.paths().isEmpty() ? List.of() : cs.sql(
+        List<UUID> ids = reachableIds(scope);
+        qb.whereIn(Branch._id, ids.isEmpty() ? List.of(new UUID(0, 0)) : ids);
+    }
+
+    /**
+     * The ids of the branches a scope limited to some subtrees reaches (closed ones too); for other modules that
+     * limit their lists to reachable branches. Call it only when {@code scope.all()} is false.
+     */
+    public List<UUID> reachableIds(BranchScope scope) {
+        if (scope.all()) throw new IllegalStateException("an unlimited scope reaches every branch: filter by organisation");
+        return scope.paths().isEmpty() ? List.of() : cs.sql(
                         "SELECT id FROM branch WHERE organisation_id = :org AND path <@ ANY(CAST(:paths AS ltree[]))")
                 .param("org", CurrentUser.organisationId())
                 .param("paths", scope.sqlArray())
                 .list(row -> (UUID) row.get(0));
-        qb.whereIn(Branch._id, ids.isEmpty() ? List.of(new UUID(0, 0)) : ids);
     }
 
     private void checkReferences(Branch branch, UUID selfId) {

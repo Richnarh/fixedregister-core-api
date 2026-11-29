@@ -45,7 +45,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
      * (recovery codes, authenticator keys, tokens) must never be listed. Add new create endpoints here.
      */
     static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification",
-            "/organisation/sectors", "/categories", "/fields");
+            "/organisation/sectors", "/categories", "/fields",
+            "/locations");
 
     /** Responses worth replaying: success, and errors the same request always gets again. */
     static boolean replayable(int status) {

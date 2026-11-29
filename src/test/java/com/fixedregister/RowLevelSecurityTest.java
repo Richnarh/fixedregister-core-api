@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
-            "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field");
+            "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -56,6 +56,9 @@ class RowLevelSecurityTest {
                         + field + "', '" + b[1] + "', 'EDUCATION', 'brand', 'Brand', 'TEXT')");
                 s.execute("INSERT INTO category_field (id, organisation_id, category_id, field_id) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + category + "', '" + field + "')");
+                // a site under the Head office
+                s.execute("INSERT INTO location (id, organisation_id, branch_id, label, path, depth, type, name) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + b[0] + "', 'l1', 'l1', 1, 'SITE', 'Main site')");
             }
         }
     }

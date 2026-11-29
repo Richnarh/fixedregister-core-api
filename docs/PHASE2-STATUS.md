@@ -71,7 +71,44 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - For the asset register to decide: a hidden field is left out of the form and not required; whether options in use
   can be removed; whether moving or deleting a category is needed.
 
+## Locations
+
+- Done: `location` (V21), a tree per branch of four types, SITE > BUILDING > FLOOR > ROOM. A child is always of a
+  later type than its parent, and levels may be skipped (a site may hold rooms), so a tree is at most four deep.
+  - `path` is an ltree of location labels (`l1.l7`, from `org_counter`) within the branch, so moving a branch
+    leaves its locations alone. A location never changes branch.
+  - Fields: name, optional code (unique in the organisation, any case), Ghana Post GPS digital address (stored as
+    `GA-183-8164`; `ga 183 8164` and `GA1838164` are accepted), GPS (both or neither, in range), notes.
+  - `UNIQUE (organisation_id, id)` is there for the asset register's foreign key. The table is under RLS and in
+    `RowLevelSecurityTest`.
+- Done: the endpoints.
+
+  | Endpoint | Permission | What it does |
+  |---|---|---|
+  | `GET /locations?view=tree&branchId=` | BRANCH_VIEW | One branch's tree; `includeClosed` |
+  | `GET /locations` | BRANCH_VIEW | Paged over reachable branches; `branchId`, `type`, `status`, `q` (name or code), `sort` |
+  | `GET /locations/{id}`, `/{id}/ancestors` | BRANCH_VIEW | One location; its breadcrumbs from the top of the branch |
+  | `POST /locations` | LOCATION_MANAGE | `branchId`, or `parentId` (its branch is taken); opted into `Idempotency-Key` |
+  | `PATCH /locations/{id}` | LOCATION_MANAGE | Name, code, type, digital address, GPS (`clearGps`), notes; sends `version` |
+  | `POST /locations/{id}/move` | LOCATION_MANAGE | `{newParentId, version}`, within the branch; the subtree moves in one statement, audited as `LOCATION_MOVED` |
+  | `POST /locations/{id}/close`, `/reopen` | LOCATION_MANAGE | Close one that holds no open locations; reopen when its parent is open |
+
+  - Reach: a location is found only when its branch is reachable; anything else answers 404 `LOCATION_NOT_FOUND`.
+  - The locations of a closed branch are read only (409 `BRANCH_CLOSED`).
+  - Errors: 400 `BRANCH_REQUIRED`, `NAME_REQUIRED`, `TYPE_REQUIRED`, `LOCATION_TYPE_ORDER`, `LOCATION_BRANCH_MISMATCH`,
+    `LOCATION_CYCLE`, `DIGITAL_ADDRESS_INVALID`, `GPS_INVALID`; 409 `LOCATION_CODE_TAKEN`, `LOCATION_CLOSED`,
+    `LOCATION_HAS_OPEN_CHILDREN`, `PARENT_CLOSED`, `VERSION_CONFLICT`.
+  - Changes to one branch's tree are serialised by a transaction-scoped advisory lock on the branch (not a row
+    lock, so they never deadlock with branch changes or block inserts that reference the branch).
+- Done: `LOCATION_MANAGE` for Owner, Admin and Asset Manager. Support sessions get nothing new.
+- Done: for the asset register, `LocationService.requireReachable(id)` gives a `LocationRef` (id, branch, path,
+  type, open) or 404, and `requireUnderBranch(locationId, branchId)` adds 400 `LOCATION_BRANCH_MISMATCH`.
+- Tests: unit tests only (`LocationRulesTest`, `LocationServiceTest`, `ModuleBoundaryTest`). Integration tests are
+  not written or run, by instruction; `CrossTenantApiTest` and `RowLevelSecurityTest` got their location entries
+  but were not run.
+- Not yet: closing a location that still holds assets (the asset register adds that check); a map view.
+
 ## Not started
 
-Locations, the asset register (JSONB validated against the field definitions), asset codes, the event ledger, media
+The asset register (JSONB validated against the field definitions), asset codes, the event ledger, media
 and evidence, labels and scan, import, search and saved views.
