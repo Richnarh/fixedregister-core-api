@@ -242,10 +242,8 @@ public class InvitationService {
             }
             if (identity == null) {
                 auth.confirmPassword(user, request.password());
-                if (!user.isEmailVerified()) {
-                    user.setEmailVerifiedAt(AppTime.now());
-                    cs.save(user);
-                }
+                // the invitation reached this address: it is the person's
+                auth.markEmailVerified(user);
             }
         }
         String fullName = request.fullName() != null ? request.fullName() : invitation.getFullName();

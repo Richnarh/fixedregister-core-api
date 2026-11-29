@@ -57,6 +57,20 @@ public class MemberService {
         this.access = access;
     }
 
+    /** The Owner of a new organisation (at sign-up): every branch, at home in the Head office. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public Membership createOwner(UUID organisationId, UUID userId, UUID homeBranchId) {
+        Membership owner = new Membership();
+        owner.setOrganisationId(organisationId);
+        owner.setUserId(userId);
+        owner.setRoleCode(Role.OWNER);
+        owner.setHomeBranchId(homeBranchId);
+        owner.setBranchScope(Membership.BranchScope.ALL);
+        owner.setJoinedAt(com.fixedregister.utils.AppTime.now());
+        cs.save(owner);
+        return owner;
+    }
+
     /**
      * Members by name, filtered by name or email, status and role; removed members only when asked for.
      * {@code needsHomeBranch}: only those whose home branch is closed or was moved out of their scope.

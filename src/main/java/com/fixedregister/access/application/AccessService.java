@@ -62,6 +62,15 @@ public class AccessService {
         return scope;
     }
 
+    /** Remembers the branch the person works in (a view setting; the caller checked it is open and reachable). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY,
+            noRollbackFor = com.fixedregister.exception.ApiError.class)
+    public void rememberActiveBranch(UUID membershipId, UUID branchId) {
+        Membership membership = cs.getById(Membership.class, membershipId);
+        membership.setLastActiveBranchId(branchId);
+        cs.save(membership);
+    }
+
     public BranchScope computeScope(UUID membershipId) {
         Membership membership = cs.findById(Membership.class, membershipId).orElse(null);
         if (membership == null) return new BranchScope(false, List.of());

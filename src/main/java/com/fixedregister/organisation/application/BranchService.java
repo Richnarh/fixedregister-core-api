@@ -136,6 +136,20 @@ public class BranchService {
         return toDto(branch);
     }
 
+    /** The Head office of a new organisation (at sign-up), named after it: the root of its tree. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY,
+            noRollbackFor = com.fixedregister.exception.ApiError.class)
+    public Branch createHeadOffice(UUID organisationId, String name, String regionCode) {
+        Branch head = new Branch();
+        head.setOrganisationId(organisationId);
+        head.setName(name);
+        head.setType(Branch.Type.HEAD_OFFICE);
+        head.setRegionCode(regionCode);
+        placeInTree(head, null);
+        cs.save(head);
+        return head;
+    }
+
     /** Places a new branch under {@code parent} (or as a root): its label, path and depth. */
     public void placeInTree(Branch branch, Branch parent) {
         String label = "b" + counters.next(branch.getOrganisationId(), OrgCounters.BRANCH_LABEL);

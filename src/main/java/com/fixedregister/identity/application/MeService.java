@@ -102,9 +102,7 @@ public class MeService {
         if (!branch.isActive()) {
             throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
         }
-        Membership membership = cs.getById(Membership.class, CurrentUser.membershipId());
-        membership.setLastActiveBranchId(branch.getId());
-        cs.save(membership);
+        access.rememberActiveBranch(CurrentUser.membershipId(), branch.getId());
         cs.flush();
         return me();
     }

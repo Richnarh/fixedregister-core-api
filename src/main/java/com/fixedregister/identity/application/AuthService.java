@@ -61,6 +61,7 @@ public class AuthService implements MfaService.FailureCounter {
     private final SessionViews sessions;
     private final OrganisationService organisations;
     private final BranchService branches;
+    private final com.fixedregister.access.application.MemberService members;
     private final ReferenceService reference;
     private final AuditService audit;
     private final Mailer mailer;
@@ -71,7 +72,8 @@ public class AuthService implements MfaService.FailureCounter {
     public AuthService(CrudService cs, PasswordEncoder passwordEncoder, PasswordPolicy passwordPolicy,
                        TokenService tokens, SessionViews sessions, OrganisationService organisations,
                        BranchService branches, ReferenceService reference, AuditService audit, Mailer mailer,
-                       MfaService mfa) {
+                       MfaService mfa, com.fixedregister.access.application.MemberService members) {
+        this.members = members;
         this.cs = cs;
         this.passwordEncoder = passwordEncoder;
         this.passwordPolicy = passwordPolicy;
@@ -134,22 +136,9 @@ public class AuthService implements MfaService.FailureCounter {
         String organisationName = name.trim();
         Organisation organisation = organisations.createForSignup(organisationId, organisationName, regionCode);
 
-        Branch head = new Branch();
-        head.setOrganisationId(organisationId);
-        head.setName(organisationName);
-        head.setType(Branch.Type.HEAD_OFFICE);
-        head.setRegionCode(regionCode);
-        branches.placeInTree(head, null);
-        cs.save(head);
-
-        Membership owner = new Membership();
-        owner.setOrganisationId(organisationId);
-        owner.setUserId(userId);
-        owner.setRoleCode(Role.OWNER);
-        owner.setHomeBranchId(head.getId());
-        owner.setBranchScope(Membership.BranchScope.ALL);
-        owner.setJoinedAt(AppTime.now());
-        cs.save(owner);
+        // each module makes its own records: the branch tree's root, then the Owner's membership
+        Branch head = branches.createHeadOffice(organisationId, organisationName, regionCode);
+        Membership owner = members.createOwner(organisationId, userId, head.getId());
         cs.flush();
 
         audit.record(organisationId, userId, "ORGANISATION_CREATED", "organisation", organisation.getId(),
@@ -562,6 +551,14 @@ public class AuthService implements MfaService.FailureCounter {
         cs.save(identity);
         cs.flush();
         return user;
+    }
+
+    /** The person proved they hold the address (an emailed invitation, a provider's verified email): it is verified. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void markEmailVerified(AppUser user) {
+        if (user.isEmailVerified()) return;
+        user.setEmailVerifiedAt(AppTime.now());
+        cs.save(user);
     }
 
     /**
