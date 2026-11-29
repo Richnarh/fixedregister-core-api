@@ -111,8 +111,9 @@ class AssetRulesTest {
 
     @Test
     void onlyTheseValuesCanBeCleared() {
-        assertThat(AssetService.CLEARABLE).contains("locationId", "custodianMembershipId", "code")
-                .doesNotContain("name", "categoryId", "branchId", "status", "currency", "attributes");
+        assertThat(AssetService.CLEARABLE).contains("locationId", "custodianMembershipId", "tagCode")
+                // a code is replaced (the old one stays an alias), never emptied
+                .doesNotContain("code", "name", "categoryId", "branchId", "status", "currency", "attributes");
     }
 
     private static String code(Runnable r) {

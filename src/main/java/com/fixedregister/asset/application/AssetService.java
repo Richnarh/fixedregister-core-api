@@ -45,7 +45,7 @@ import java.util.*;
 public class AssetService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Values a PATCH may clear by naming them in {@code clear}. */
-    static final Set<String> CLEARABLE = Set.of("locationId", "custodianMembershipId", "code", "tagCode", "description", "acquiredCondition",
+    static final Set<String> CLEARABLE = Set.of("locationId", "custodianMembershipId", "tagCode", "description", "acquiredCondition",
             "currentCondition", "acquisitionDate", "acquisitionCost", "supplier", "invoiceNumber");
 
     private final CrudService cs;
@@ -54,9 +54,11 @@ public class AssetService {
     private final LocationService locations;
     private final MemberService members;
     private final CategoryService categories;
+    private final AssetCodeService codes;
 
     public AssetService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
-                        MemberService members, CategoryService categories) {
+                        MemberService members, CategoryService categories, AssetCodeService codes) {
+        this.codes = codes;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -170,7 +172,6 @@ public class AssetService {
         a.setBranchId(branch.getId());
         if (in.locationId() != null) a.setLocationId(location(in.locationId(), branch.getId()));
         if (in.custodianMembershipId() != null) a.setCustodianMembershipId(custodian(in.custodianMembershipId()));
-        a.setCode(AssetRules.code(in.code()));
         a.setTagCode(AssetRules.code(in.tagCode()));
         a.setName(AssetRules.name(in.name()));
         a.setDescription(JavaUtils.trimToNull(in.description()));
@@ -183,8 +184,10 @@ public class AssetService {
         a.setSupplier(JavaUtils.trimToNull(in.supplier()));
         a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
         a.setAttributes(JSON.writeValueAsString(attributes(category, in.attributes())));
-        requireCodeFree(a.getCode(), null);
         requireTagFree(a.getTagCode(), null);
+        save(a);
+        // the registry references the asset, so the code is claimed once the row exists
+        a.setCode(codes.assign(a.getId(), target(branch, category), in.code()));
         save(a);
         appendEvent(a, "REGISTERED", withoutNulls(snapshot(a)));
         return get(a.getId());
@@ -216,7 +219,11 @@ public class AssetService {
         }
         if (in.locationId() != null) a.setLocationId(location(in.locationId(), a.getBranchId()));
         if (in.custodianMembershipId() != null) a.setCustodianMembershipId(custodian(in.custodianMembershipId()));
-        if (in.code() != null) a.setCode(AssetRules.code(in.code()));
+        if (in.code() != null) {
+            // the old code stays the asset's alias; the registry refuses one used by any other asset, ever
+            a.setCode(codes.change(a.getId(), target(cs.getById(Branch.class, a.getBranchId()),
+                    category != null ? category : category(a.getCategoryId())), in.code()));
+        }
         if (in.tagCode() != null) a.setTagCode(AssetRules.code(in.tagCode()));
         if (in.name() != null) a.setName(AssetRules.name(in.name()));
         if (in.description() != null) a.setDescription(JavaUtils.trimToNull(in.description()));
@@ -229,7 +236,6 @@ public class AssetService {
         if (in.invoiceNumber() != null) a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
         if (clear.contains("locationId")) a.setLocationId(null);
         if (clear.contains("custodianMembershipId")) a.setCustodianMembershipId(null);
-        if (clear.contains("code")) a.setCode(null);
         if (clear.contains("tagCode")) a.setTagCode(null);
         if (clear.contains("description")) a.setDescription(null);
         if (clear.contains("acquiredCondition")) a.setAcquiredCondition(null);
@@ -247,7 +253,6 @@ public class AssetService {
             // would still bump the version without an event
             if (!checked.equals(stored)) a.setAttributes(JSON.writeValueAsString(checked));
         }
-        requireCodeFree(a.getCode(), a.getId());
         requireTagFree(a.getTagCode(), a.getId());
 
         Map<String, List<Object>> changes = AssetRules.diff(before, snapshot(a));
@@ -257,6 +262,30 @@ public class AssetService {
         return get(a.getId());
     }
 
+    // ---- codes
+
+    /** The code the next asset of this category (and branch) would get; nothing is reserved. */
+    public AssetCodeService.Check previewCode(UUID categoryId, UUID branchId) {
+        AssetCodeService.Target t = target(categoryId, branchId);
+        return new AssetCodeService.Check(codes.preview(t), true, true, null);
+    }
+
+    /** Whether a typed code fits and is free for an asset of this category (and branch). */
+    public AssetCodeService.Check checkCode(String code, UUID categoryId, UUID branchId) {
+        return codes.check(code, target(categoryId, branchId));
+    }
+
+    private AssetCodeService.Target target(UUID categoryId, UUID branchId) {
+        if (categoryId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the asset's category.", "CATEGORY_REQUIRED");
+        AssetCategory category = category(categoryId);
+        return target(reachableBranch(AssetRules.pickBranch(branchId, openReachableBranches())), category);
+    }
+
+    private static AssetCodeService.Target target(Branch branch, AssetCategory category) {
+        String branchCode = branch.getCode() != null && !branch.getCode().isBlank() ? branch.getCode() : branch.getLabel();
+        return new AssetCodeService.Target(category.getSectorCode(), branch.getId(), branchCode, category.getCode());
+    }
+
     // ---- helpers
 
     private void save(Asset a) {
@@ -264,7 +293,6 @@ public class AssetService {
             cs.save(a);
             cs.flush();
         } catch (org.hibernate.exception.ConstraintViolationException e) {
-            if (e.getConstraintName() != null && e.getConstraintName().contains("uq_asset_code")) throw codeTaken(a.getCode());
             if (e.getConstraintName() != null && e.getConstraintName().contains("uq_asset_tag_code")) throw tagTaken(a.getTagCode());
             throw e;
         }
@@ -406,18 +434,6 @@ public class AssetService {
         }
     }
 
-    private void requireCodeFree(String code, UUID self) {
-        if (code == null) return;
-        boolean taken = cs.sql("""
-                        SELECT count(*) FROM asset WHERE organisation_id = :org AND lower(code) = lower(:code)
-                        AND deleted_at IS NULL AND (CAST(:self AS uuid) IS NULL OR id <> CAST(:self AS uuid))""")
-                .param("org", CurrentUser.organisationId())
-                .param("code", code)
-                .param("self", self == null ? null : self.toString())
-                .scalar(Long.class) > 0;
-        if (taken) throw codeTaken(code);
-    }
-
     private void requireTagFree(String tag, UUID self) {
         if (tag == null) return;
         boolean taken = cs.sql("""
@@ -432,10 +448,6 @@ public class AssetService {
 
     private static ApiError tagTaken(String tag) {
         return new ApiError(HttpStatus.CONFLICT, "Another asset has the tag " + tag + ".", "TAG_CODE_TAKEN");
-    }
-
-    private static ApiError codeTaken(String code) {
-        return new ApiError(HttpStatus.CONFLICT, "Another asset has the code " + code + ".", "ASSET_CODE_TAKEN");
     }
 
     private static ApiError notFound() {

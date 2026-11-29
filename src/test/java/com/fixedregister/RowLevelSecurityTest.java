@@ -18,7 +18,7 @@ class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
-            "asset", "asset_event");
+            "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -66,6 +66,14 @@ class RowLevelSecurityTest {
                         + asset + "', '" + b[1] + "', 'EDUCATION', '" + category + "', '" + b[0] + "', 'Desk')");
                 s.execute("INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, actor_type) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 1, 'REGISTERED', 'SYSTEM')");
+                // its code, the code settings, a pattern and a counter
+                s.execute("INSERT INTO asset_code_alias (id, organisation_id, asset_id, code, scope_key, kind) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 'DESK-00001', 'ORG', 'CURRENT')");
+                s.execute("INSERT INTO asset_code_setting (id, organisation_id) VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "')");
+                s.execute("INSERT INTO code_pattern (id, organisation_id, pattern) VALUES ('" + UUID.randomUUID() + "', '"
+                        + b[1] + "', '{CAT}-{SEQ:5}')");
+                s.execute("INSERT INTO code_counter (id, organisation_id, counter_key, value) VALUES ('" + UUID.randomUUID()
+                        + "', '" + b[1] + "', 'ORG|DESK-{5}', 1)");
             }
         }
     }

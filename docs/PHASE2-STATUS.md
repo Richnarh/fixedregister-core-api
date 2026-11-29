@@ -152,8 +152,6 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   Integration tests were neither written nor run, by instruction. `CrossTenantApiTest` (B's asset and its events) and
   `RowLevelSecurityTest` (asset, asset_event) got their entries but were not run.
 - Not yet:
-  - asset codes: the code is typed and unique per organisation for now; generation, scopes, patterns, aliases and
-    retired codes come next;
   - other event types (transfer, condition check, disposal);
   - removing a field option that assets use;
   - search beyond name and code, and saved views.
@@ -197,7 +195,45 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - No rate limit on uploads.
   - `POST /evidence` and required-evidence rules wait for the asset events they apply to.
 
+## Asset codes
+
+- Done (V24): `asset_code_alias`, the code registry. It holds every code an asset has had: CURRENT, ALIAS (a former
+  code that scans still find) or RETIRED (a disposed asset's).
+  - `UNIQUE (organisation_id, scope_key, code)` covers all three kinds, so no code is ever given to two assets, at once
+    or later. Each asset has one CURRENT code.
+  - The app may not delete registry rows. `asset.code` keeps the current code for lists and search, and the old
+    org-wide `uq_asset_code` index is gone.
+- Done: the uniqueness scope (`asset_code_setting`): ORGANISATION (default), SECTOR or BRANCH.
+  `PUT /asset-codes/scope` (ORG_MANAGE) can change it only before the first code exists (409 `CODE_SCOPE_LOCKED`).
+- Done: code patterns (`code_pattern`), per sector or a default for all, set with `PUT /asset-codes/patterns`
+  (CATEGORY_MANAGE); a blank pattern removes it.
+  - Tokens: `{SECTOR}`, `{BRANCH}` (its code, else its label), `{CAT}`, `{YYYY}`, `{YY}`, and exactly one `{SEQ:n}`.
+  - The built-in default is `{CAT}-{SEQ:5}` (STUDENT_FURNITURE-00001).
+  - Patterns are checked: known tokens, the code alphabet, starting with a letter or digit, and at most 60 characters
+    even with 20-character codes and a 10-digit count. A bad one is 400 `CODE_PATTERN_INVALID`.
+- Done: locked counters (`code_counter`), one per scope and rendered prefix, taken with a row-locked upsert. A number
+  already typed by hand is skipped.
+- Done: on `POST /assets` the code is typed or, when left out, generated. It is claimed in the same transaction by an
+  insert that skips a taken code, so concurrent registrations never share one.
+  - Codes are stored in capitals, 1 to 60 of `A-Z 0-9 - _ / .`.
+  - Errors: 400 `ASSET_CODE_INVALID`; 409 `ASSET_CODE_TAKEN` (also for a former or retired code),
+    `CODE_PATTERN_EXHAUSTED`.
+- Done: on `PATCH /assets/{id}` a new `code` makes the old one an alias. Going back to one of its own aliases is
+  allowed. A code can no longer be cleared.
+- Done: `GET /asset-codes/settings` (ASSET_VIEW), `POST /asset-codes/generate` (ASSET_CREATE) and
+  `GET /asset-codes/check` (ASSET_VIEW).
+  - `generate` takes `{categoryId, branchId?}` and returns `{code}`, the code the next asset would get; nothing is
+    reserved.
+  - `check` takes `?code=&categoryId=&branchId=` and returns `{code, valid, available, message}`.
+- Ready for later work: `AssetCodeService.resolve(code)` (current or alias, for scan) and `retire(assetId)` (for
+  disposal).
+- Tests: unit tests only (`AssetCodesTest`, `AssetRulesTest`, `ModuleBoundaryTest`). Integration tests were neither
+  written nor run, by instruction. `RowLevelSecurityTest` got the four tables but was not run. The concurrency test in
+  the spec ("code uniqueness under concurrency for each scope") needs the database and is left to the integration
+  suite.
+- Not yet: re-claiming a code when an asset moves branch under BRANCH scope (there are no transfers yet).
+
 ## Not started
 
-Asset codes (generated, scopes, patterns, aliases, retired codes), evidence rules, labels and scan, import,
+Evidence rules, labels and scan, import,
 search and saved views; the sector switcher, the All sectors view and sector-limited roles.
