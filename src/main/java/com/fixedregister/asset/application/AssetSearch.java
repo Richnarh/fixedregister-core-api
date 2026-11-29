@@ -2,6 +2,7 @@ package com.fixedregister.asset.application;
 
 import com.fixedregister.access.application.AccessService;
 import com.fixedregister.access.application.BranchScope;
+import com.fixedregister.access.application.SectorScope;
 import com.fixedregister.asset.domain.Asset;
 import com.fixedregister.catalogue.domain.AssetCategory;
 import com.fixedregister.catalogue.domain.FieldDefinition;
@@ -22,7 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 
 /**
- * Asset search: every filter of {@link AssetFilter} at once, within the branches the person reaches. Anything named
+ * Asset search: every filter of {@link AssetFilter} at once, within the branches and sectors the person reaches.
+ * Anything named
  * in the filter that is out of reach (a branch, a location, a category of another organisation) answers 404, as
  * elsewhere. Saved views run their stored filter through here.
  */
@@ -105,6 +107,10 @@ public class AssetSearch {
         UUID org = CurrentUser.organisationId();
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
+        SectorScope sectors = access.sectorScope();
+        List<String> reachableSectors = sectors.all() ? null : sectors.filter(sectors.codes());
+        // a sector out of reach does not exist for this member (404 SECTOR_NOT_FOUND), nor do its fields
+        if (f.sector() != null && !f.sector().isBlank()) access.requireSector(f.sector().strip().toUpperCase(Locale.ROOT));
 
         String branchPath = null;
         if (f.branchId() != null) {
@@ -117,7 +123,8 @@ public class AssetSearch {
 
         String categoryPath = null, categorySector = null;
         if (f.categoryId() != null) {
-            AssetCategory c = cs.findById(AssetCategory.class, f.categoryId()).filter(x -> x.getDeletedAt() == null)
+            AssetCategory c = cs.findById(AssetCategory.class, f.categoryId())
+                    .filter(x -> x.getDeletedAt() == null && sectors.reaches(x.getSectorCode()))
                     .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Category not found with id: " + f.categoryId(), "CATEGORY_NOT_FOUND"));
             categoryPath = c.getPath();
             categorySector = c.getSectorCode();
@@ -140,6 +147,7 @@ public class AssetSearch {
                 fields.put(d.getKey(), new AssetSearchSql.Field(d.getType(), options(d.getOptions())));
             }
         }
-        return new AssetSearchSql.Context(org, reachable, branchPath, categoryPath, categorySector, locationBranch, locationPath, fields);
+        return new AssetSearchSql.Context(org, reachable, reachableSectors, branchPath, categoryPath, categorySector, locationBranch,
+                locationPath, fields);
     }
 }

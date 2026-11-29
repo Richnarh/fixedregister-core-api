@@ -394,7 +394,10 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
     `VERSION_REQUIRED`; 404 `VIEW_NOT_FOUND`; 409 `VERSION_CONFLICT`.
 - Tests: unit tests only (`AssetSearchSqlTest`, `SavedViewServiceTest`, `SavedViewRulesTest`, `ModuleBoundaryTest`).
   `saved_view` is in `RowLevelSecurityTest`, and `CrossTenantApiTest` gets B's view; they compile but were not run.
-- Not yet: the sector limit of members (it comes with V28) and full-text ranking.
+- Done: the sector limit of members (V28). Search finds only assets of the sectors the member reaches. A filter
+  naming another sector answers 404 `SECTOR_NOT_FOUND`, and naming a category of one 404 `CATEGORY_NOT_FOUND`;
+  its fields are never read. A saved view of such a sector still lists, and running it gives an empty page.
+- Not yet: full-text ranking.
 
 ## Required evidence
 

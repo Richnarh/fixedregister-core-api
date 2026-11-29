@@ -36,8 +36,8 @@ final class AssetSearchSql {
     }
 
     /** What the service has already resolved and checked: the organisation, reach, and the subtrees asked for. */
-    record Context(UUID organisationId, List<UUID> reachableBranches, String branchPath, String categoryPath,
-                   String categorySector, UUID locationBranch, String locationPath, Map<String, Field> fields) {
+    record Context(UUID organisationId, List<UUID> reachableBranches, List<String> reachableSectors, String branchPath,
+                   String categoryPath, String categorySector, UUID locationBranch, String locationPath, Map<String, Field> fields) {
     }
 
     record Query(String sql, Map<String, Object> params) {
@@ -54,6 +54,11 @@ final class AssetSearchSql {
         if (c.reachableBranches() != null) {
             sql.append(" AND a.branch_id IN (:reach)");
             p.put("reach", c.reachableBranches().isEmpty() ? List.of(new UUID(0, 0)) : c.reachableBranches());
+        }
+        if (c.reachableSectors() != null) {
+            // a member limited to some sectors; none at all matches nothing
+            sql.append(" AND a.sector_code IN (:sectors)");
+            p.put("sectors", c.reachableSectors().isEmpty() ? List.of("") : c.reachableSectors());
         }
         String q = f.q() == null ? null : f.q().strip();
         if (q != null && !q.isEmpty()) {

@@ -25,7 +25,7 @@ class AssetSearchSqlTest {
             "uses", new AssetSearchSql.Field(FieldType.MULTI_SELECT, List.of("Exams", "Sports", "Assembly")));
 
     AssetSearchSql.Context all() {
-        return new AssetSearchSql.Context(org, null, null, null, null, null, null, fields);
+        return new AssetSearchSql.Context(org, null, null, null, null, null, null, null, fields);
     }
 
     static JsonNode json(String text) {
@@ -48,13 +48,27 @@ class AssetSearchSqlTest {
     void reachIsAlwaysApplied() {
         UUID b = UUID.randomUUID();
         AssetSearchSql.Query limited = AssetSearchSql.build(AssetFilter.none(),
-                new AssetSearchSql.Context(org, List.of(b), null, null, null, null, null, null), null, false);
+                new AssetSearchSql.Context(org, List.of(b), null, null, null, null, null, null, null), null, false);
         assertThat(limited.sql()).contains("a.branch_id IN (:reach)");
         assertThat(limited.params().get("reach")).isEqualTo(List.of(b));
         // no reachable branch: a placeholder that matches nothing, never an empty IN ()
         AssetSearchSql.Query none = AssetSearchSql.build(AssetFilter.none(),
-                new AssetSearchSql.Context(org, List.of(), null, null, null, null, null, null), null, false);
+                new AssetSearchSql.Context(org, List.of(), null, null, null, null, null, null, null), null, false);
         assertThat(none.params().get("reach")).isEqualTo(List.of(new UUID(0, 0)));
+    }
+
+    @Test
+    void aMemberLimitedToSomeSectorsSeesOnlyThose() {
+        AssetSearchSql.Query limited = AssetSearchSql.build(AssetFilter.none(),
+                new AssetSearchSql.Context(org, null, List.of("EDUCATION"), null, null, null, null, null, null), null, false);
+        assertThat(limited.sql()).contains("a.sector_code IN (:sectors)");
+        assertThat(limited.params().get("sectors")).isEqualTo(List.of("EDUCATION"));
+        // no sector at all: a placeholder that matches nothing
+        AssetSearchSql.Query none = AssetSearchSql.build(AssetFilter.none(),
+                new AssetSearchSql.Context(org, null, List.of(), null, null, null, null, null, null), null, false);
+        assertThat(none.params().get("sectors")).isEqualTo(List.of(""));
+        // every sector: no condition
+        assertThat(AssetSearchSql.build(AssetFilter.none(), all(), null, false).sql()).doesNotContain("sector_code IN");
     }
 
     @Test
@@ -88,7 +102,7 @@ class AssetSearchSqlTest {
         AssetFilter f = new AssetFilter(null, null, null, null, null, UUID.randomUUID(), null, List.of(Asset.Condition.POOR),
                 LocalDate.of(2024, 1, 1), LocalDate.of(2024, 12, 31), new BigDecimal("100"), null, false, true, null);
         AssetSearchSql.Query q = AssetSearchSql.build(f,
-                new AssetSearchSql.Context(org, null, "b1.b2", "c3", "EDUCATION", locBranch, "l1.l4", fields), "acquisitionCost", false);
+                new AssetSearchSql.Context(org, null, null, "b1.b2", "c3", "EDUCATION", locBranch, "l1.l4", fields), "acquisitionCost", false);
         assertThat(q.sql()).contains(
                 "ac.path <@ CAST(:catPath AS ltree)", "b.path <@ CAST(:branchPath AS ltree)", "l.path <@ CAST(:locPath AS ltree)",
                 "a.custodian_membership_id = :custodian", "a.current_condition IN (:conditions)",
@@ -133,7 +147,7 @@ class AssetSearchSqlTest {
 
     @Test
     void fieldsNeedTheSector() {
-        AssetSearchSql.Context noFields = new AssetSearchSql.Context(org, null, null, null, null, null, null, null);
+        AssetSearchSql.Context noFields = new AssetSearchSql.Context(org, null, null, null, null, null, null, null, null);
         assertThatThrownBy(() -> AssetSearchSql.build(filter(null, null, Map.of("brand", json("\"Dell\""))), noFields, null, false))
                 .hasFieldOrPropertyWithValue("details", "SECTOR_REQUIRED");
         Map<String, JsonNode> many = new HashMap<>();
