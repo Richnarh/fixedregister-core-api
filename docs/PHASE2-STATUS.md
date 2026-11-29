@@ -53,8 +53,23 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - which values an asset's `attributes` may hold: unknown keys and empty required fields are errors, and text is
     trimmed and SELECT values stored as the option is spelt.
   The category and field endpoints and the asset register will use it.
-- Partial: read endpoints only. Not started: `POST/PATCH /categories` and `/fields` (add, rename, hide, reorder,
-  required, custom fields).
+- Done: `POST /categories` and `PATCH /categories/{id}` (CATEGORY_MANAGE):
+  - adds a category under a parent of the same sector, or at the top, at most 4 levels deep;
+  - the code is given or made from the name (`Smart boards` becomes `SMART_BOARDS`, then `SMART_BOARDS_2`);
+  - a PATCH renames, hides or reorders and sends the `version` it read;
+  - the code never changes; categories are not moved or deleted yet.
+- Done: `POST /fields` and `PATCH /fields/{id}` (CATEGORY_MANAGE):
+  - custom fields with a key given or made from the label;
+  - a PATCH changes the label, required flag, options, unit, settings (checked by `FieldRules`), help text, order,
+    hidden flag and the categories the field belongs to (an empty list means the whole sector);
+  - the key and type never change, so stored attributes stay readable.
+- Errors: 400 `SECTOR_NOT_ENABLED`, `CATEGORY_TOO_DEEP`, `CODE_INVALID`, `KEY_INVALID`, `FIELD_SETTINGS_INVALID`,
+  `VERSION_REQUIRED`; 404 `CATEGORY_NOT_FOUND`, `FIELD_NOT_FOUND`; 409 `CATEGORY_CODE_TAKEN`, `FIELD_KEY_TAKEN`
+  (also when two requests race), `VERSION_CONFLICT`.
+- Done: both create endpoints opted into `Idempotency-Key`. `CrossTenantApiTest` covers both PATCH endpoints with
+  organisation B's ids. Saves go through JPA, so the audit log has the field diffs.
+- For the asset register to decide: a hidden field is left out of the form and not required; whether options in use
+  can be removed; whether moving or deleting a category is needed.
 
 ## Not started
 

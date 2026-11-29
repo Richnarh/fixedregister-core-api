@@ -83,6 +83,10 @@ class CrossTenantApiTest {
         String sessionB = api.send("GET", "/auth/sessions", tokenB, null, b.refreshCookie().orElseThrow())
                 .data().get(0).path("id").asString();
 
+        // B's own category and field, from its Education sector
+        api.post("/organisation/sectors", tokenB, Map.of("sectorCodes", List.of("EDUCATION")));
+        idsOfB.put("categories/id", api.get("/categories", tokenB).data().get(0).path("id").asString());
+        idsOfB.put("fields/id", api.get("/fields", tokenB).data().get(0).path("id").asString());
         idsOfB.put("branches/id", branchB);
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
@@ -148,6 +152,8 @@ class CrossTenantApiTest {
                 api.get("/members?size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/invitations?pending=false&size=100", tokenB).data().path("pageResult").toString(),
                 api.get("/organisation", tokenB).data().toString(),
+                api.get("/categories", tokenB).data().toString(),
+                api.get("/fields", tokenB).data().toString(),
                 api.get("/me/mfa", tokenB).data().toString(),
                 String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),
                 api.send("GET", "/auth/sessions", tokenB, null, refreshB).data().toString());
