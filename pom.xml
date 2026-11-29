@@ -94,6 +94,17 @@
 			<artifactId>libphonenumber</artifactId>
 			<version>9.0.19</version>
 		</dependency>
+		<!-- Asset labels: PDF sheets (Apache PDFBox) with QR codes and Code 128 barcodes (ZXing) -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
+		<dependency>
+			<groupId>com.google.zxing</groupId>
+			<artifactId>core</artifactId>
+			<version>3.5.3</version>
+		</dependency>
 		<!-- Base32 secrets for authenticator apps (Totp) -->
 		<dependency>
 			<groupId>commons-codec</groupId>

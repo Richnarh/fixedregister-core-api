@@ -93,6 +93,8 @@ class CrossTenantApiTest {
         String desksB = api.get("/categories?sector=EDUCATION", tokenB).data().get(0).path("children").get(0).path("id").asString();
         idsOfB.put("assets/id", api.post("/assets", tokenB, Map.of("categoryId", desksB, "branchId", headB, "name", "Desk 1"))
                 .data().path("id").asString());
+        // B's asset code: scanning it with A's token must find nothing
+        idsOfB.put("scan/code", api.get("/assets/" + idsOfB.get("assets/id"), tokenB).data().path("code").asString());
         idsOfB.put("assets/eventId", api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().get(0)
                 .path("id").asString());
         idsOfB.put("branches/id", branchB);

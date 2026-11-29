@@ -39,6 +39,7 @@ public class ApiExceptionHandler {
         ResponseEntity<ApiResponse<Object>> response = buildErrorResponse(ex.getMessage(), ex.getStatus(), ex.getDetails(), ex.getData());
         if (ex instanceof RateLimited limited) {
             return ResponseEntity.status(response.getStatusCode())
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                     .header(org.springframework.http.HttpHeaders.RETRY_AFTER, Long.toString(limited.getRetryAfterSeconds()))
                     .body(response.getBody());
         }
@@ -147,12 +148,17 @@ public class ApiExceptionHandler {
     }
 
     /** {@code details} is the stable error code (e.g. BRANCH_CYCLE), sent as {@code error}; {@code data} carries field errors. */
+    // Errors are always JSON, set here rather than negotiated: an endpoint that answers a file (POST /labels gives a
+    // PDF) is called with Accept: application/pdf, and negotiating the error against that would fail and turn a 400
+    // into a 500.
     private ResponseEntity<ApiResponse<Object>> buildErrorResponse(String message, HttpStatus status, String details, Object data) {
-        return ResponseEntity.status(status).body(ApiResponse.error(message, status, data, details));
+        return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(message, status, data, details));
     }
 
     private ResponseEntity<ApiResponse<Object>> buildErrorResponse(ErrorConfig config) {
-        return ResponseEntity.status(config.status).body(ApiResponse.error(config.message, config.status, null));
+        return ResponseEntity.status(config.status).contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(ApiResponse.error(config.message, config.status, null));
     }
 
     private record ErrorConfig(HttpStatus status, String message) {}

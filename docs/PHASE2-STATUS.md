@@ -246,7 +246,46 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   suite.
 - Not yet: re-claiming a code when an asset moves branch under BRANCH scope (there are no transfers yet).
 
+## Labels and scan
+
+- Done: `POST /labels` (LABEL_PRINT) `{assetIds, layout?, symbol?, skip?}` answers a PDF (`asset-labels.pdf`,
+  headers `X-Label-Count` and `X-Page-Count`), drawn with Apache PDFBox and ZXing. No migration.
+
+  | Layout | Labels | Size |
+  |---|---|---|
+  | `A4_3X8` (default) | 24 per A4 sheet | 63.5 x 33.9 mm |
+  | `A4_2X7` | 14 per A4 sheet | 99.1 x 38.1 mm |
+  | `THERMAL_50X25` | one per page | 50 x 25 mm |
+  | `THERMAL_62X29` | one per page | 62 x 29 mm |
+
+  - Each label: a QR code (default) or a Code 128 barcode with its quiet zone, then the organisation, the asset's
+    name, its code (shrunk to fit, never cut) and branch - category. The code is the asset code, or else its tag
+    code.
+  - The QR holds `<APP_WEB_URL>/scan/<code>?o=<organisation code>`, so a phone camera opens the web app. `o` only
+    lets the app offer to switch organisation; lookups never use it.
+  - `skip` leaves used positions empty on the first A4 sheet. An asset listed twice gets one label.
+  - Errors:
+    - 400 `ASSETS_REQUIRED`, `TOO_MANY_ASSETS` (past 500), `SKIP_OUT_OF_RANGE`;
+    - 400 `ASSET_CODE_MISSING`, `CODE_NOT_BARCODABLE` (Code 128 holds printable ASCII only),
+      `BARCODE_TOO_DENSE` (bars under 0.19 mm on A4 or 0.25 mm on thermal: use QR or a wider label); these three
+      name the assets in `data`;
+    - 404 `ASSET_NOT_FOUND` when any asset is out of reach.
+  - The PDF is drawn outside any transaction; each print is audited as `LABELS_PRINTED` (count, layout, symbol,
+    asset ids).
+  - Errors from any endpoint are now always JSON, whatever the `Accept` header, so a PDF client still gets its
+    error code.
+- Done: `GET /scan/{code}` and `GET /scan?value=` (ASSET_VIEW): the reachable assets a code stands for (current
+  code, former code or tag code; more than one under sector or branch scope), or 404 `SCAN_NOT_FOUND`.
+  - `value` also takes the whole URL a QR holds. Codes with `/` or `%` must use `?value=`, since the firewall
+    refuses them in a path.
+- Tests: unit tests only (`LabelSheetTest`, `LabelServiceTest`, `LabelRulesTest`, `ModuleBoundaryTest`).
+  `CrossTenantApiTest` gets B's asset code for `/scan/{code}`; it compiles but was not run.
+- Not yet:
+  - label templates per organisation (logo, which fields);
+  - a rate limit on `POST /labels`, which is CPU-heavy;
+  - snapping barcode bars to whole thermal dots.
+
 ## Not started
 
-Evidence rules, labels and scan, import,
+Evidence rules, import,
 search and saved views; the sector switcher, the All sectors view and sector-limited roles.
