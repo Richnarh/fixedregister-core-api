@@ -103,6 +103,11 @@ class GoogleAppleSignInTest {
         assertThat(api.post("/auth/google", null, Map.of("idToken",
                 IDP.token(GOOGLE_ISSUER, GOOGLE_CLIENT, "g-2", Map.of("email", "x@example.test", "email_verified", false), 600)))
                 .error()).isEqualTo("EMAIL_NOT_VERIFIED");
+        // a key the provider never published: invalid, not "Google is down", also when the key refresh is rate-limited
+        for (int i = 0; i < 2; i++) {
+            assertThat(api.post("/auth/google", null, Map.of("idToken", IDP.googleWithUnknownKey("g-2", "x@example.test"))).error())
+                    .isEqualTo("ID_TOKEN_INVALID");
+        }
         // a Google token is not an Apple token
         assertThat(api.post("/auth/apple", null, Map.of("idToken", IDP.google("g-2", "x@example.test"))).error())
                 .isEqualTo("ID_TOKEN_INVALID");

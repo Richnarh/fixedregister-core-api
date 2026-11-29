@@ -65,7 +65,8 @@ public class TextMessages {
                 sender.send(to, text);
             } catch (RuntimeException e) {
                 // after commit: the code is saved, so the person can ask again; the failure is logged without the text
-                log.warn("SMS to {} could not be sent: {}", mask(to), e.getClass().getSimpleName());
+                String why = e instanceof HttpSmsSender.SmsSendException ? e.getMessage() : e.getClass().getSimpleName();
+                log.warn("SMS to {} could not be sent: {}", mask(to), why);
             }
         });
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

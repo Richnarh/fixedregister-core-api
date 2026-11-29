@@ -12,9 +12,11 @@ import org.springframework.core.env.Profiles;
  * Picks the SMS gateway from {@code sms.provider}:
  * <ul>
  *   <li>{@code log}: nothing is sent; the message is logged (local and tests only, refused in staging and production);</li>
+ *   <li>{@code http}: a gateway over HTTP ({@link HttpSmsSender}: {@code sms.http.url}, {@code sms.http.api-key},
+ *   {@code sms.http.sender-id}); https only in staging and production;</li>
  *   <li>{@code none} (the default): no gateway, so phone verification and SMS codes answer {@code SMS_UNAVAILABLE}.</li>
  * </ul>
- * A real gateway is added here as one more provider once it is chosen.
+ * The chosen gateway's own API is added here as one more provider once it is chosen.
  */
 @Configuration
 public class SmsConfig {
@@ -22,13 +24,24 @@ public class SmsConfig {
 
     @Bean
     SmsSender smsSender(@Value("${sms.provider:none}") String provider,
-                        @Value("${notification.log-codes:false}") boolean logCodes, Environment env) {
+                        @Value("${notification.log-codes:false}") boolean logCodes,
+                        @Value("${sms.http.url:}") String httpUrl,
+                        @Value("${sms.http.api-key:}") String httpKey,
+                        @Value("${sms.http.sender-id:}") String httpSender, Environment env) {
         return switch (provider.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "log" -> {
                 if (env.acceptsProfiles(Profiles.of("staging", "prod", "production"))) {
                     throw new IllegalStateException("sms.provider=log is for local work only; configure a real SMS gateway");
                 }
                 yield new LogSmsSender(logCodes);
+            }
+            case "http" -> {
+                HttpSmsSender sender = new HttpSmsSender(httpUrl, httpKey, httpSender);
+                if (env.acceptsProfiles(Profiles.of("staging", "prod", "production")) && !"https".equals(sender.url().getScheme())) {
+                    throw new IllegalStateException("sms.http.url must use https in staging and production");
+                }
+                log.info("Text messages go through the HTTP gateway at {}", sender.url().getHost());
+                yield sender;
             }
             case "none" -> new SmsSender() {
                 @Override

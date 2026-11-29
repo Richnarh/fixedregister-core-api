@@ -1,0 +1,23 @@
+# Dependency updates (carry-over item 13): Maven libraries and the GitHub Actions the workflows use, weekly.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      # Spring Boot moves its managed libraries together
+      spring-boot:
+        patterns:
+          - "org.springframework.boot:*"
+    ignore:
+      # a new major Spring Boot is a migration (Spring, Hibernate, Jackson together), planned rather than bumped
+      - dependency-name: "org.springframework.boot:spring-boot-starter-parent"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday

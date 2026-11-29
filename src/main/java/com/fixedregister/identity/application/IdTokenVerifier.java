@@ -76,6 +76,15 @@ public class IdTokenVerifier {
         JWTClaimsSet claims;
         try {
             claims = p.processor().process(idToken == null ? "" : idToken.trim(), null);
+        } catch (com.nimbusds.jose.jwk.source.RateLimitReachedException e) {
+            // a key id not in the cached set, asked again within 30 seconds: a forged or stale token, not an outage
+            log.debug("{} ID token refused: unknown key (refresh rate-limited)", provider);
+            throw invalid(provider);
+        } catch (com.nimbusds.jose.KeySourceException e) {
+            // the provider's keys could not be fetched: not the person's fault, so not "invalid token"
+            log.warn("{} signing keys unavailable: {}", provider, e.getMessage());
+            throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, "Sign-in with " + display(provider)
+                    + " is not available right now. Try again in a few minutes.", "PROVIDER_UNAVAILABLE");
         } catch (ParseException | com.nimbusds.jose.proc.BadJOSEException | com.nimbusds.jose.JOSEException e) {
             log.debug("{} ID token refused: {}", provider, e.getMessage());
             throw invalid(provider);
@@ -122,7 +131,9 @@ public class IdTokenVerifier {
         Set<String> audiences = split(clientIds);
         if (audiences.isEmpty()) return;
         try {
-            JWKSource<SecurityContext> keys = JWKSourceBuilder.create(URI.create(jwksUri).toURL()).retrying(true).build();
+            // nimbus waits only 500 ms by default: a slow key fetch would turn a sign-in into "provider unavailable"
+            var retriever = new com.nimbusds.jose.util.DefaultResourceRetriever(2_000, 3_000, JWKSourceBuilder.DEFAULT_HTTP_SIZE_LIMIT);
+            JWKSource<SecurityContext> keys = JWKSourceBuilder.create(URI.create(jwksUri).toURL(), retriever).retrying(true).build();
             DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
             processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, keys));
             // audience must be one of ours; subject and expiry must be there (expiry is checked with 60 s skew)

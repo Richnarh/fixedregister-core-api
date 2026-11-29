@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Findings of OWASP dependency-check (./mvnw -Powasp verify) that were looked at and accepted.
+  Each suppression says why and until when; remove it once the dependency is upgraded.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

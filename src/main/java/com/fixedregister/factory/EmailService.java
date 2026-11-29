@@ -61,21 +61,46 @@ public class EmailService {
                         @Value("${fixedregister.mail.resend.api-key:}") String resendKey,
                         @Value("${fixedregister.mail.postmark.server-token:}") String postmarkToken,
                         @Value("${fixedregister.mail.postmark.stream:outbound}") String postmarkStream,
-                        @Value("${fixedregister.mail.postmark.broadcast-stream:broadcast}") String postmarkBroadcast) {
-        this(mailSender, api(provider, resendKey, postmarkToken, postmarkStream, postmarkBroadcast));
+                        @Value("${fixedregister.mail.postmark.broadcast-stream:broadcast}") String postmarkBroadcast,
+                        @Value("${fixedregister.mail.resend.endpoint:https://api.resend.com/emails}") String resendEndpoint,
+                        @Value("${fixedregister.mail.postmark.endpoint:https://api.postmarkapp.com/email}") String postmarkEndpoint) {
+        this(mailSender, api(provider, resendKey, postmarkToken, postmarkStream, postmarkBroadcast, resendEndpoint, postmarkEndpoint));
     }
 
     static MailApi api(String provider, String resendKey, String postmarkToken, String stream, String broadcast) {
+        return api(provider, resendKey, postmarkToken, stream, broadcast, "https://api.resend.com/emails", "https://api.postmarkapp.com/email");
+    }
+
+    /** The endpoints are the providers' own; tests point them at WireMock. */
+    static MailApi api(String provider, String resendKey, String postmarkToken, String stream, String broadcast,
+                       String resendEndpoint, String postmarkEndpoint) {
         String p = provider == null ? "smtp" : provider.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("resend".equals(p)) requireSafeEndpoint(resendEndpoint, "fixedregister.mail.resend.endpoint");
+        if ("postmark".equals(p)) requireSafeEndpoint(postmarkEndpoint, "fixedregister.mail.postmark.endpoint");
         java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(10)).build();
         MailApi api = switch (p) {
             case "", "smtp" -> null;
-            case "resend" -> new MailApi.Resend(http, resendKey);
-            case "postmark" -> new MailApi.Postmark(http, postmarkToken, stream, broadcast);
+            case "resend" -> new MailApi.Resend(http, resendKey, resendEndpoint);
+            case "postmark" -> new MailApi.Postmark(http, postmarkToken, stream, broadcast, postmarkEndpoint);
             default -> throw new IllegalStateException("Unknown MAIL_PROVIDER '" + provider + "': use smtp, resend or postmark");
         };
         log.info("Outgoing email goes through {}", api == null ? "SMTP (spring.mail.*)" : api.name());
         return api;
+    }
+
+    /** The API key and the emailed codes travel to this URL: https, or plain http only to this machine (tests). */
+    static void requireSafeEndpoint(String endpoint, String property) {
+        java.net.URI uri;
+        try {
+            uri = java.net.URI.create(endpoint.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(property + " is not a URL");
+        }
+        String host = uri.getHost();
+        boolean loopback = "127.0.0.1".equals(host) || "localhost".equals(host) || "[::1]".equals(host);
+        if (host == null || !("https".equals(uri.getScheme()) || ("http".equals(uri.getScheme()) && loopback))) {
+            throw new IllegalStateException(property + " must be an https URL (plain http only to localhost)");
+        }
     }
 
     /** The provider mail is sent through now: smtp, resend or postmark. */

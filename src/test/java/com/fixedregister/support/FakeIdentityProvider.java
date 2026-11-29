@@ -9,20 +9,20 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import com.sun.net.httpserver.HttpServer;
+import com.github.tomakehurst.wiremock.WireMockServer;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+
 /**
- * Stands in for Google and Apple in tests: serves a JWKS on localhost and signs ID tokens with its key, so the real
- * verification code (nimbus, JWKS fetching, issuer and audience checks) runs without the network.
+ * Stands in for Google and Apple in tests: a WireMock server on localhost serves the JWKS, and ID tokens are signed
+ * with its key, so the real verification code (nimbus, JWKS fetching, issuer and audience checks) runs without the
+ * network. {@link #unavailableJwksUri()} answers 503, for the provider-down case.
  */
 public final class FakeIdentityProvider {
     public static final String GOOGLE_ISSUER = "https://accounts.google.com";
@@ -33,27 +33,31 @@ public final class FakeIdentityProvider {
     private static FakeIdentityProvider instance;
 
     private final RSAKey key;
-    private final int port;
+    private final WireMockServer server;
 
     private FakeIdentityProvider() {
         try {
             key = new RSAKeyGenerator(2048).keyID("fake-key").generate();
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            byte[] jwks = new JWKSet(key.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
-            server.createContext("/", exchange -> {
-                exchange.getResponseHeaders().add("Content-Type", "application/json");
-                exchange.sendResponseHeaders(200, jwks.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(jwks);
-                }
-            });
-            server.setExecutor(null);
-            server.start();
-            port = server.getAddress().getPort();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         } catch (JOSEException e) {
             throw new IllegalStateException(e);
+        }
+        server = new WireMockServer(options().bindAddress("127.0.0.1").dynamicPort());
+        server.start();
+        server.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/jwks")).willReturn(okJson(new JWKSet(key.toPublicJWK()).toString())));
+        server.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/jwks-down")).willReturn(com.github.tomakehurst.wiremock.client.WireMock.serviceUnavailable()));
+        // one server for the whole test run (shared by every Spring context); it ends with the test JVM
+        warmUp();
+    }
+
+    /** WireMock's first answer is slow on a cold JVM; take it here, not in a test's first sign-in. */
+    private void warmUp() {
+        try (java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient()) {
+            http.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(jwksUri())).build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -63,7 +67,12 @@ public final class FakeIdentityProvider {
     }
 
     public String jwksUri() {
-        return "http://127.0.0.1:" + port + "/jwks";
+        return server.baseUrl() + "/jwks";
+    }
+
+    /** A key endpoint that answers 503 (the provider is down). */
+    public String unavailableJwksUri() {
+        return server.baseUrl() + "/jwks-down";
     }
 
     public String google(String subject, String email) {
@@ -86,6 +95,21 @@ public final class FakeIdentityProvider {
     public String apple(String subject, String email, String nonceClaim) {
         return token(APPLE_ISSUER, APPLE_CLIENT, subject, Map.of("email", email, "email_verified", "true",
                 "is_private_email", String.valueOf(email.endsWith("@privaterelay.appleid.com")), "nonce", nonceClaim), 600);
+    }
+
+    /** A well-formed Google token signed with a key the fake provider never published (a forgery). */
+    public String googleWithUnknownKey(String subject, String email) {
+        try {
+            RSAKey other = new RSAKeyGenerator(2048).keyID("not-published").generate();
+            JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer(GOOGLE_ISSUER).audience(GOOGLE_CLIENT).subject(subject)
+                    .claim("email", email).claim("email_verified", true)
+                    .issueTime(new Date()).expirationTime(Date.from(Instant.now().plusSeconds(600))).build();
+            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(other.getKeyID()).build(), claims);
+            jwt.sign(new RSASSASigner(other));
+            return jwt.serialize();
+        } catch (JOSEException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** A token with any issuer, audience, claims and lifetime (negative for an expired token). */

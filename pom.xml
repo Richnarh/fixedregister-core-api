@@ -17,6 +17,7 @@
 		<java.version>25</java.version>
 		<maven.compiler.release>25</maven.compiler.release>
 		<jjwt.version>0.13.0</jjwt.version>
+		<dependency-check.version>12.1.9</dependency-check.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -140,6 +141,13 @@
 			<version>1.4.1</version>
 			<scope>test</scope>
 		</dependency>
+		<!-- fake Google and Apple keys, the SMS gateway and the email APIs (shaded: no Jetty or Jackson 2 on the classpath) -->
+		<dependency>
+			<groupId>org.wiremock</groupId>
+			<artifactId>wiremock-standalone</artifactId>
+			<version>3.13.2</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 
 	<dependencyManagement>
@@ -165,5 +173,50 @@
 			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!--
+		  OWASP dependency-check: ./mvnw -Powasp verify (CI runs it weekly, .github/workflows/security.yml).
+		  Fails on any known vulnerability with CVSS 7 or more; accepted findings go in dependency-check-suppressions.xml
+		  with a reason. NVD_API_KEY makes the vulnerability download much faster.
+		-->
+		<profile>
+			<id>owasp</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.owasp</groupId>
+						<artifactId>dependency-check-maven</artifactId>
+						<version>${dependency-check.version}</version>
+						<configuration>
+							<failBuildOnCVSS>7</failBuildOnCVSS>
+							<nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+							<suppressionFiles>
+								<suppressionFile>dependency-check-suppressions.xml</suppressionFile>
+							</suppressionFiles>
+							<skipTestScope>true</skipTestScope>
+							<formats>
+								<format>HTML</format>
+								<format>JSON</format>
+							</formats>
+							<!-- the analysers this project needs; the rest want tools (.NET, Node audit) the build has not got -->
+							<assemblyAnalyzerEnabled>false</assemblyAnalyzerEnabled>
+							<nodeAnalyzerEnabled>false</nodeAnalyzerEnabled>
+							<nodeAuditAnalyzerEnabled>false</nodeAuditAnalyzerEnabled>
+							<retireJsAnalyzerEnabled>false</retireJsAnalyzerEnabled>
+							<ossindexAnalyzerEnabled>false</ossindexAnalyzerEnabled>
+						</configuration>
+						<executions>
+							<execution>
+								<goals>
+									<goal>check</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>
