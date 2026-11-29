@@ -168,7 +168,7 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Not yet:
   - other event types (transfer, condition check, disposal);
   - removing a field option that assets use;
-  - search beyond name and code, and saved views.
+  - search beyond name and code, and saved views: see "Search and saved views".
 
 ## Media
 
@@ -335,7 +335,45 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Not yet: custodians in the sheet; updating existing assets from a sheet; Nginx's proxy timeout for the commit
   request (a large import may take over a minute).
 
+## Search and saved views
+
+- Done: `POST /assets/search` (ASSET_VIEW) `{filter, page, size, sort?, descending?}` gives a page of assets, within
+  the person's reach. All parts of the filter hold together:
+
+  | Filter | Matches |
+  |---|---|
+  | `q` | name, code, tag code or description containing it (ignoring case, `%` and `_` literal) |
+  | `sector`, `categoryId`, `branchId`, `locationId` | that one and everything below it |
+  | `custodianMembershipId` | that custodian |
+  | `statuses`, `conditions` | any of them (current condition) |
+  | `acquiredFrom`/`acquiredTo`, `costMin`/`costMax` | inclusive ranges |
+  | `hasCode`, `hasPhoto` | with (true) or without (false) |
+  | `attributes` | by field key of the sector: TEXT contains, numbers and dates `{min, max}`, BOOLEAN true or false, SELECT and MULTI_SELECT any of the given options |
+
+  - Sorts: name, code, createdAt, updatedAt, acquisitionDate, acquisitionCost or status; newest first by default.
+  - One native query (AssetSearchSql): values, attribute keys and patterns are all parameters, and the sort comes
+    from a fixed list. Field keys are checked against the sector's definitions; options are matched as the field
+    spells them, ignoring case.
+  - Errors: 400 `FILTER_INVALID`, `FIELD_UNKNOWN`, `SECTOR_REQUIRED` (attributes without a sector); 404
+    `BRANCH_NOT_FOUND`, `LOCATION_NOT_FOUND`, `CATEGORY_NOT_FOUND` for one out of reach or of another
+    organisation.
+- Done: saved views (V27, `saved_view`), at `/saved-views` (ASSET_VIEW).
+  - `GET` lists your views first, then the shared ones; `POST` `{name, shared?, filter?, columns?, sort?,
+    descending?}` (opted into `Idempotency-Key`); `GET /{id}`; `PATCH /{id}` with the version; `DELETE /{id}?version=`.
+  - `GET /{id}/assets?page&size` runs the view with the runner's own reach. Something it names that the runner
+    cannot reach gives an empty page, not 404; a stored filter that can no longer be read gives 409
+    `VIEW_FILTER_UNREADABLE`.
+  - A view is its owner's. A private one is 404 to others, and only the owner changes it (403). A shared view left
+    behind can also be removed by an Owner or Admin (SECTOR_MANAGE). Support sessions read shared views and keep
+    none (403 `NOT_IN_SUPPORT_SESSION`).
+  - Columns are the list's own keys or `attr:<field key>`, at most 30. Names are unique per owner, ignoring case
+    (409 `VIEW_NAME_TAKEN`), and an owner keeps at most 50 views.
+  - Errors: 400 `NAME_REQUIRED`, `NAME_TOO_LONG`, `COLUMN_UNKNOWN`, `TOO_MANY_COLUMNS`, `TOO_MANY_VIEWS`,
+    `VERSION_REQUIRED`; 404 `VIEW_NOT_FOUND`; 409 `VERSION_CONFLICT`.
+- Tests: unit tests only (`AssetSearchSqlTest`, `SavedViewServiceTest`, `SavedViewRulesTest`, `ModuleBoundaryTest`).
+  `saved_view` is in `RowLevelSecurityTest`, and `CrossTenantApiTest` gets B's view; they compile but were not run.
+- Not yet: the sector limit of members (it comes with V28) and full-text ranking.
+
 ## Not started
 
-Evidence rules,
-search and saved views; the sector switcher, the All sectors view and sector-limited roles.
+Evidence rules; the sector switcher, the All sectors view and sector-limited roles.
