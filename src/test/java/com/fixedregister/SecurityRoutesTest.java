@@ -392,9 +392,7 @@ class SecurityRoutesTest {
     @Order(1)
     void onlyHealthIsOpenOnTheActuator() {
         // exposed over the web: health and info (management.endpoints.web.exposure.include); info needs a token
-        Set<String> exposed = new TreeSet<>();
-        actuatorEndpoints.forEach(e -> exposed.add(e.getEndpointId().toString()));
-        assertThat(exposed).containsExactlyInAnyOrder("health", "info");
+        assertThat(actuatorEndpoints.getAllRootPaths()).containsExactlyInAnyOrder("health", "info");
         // reachable without a token (200, or 503 while a component such as mail is down, as in tests)
         assertThat(api.get("/actuator/health", null).status()).isIn(200, 503);
         for (String path : List.of("/actuator", "/actuator/info", "/actuator/env", "/actuator/health/../env")) {
