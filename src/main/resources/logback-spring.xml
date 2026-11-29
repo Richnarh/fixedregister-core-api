@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging for asset-api. Levels live in application*.yml (logging.level.*); this file only decides where lines go
+  and how they look.
+
+  local (and any profile other than staging/prod, so the tests too):
+      coloured console lines with [requestId orgId userId].
+  staging, prod:
+      - stdout for journald (systemd): plain lines with a syslog priority prefix (<3> error ... <7> debug), so
+        `journalctl -u asset-api -p warning` works; no timestamp, journald adds it.
+      - a rotated JSON file, ${LOG_PATH}/asset-api.json (logstash format, one object per line, MDC fields
+        requestId, orgId and userId at the top level). Rotation: daily and by size, gzip, retention from
+        logging.logback.rollingpolicy.* in the profile's yml.
+
+  Never log passwords, tokens, codes or personal data (spec): use com.fixedregister.utils.LogMasks.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <conversionRule conversionWord="syslogPriority" class="com.fixedregister.config.logging.SyslogPriorityConverter"/>
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="asset-api"/>
+
+    <!-- requestId | orgId | userId; empty parts stay empty so the columns line up -->
+    <property name="MDC_PATTERN" value="[%X{requestId:-}|%X{orgId:-}|%X{userId:-}]"/>
+
+    <springProfile name="!(staging | prod)">
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>%clr(%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX}){faint} %clr(%5p) %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(${MDC_PATTERN}){magenta} %clr(:){faint} %m%n%wEx</pattern>
+                <charset>${CONSOLE_LOG_CHARSET}</charset>
+            </encoder>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="staging | prod">
+        <property name="LOG_DIR" value="${LOG_PATH:-/var/log/asset-api}"/>
+
+        <appender name="JOURNAL" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <!-- one line per event: systemd reads the priority prefix per line, so the exception is folded onto
+                     it (type, message and the first frames); the full stack trace is in the JSON file -->
+                <pattern>%syslogPriority%5p [%t] %logger{39} ${MDC_PATTERN} : %m%replace( %ex{5}){'\s*[\r\n]+\s*', ' | '}%nopex%n</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+
+        <appender name="JSON_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+            <file>${LOG_DIR}/${APP_NAME}.json</file>
+            <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+                <format>logstash</format>
+                <charset>UTF-8</charset>
+            </encoder>
+            <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+                <fileNamePattern>${LOG_DIR}/${APP_NAME}.%d{yyyy-MM-dd}.%i.json.gz</fileNamePattern>
+                <maxFileSize>${LOGBACK_ROLLINGPOLICY_MAX_FILE_SIZE:-100MB}</maxFileSize>
+                <maxHistory>${LOGBACK_ROLLINGPOLICY_MAX_HISTORY:-30}</maxHistory>
+                <totalSizeCap>${LOGBACK_ROLLINGPOLICY_TOTAL_SIZE_CAP:-5GB}</totalSizeCap>
+                <cleanHistoryOnStart>true</cleanHistoryOnStart>
+            </rollingPolicy>
+        </appender>
+
+        <!-- the request thread never waits on the disk; nothing is dropped (discardingThreshold 0, neverBlock false) -->
+        <appender name="ASYNC_JSON_FILE" class="ch.qos.logback.classic.AsyncAppender">
+            <appender-ref ref="JSON_FILE"/>
+            <queueSize>8192</queueSize>
+            <discardingThreshold>0</discardingThreshold>
+            <neverBlock>false</neverBlock>
+            <includeCallerData>false</includeCallerData>
+        </appender>
+
+        <root level="INFO">
+            <appender-ref ref="JOURNAL"/>
+            <appender-ref ref="ASYNC_JSON_FILE"/>
+        </root>
+    </springProfile>
+</configuration>

@@ -90,7 +90,7 @@ public class PlatformAuthService implements ApplicationRunner {
             if (existing != null && existing == 0) {
                 jdbc.update("INSERT INTO platform_admin (id, email, password_hash, status, created_at) VALUES (?, ?, ?, 'ACTIVE', now())",
                         JavaUtils.genId(), bootstrapEmail, passwords.encode(bootstrapPassword));
-                log.info("Platform admin {} created; the authenticator is set up at the first sign-in", bootstrapEmail);
+                log.info("Platform admin {} created; the authenticator is set up at the first sign-in", com.fixedregister.utils.LogMasks.email(bootstrapEmail));
             }
             return null;
         });

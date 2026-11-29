@@ -2,6 +2,7 @@ package com.fixedregister.config;
 
 import com.fixedregister.access.application.MembershipGuard;
 import com.fixedregister.access.application.PermissionCatalog;
+import com.fixedregister.config.logging.LogContext;
 import com.fixedregister.identity.application.JwtService;
 import com.fixedregister.utils.ApiResponse;
 import com.fixedregister.utils.RequestContext;
@@ -108,6 +109,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
         authenticate(ctx);
+        // every later log line of this request carries orgId and userId (cleared by RequestLogFilter)
+        LogContext.bind(ctx);
         String denial = membershipGuard.denialFor(ctx);
         if (denial != null) {
             SecurityContextHolder.clearContext();

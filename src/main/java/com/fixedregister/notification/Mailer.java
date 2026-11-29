@@ -137,7 +137,7 @@ public class Mailer {
                 send.run();
             } catch (RuntimeException e) {
                 // after commit: the change is saved, so a mail failure must not turn the response into an error
-                log.warn("Email could not be sent ({}): {}", e instanceof EmailSendException ? "send" : e.getClass().getSimpleName(), e.getMessage());
+                log.warn("Email could not be sent ({}): {}", e instanceof EmailSendException ? "send" : e.getClass().getSimpleName(), com.fixedregister.utils.LogMasks.safe(e.getMessage()));
             }
         });
         if (TransactionSynchronizationManager.isSynchronizationActive()) {

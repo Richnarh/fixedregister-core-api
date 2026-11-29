@@ -33,7 +33,9 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(ApiError.class)
     public ResponseEntity<ApiResponse<Object>> handleApiError(ApiError ex) {
-        logger.warn("API Error: status={}, message={}, details={}", ex.getStatus(), ex.getMessage(), ex.getDetails());
+        // some messages name a person ("This invitation is for ..."): addresses masked
+        logger.warn("API Error: status={}, message={}, details={}", ex.getStatus(),
+                com.fixedregister.utils.LogMasks.safe(ex.getMessage()), ex.getDetails());
         ResponseEntity<ApiResponse<Object>> response = buildErrorResponse(ex.getMessage(), ex.getStatus(), ex.getDetails(), null);
         if (ex instanceof RateLimited limited) {
             return ResponseEntity.status(response.getStatusCode())
@@ -68,7 +70,8 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Object>> handleDatabaseConstraint(DataIntegrityViolationException ex) {
-        logger.error("Database constraint violation: {}", ex.getMessage());
+        // the driver's message quotes the conflicting values (personal data): log the constraint only
+        logger.warn("Database constraint violation: {}", constraintOf(ex));
         return buildErrorResponse(ERROR_CONFIGS.get(DataIntegrityViolationException.class));
     }
 
@@ -87,14 +90,15 @@ public class ApiExceptionHandler {
     /** A query or path value of the wrong shape, e.g. {@code ?from=garbage}. */
     @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Object>> handleTypeMismatch(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
-        logger.warn("Bad parameter {}: {}", ex.getName(), ex.getValue());
+        logger.warn("Bad parameter {}", ex.getName());
         return buildErrorResponse("'" + ex.getName() + "' is not valid. Dates look like 2026-11-11.", HttpStatus.BAD_REQUEST, null, null);
     }
 
     /** A body that isn't valid JSON for the endpoint, e.g. a date that can't be read. */
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Object>> handleUnreadableBody(org.springframework.http.converter.HttpMessageNotReadableException ex) {
-        logger.warn("Unreadable request body: {}", ex.getMessage());
+        // the parser's message can quote the body (a password sent as the wrong type): log the cause type only
+        logger.warn("Unreadable request body ({})", ex.getMostSpecificCause().getClass().getSimpleName());
         return buildErrorResponse("The request could not be read. Check the values sent (dates look like 2026-11-11).", HttpStatus.BAD_REQUEST, null, null);
     }
 
@@ -116,6 +120,16 @@ public class ApiExceptionHandler {
         }
         logger.error("Unhandled exception: {}", ex.getMessage(), ex);
         return buildErrorResponse(ERROR_CONFIGS.get(Exception.class));
+    }
+
+    /** The violated constraint's name when Hibernate knows it, else the cause's type. */
+    static String constraintOf(DataIntegrityViolationException ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException cve && cve.getConstraintName() != null) {
+                return cve.getConstraintName();
+            }
+        }
+        return ex.getMostSpecificCause().getClass().getSimpleName();
     }
 
     private Map<String, String> extractFieldErrors(Exception ex) {

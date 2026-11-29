@@ -8,6 +8,13 @@ User=assetapi
 EnvironmentFile=/etc/asset-api/env
 ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/asset-api/asset-api.jar --spring.profiles.active=prod
 Restart=on-failure
+# stdout goes to journald (journalctl -u asset-api; lines carry a <N> priority prefix, so -p warning works);
+# the rotated JSON log is /var/log/asset-api/asset-api.json, a directory systemd creates for User=assetapi
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=asset-api
+LogsDirectory=asset-api
+LogsDirectoryMode=0750
 SuccessExitStatus=143
 
 [Install]

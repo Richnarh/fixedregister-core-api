@@ -14,7 +14,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 import java.io.UnsupportedEncodingException;
-import java.util.Arrays;
+import com.fixedregister.utils.LogMasks;
 import java.util.Map;
 import java.util.UUID;
 
@@ -101,7 +101,7 @@ public class EmailService {
             try {
                 return api.send(data, fromAddress, fromName);
             } catch (EmailSendException e) {
-                log.warn("Email to {} failed ({}): {}", Arrays.toString(data.getTo()), e.retryable ? "retryable" : "permanent", e.getMessage());
+                log.warn("Email to {} failed ({}): {}", LogMasks.emails(data.getTo()), e.retryable ? "retryable" : "permanent", LogMasks.safe(e.getMessage()));
                 throw e;
             }
         }
@@ -177,19 +177,12 @@ public class EmailService {
         String own = data.getReplyTo();
         if (own != null && !own.isBlank()) {
             if (validAddress(own)) return own.trim();
-            log.warn("Email \"{}\": Reply-To '{}' is not a valid address; using the default", forLog(data.getSubject()), forLog(own));
+            log.warn("Email \"{}\": Reply-To '{}' is not a valid address; using the default", LogMasks.safe(data.getSubject()), LogMasks.safe(own));
         }
         if (defaultReplyTo == null || defaultReplyTo.isBlank()) return null;
         if (validAddress(defaultReplyTo)) return defaultReplyTo.trim();
-        log.warn("fixedregister.mail.reply-to (MAIL_REPLY_TO) '{}' is not a valid address; sending without Reply-To", forLog(defaultReplyTo));
+        log.warn("fixedregister.mail.reply-to (MAIL_REPLY_TO) '{}' is not a valid address; sending without Reply-To", LogMasks.safe(defaultReplyTo));
         return null;
-    }
-
-    /** A value safe for one log line: control characters (CR/LF could forge entries) shown as '?', capped at 200. */
-    private static String forLog(String s) {
-        if (s == null) return null;
-        String clean = s.replaceAll("\\p{Cntrl}", "?");
-        return clean.length() > 200 ? clean.substring(0, 200) + "…" : clean;
     }
 
     /** One plain address (no display name, no list), strictly parsed. */
@@ -206,7 +199,7 @@ public class EmailService {
     }
 
     private static EmailSendException failure(EmailPram data, Exception e, boolean retryable) {
-        log.warn("Email to {} failed ({}): {}", Arrays.toString(data.getTo()), retryable ? "retryable" : "permanent", e.getMessage());
+        log.warn("Email to {} failed ({}): {}", LogMasks.emails(data.getTo()), retryable ? "retryable" : "permanent", LogMasks.safe(e.getMessage()));
         return new EmailSendException("Failed to send email: " + e.getMessage(), retryable, e);
     }
 }

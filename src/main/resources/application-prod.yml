@@ -16,3 +16,21 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+logging:
+  # the JSON file goes here (asset-api.json); systemd's LogsDirectory=asset-api creates /var/log/asset-api
+  file:
+    path: ${LOG_PATH:/var/log/asset-api}
+  level:
+    # INFO only; raise one logger at a time with LOGGING_LEVEL_COM_FIXEDREGISTER_<PACKAGE>=DEBUG
+    com.fixedregister: INFO
+  logback:
+    rollingpolicy:
+      # a new file each day and at 100 MB, gzipped; kept 30 days, at most 5GB in all
+      max-file-size: 100MB
+      max-history: 30
+      total-size-cap: 5GB
+  structured:
+    json:
+      add:
+        environment: prod

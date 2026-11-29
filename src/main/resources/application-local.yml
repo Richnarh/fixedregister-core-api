@@ -26,3 +26,5 @@ sms:
 logging:
   level:
     com.fixedregister: DEBUG
+    # uncomment to see the SQL Hibernate sends (statements only, no values)
+    # org.hibernate.SQL: DEBUG

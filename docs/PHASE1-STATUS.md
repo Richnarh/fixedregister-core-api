@@ -21,11 +21,12 @@ Deviations made on purpose are listed at the end.
 
 ### Repositories, tooling, environments, CI and deployment
 - Done: Maven wrapper, Java 25, Spring Boot 4, profiles `local` / `staging` / `prod`, secrets from environment variables only, systemd unit (`deploy/`), CI build + test + staging deploy job, database roles script (`scripts/db/create-roles.sql`).
-- Not started: Nginx config, server set-up, JSON log file and journald set-up, backups, the web repository and its CI.
+- Done also: logging (`logback-spring.xml`): staging and production write to journald (stdout with a syslog priority prefix, so `journalctl -p warning` works) and to a rotated JSON file `/var/log/asset-api/asset-api.json` (logstash format; daily and at 100 MB, gzipped, kept 14 days / 2 GB in staging and 30 days / 5 GB in production; `LOG_PATH` to move it; the unit's `LogsDirectory=` creates the folder). Locally, coloured console lines.
+- Not started: Nginx config, server set-up, backups, the web repository and its CI.
 
 ### Backend structure and conventions
 - Done: modules `identity`, `organisation`, `access`, `audit`, `notification`, `reference` with api / application / domain layers; UUID v7 ids; base columns; timestamptz in UTC; `/api/v1`; 404 for other organisations' ids; `version` → 409 `VERSION_CONFLICT`; springdoc OpenAPI.
-- Partial: logs carry `requestId` (MDC) but are not JSON yet and have no orgId/userId.
+- Done: every log line carries `requestId`, `orgId` and `userId` (MDC; the last two only from a verified access token, cleared when the request ends), one access line per request (method, path, status, ms; never the query string; logger `com.fixedregister.http`); no secrets or personal data: recipient addresses masked (`LogMasks`), database constraint errors log the constraint name only, unreadable bodies and bad parameters log no values (`LoggingTest`). Codes are logged only with `notification.log-codes` (local).
 - Done also: `Idempotency-Key` on the create endpoints (`POST /branches`, `/invitations`, `/organisation/verification`; opt-in so no secret-bearing response is ever stored; success and 400/404/422 responses kept 24 hours per organisation and person, never one that sets a cookie; a repeat replays the response with `Idempotency-Replayed: true`, a different request with the same key is 422, a repeat while the first runs is 409); the storage module (Bluekios `ObjectStorage`, `S3Storage` with SigV4 for Cloudflare R2 or S3, and a local disk store that signs its own upload and download links), with uploads under `org/<id>/<area>/incoming/` and checks on confirm (the organisation's prefix, presence, size, and the file signature) before the bytes are copied to a final key no upload link can write.
 - Not started: Spring Modulith / ArchUnit module tests, MapStruct (see deviations).
 
