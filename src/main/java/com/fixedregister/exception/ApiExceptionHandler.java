@@ -36,7 +36,7 @@ public class ApiExceptionHandler {
         // some messages name a person ("This invitation is for ..."): addresses masked
         logger.warn("API Error: status={}, message={}, details={}", ex.getStatus(),
                 com.fixedregister.utils.LogMasks.safe(ex.getMessage()), ex.getDetails());
-        ResponseEntity<ApiResponse<Object>> response = buildErrorResponse(ex.getMessage(), ex.getStatus(), ex.getDetails(), null);
+        ResponseEntity<ApiResponse<Object>> response = buildErrorResponse(ex.getMessage(), ex.getStatus(), ex.getDetails(), ex.getData());
         if (ex instanceof RateLimited limited) {
             return ResponseEntity.status(response.getStatusCode())
                     .header(org.springframework.http.HttpHeaders.RETRY_AFTER, Long.toString(limited.getRetryAfterSeconds()))

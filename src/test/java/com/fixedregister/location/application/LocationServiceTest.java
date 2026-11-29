@@ -28,7 +28,8 @@ class LocationServiceTest {
     CrudService cs = mock(CrudService.class, RETURNS_DEEP_STUBS);
     AccessService access = mock(AccessService.class);
     BranchService branches = mock(BranchService.class);
-    LocationService service = new LocationService(cs, access, branches, mock(OrgCounters.class), mock(AuditService.class));
+    LocationService service = new LocationService(cs, access, branches, mock(OrgCounters.class), mock(AuditService.class),
+            List.of());
 
     UUID east = UUID.randomUUID();
     UUID west = UUID.randomUUID();

@@ -1,0 +1,496 @@
+package com.fixedregister.asset.application;
+
+import com.fixedregister.access.application.AccessService;
+import com.fixedregister.access.application.BranchScope;
+import com.fixedregister.access.application.MemberService;
+import com.fixedregister.asset.domain.Asset;
+import com.fixedregister.catalogue.application.CategoryService;
+import com.fixedregister.catalogue.application.FieldRules;
+import com.fixedregister.catalogue.domain.AssetCategory;
+import com.fixedregister.catalogue.domain.OrganisationSector;
+import com.fixedregister.config.Auditor;
+import com.fixedregister.exception.ApiError;
+import com.fixedregister.factory.CrudService;
+import com.fixedregister.factory.Pagination;
+import com.fixedregister.factory.QueryBuilder;
+import com.fixedregister.location.application.LocationService;
+import com.fixedregister.organisation.application.BranchService;
+import com.fixedregister.organisation.domain.Branch;
+import com.fixedregister.records.PagedResult;
+import com.fixedregister.utils.AppTime;
+import com.fixedregister.utils.CurrentUser;
+import com.fixedregister.utils.JavaUtils;
+import com.fixedregister.utils.RequestContext;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+/**
+ * The asset register. An asset is read and changed only when its branch is within reach (404 otherwise, never 403).
+ * Its {@code attributes} are checked against the fields of its category ({@link FieldRules}). Every registration and
+ * edit appends an event to the asset's ledger ({@code asset_event}) in the same transaction as the asset row, so the
+ * history and the current state never disagree.
+ */
+@Service
+@Transactional(readOnly = true, noRollbackFor = ApiError.class)
+public class AssetService {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** Values a PATCH may clear by naming them in {@code clear}. */
+    static final Set<String> CLEARABLE = Set.of("locationId", "custodianMembershipId", "code", "tagCode", "description", "acquiredCondition",
+            "currentCondition", "acquisitionDate", "acquisitionCost", "supplier", "invoiceNumber");
+
+    private final CrudService cs;
+    private final AccessService access;
+    private final BranchService branches;
+    private final LocationService locations;
+    private final MemberService members;
+    private final CategoryService categories;
+
+    public AssetService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
+                        MemberService members, CategoryService categories) {
+        this.cs = cs;
+        this.access = access;
+        this.branches = branches;
+        this.locations = locations;
+        this.members = members;
+        this.categories = categories;
+    }
+
+    public record AssetView(UUID id, String sectorCode, UUID categoryId, String categoryName, UUID branchId, String branchName,
+                            UUID locationId, UUID custodianMembershipId, String code, String tagCode, String name,
+                            String description, Asset.Status status, Asset.Condition acquiredCondition,
+                            Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
+                            String currency, String supplier, String invoiceNumber, JsonNode attributes,
+                            OffsetDateTime createdAt, OffsetDateTime updatedAt,
+                            long version) {
+    }
+
+    /** {@code branchId} may be left out when the person reaches only one open branch. */
+    public record NewAsset(UUID categoryId, UUID branchId, UUID locationId, UUID custodianMembershipId, String code, String tagCode,
+                           String name,
+                           String description, Asset.Status status, Asset.Condition acquiredCondition,
+                           Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
+                           String currency, String supplier, String invoiceNumber, JsonNode attributes) {
+    }
+
+    /**
+     * Only the values sent change; {@code clear} names values to empty (see {@link #CLEARABLE}). {@code attributes}
+     * replaces the whole object. The branch is not changed here (a transfer is its own workflow).
+     */
+    public record AssetChange(Long version, UUID categoryId, UUID locationId, UUID custodianMembershipId, String code,
+                              String tagCode, String name,
+                              String description, Asset.Status status, Asset.Condition acquiredCondition,
+                              Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
+                              String supplier, String invoiceNumber, JsonNode attributes, List<String> clear) {
+    }
+
+    public record EventView(UUID id, int seq, String type, OffsetDateTime occurredAt, String actorType, UUID actorId,
+                            String actorEmail, JsonNode data) {
+    }
+
+    // ---- reading
+
+    /** A page of reachable assets; {@code categoryId} includes the categories below it. */
+    public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
+                                       String search) {
+        BranchScope scope = access.scope();
+        List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
+        if (branchId != null) reachableBranch(branchId);
+        List<UUID> categoryIds = categoryId == null ? null : subtree(categoryId);
+        Pagination<Asset> pagination = new Pagination<>(Asset.class, cs);
+        PagedResult<Asset> page = pagination.page(pageable, qb -> {
+            qb.whereIsNull(Asset._deletedAt);
+            if (reachable != null) qb.andWhereIn(Asset._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
+            if (branchId != null) qb.andWhere(Asset._branchId, branchId);
+            if (sector != null && !sector.isBlank()) qb.andWhere(Asset._sectorCode, sector.trim().toUpperCase(Locale.ROOT));
+            if (categoryIds != null) qb.andWhereIn(Asset._categoryId, categoryIds);
+            if (status != null) qb.andWhere(Asset._status, status);
+            String q = JavaUtils.trimToNull(search);
+            if (q != null) {
+                qb.and().begin().whereLikeIgnoreCase(Asset._name, q).orWhereLikeIgnoreCase(Asset._code, q)
+                        .orWhereLikeIgnoreCase(Asset._tagCode, q).end();
+            }
+            if (!pageable.getSort().isSorted()) qb.orderByDesc(Asset._createdAt).thenByAsc(Asset._id);
+        });
+        Names names = names(page.pageResult());
+        return pagination.map(page, a -> view(a, names));
+    }
+
+    public AssetView get(UUID id) {
+        Asset asset = reachable(id);
+        return view(asset, names(List.of(asset)));
+    }
+
+    /** The asset's history, oldest first. */
+    public List<EventView> events(UUID id) {
+        Asset asset = reachable(id);
+        return cs.sql("""
+                        SELECT id, seq, event_type, occurred_at, actor_type, actor_id, actor_email, CAST(data AS text) AS data
+                        FROM asset_event WHERE asset_id = :asset ORDER BY seq""")
+                .param("asset", asset.getId())
+                .list(r -> new EventView((UUID) r.get("id"), r.getInt("seq"), r.getString("event_type"),
+                        toOffset(r.get("occurred_at")), r.getString("actor_type"), (UUID) r.get("actor_id"),
+                        r.getString("actor_email"), JSON.readTree(r.getString("data"))));
+    }
+
+    // ---- writing
+
+    /**
+     * Registers an asset and writes its REGISTERED event. 404 {@code CATEGORY_NOT_FOUND}, {@code BRANCH_NOT_FOUND},
+     * {@code LOCATION_NOT_FOUND}, {@code NOT_FOUND} (custodian); 400 {@code ATTRIBUTES_INVALID} (errors by field in
+     * {@code data}), {@code BRANCH_REQUIRED}, {@code LOCATION_BRANCH_MISMATCH}, {@code CATEGORY_HIDDEN},
+     * {@code CUSTODIAN_INACTIVE}; 409 {@code SECTOR_INACTIVE}, {@code BRANCH_CLOSED}, {@code LOCATION_CLOSED},
+     * {@code ASSET_CODE_TAKEN}, {@code TAG_CODE_TAKEN}.
+     */
+    @Transactional
+    public AssetView create(NewAsset in) {
+        if (in.categoryId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the asset's category.", "CATEGORY_REQUIRED");
+        AssetCategory category = category(in.categoryId());
+        if (category.isHidden()) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "This category is hidden: new assets cannot be registered in it.", "CATEGORY_HIDDEN");
+        }
+        requireSectorActive(category.getSectorCode());
+        Branch branch = reachableBranch(AssetRules.pickBranch(in.branchId(), openReachableBranches()));
+        if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
+
+        Asset a = new Asset();
+        a.setId(JavaUtils.genId());
+        a.setOrganisationId(CurrentUser.organisationId());
+        a.setSectorCode(category.getSectorCode());
+        a.setCategoryId(category.getId());
+        a.setBranchId(branch.getId());
+        if (in.locationId() != null) a.setLocationId(location(in.locationId(), branch.getId()));
+        if (in.custodianMembershipId() != null) a.setCustodianMembershipId(custodian(in.custodianMembershipId()));
+        a.setCode(AssetRules.code(in.code()));
+        a.setTagCode(AssetRules.code(in.tagCode()));
+        a.setName(AssetRules.name(in.name()));
+        a.setDescription(JavaUtils.trimToNull(in.description()));
+        a.setStatus(in.status() == null ? Asset.Status.IN_USE : AssetRules.settableStatus(in.status()));
+        a.setAcquiredCondition(in.acquiredCondition());
+        a.setCurrentCondition(in.currentCondition() != null ? in.currentCondition() : in.acquiredCondition());
+        a.setAcquisitionDate(in.acquisitionDate());
+        a.setAcquisitionCost(cost(in.acquisitionCost()));
+        if (in.currency() != null) a.setCurrency(currency(in.currency()));
+        a.setSupplier(JavaUtils.trimToNull(in.supplier()));
+        a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
+        a.setAttributes(JSON.writeValueAsString(attributes(category, in.attributes())));
+        requireCodeFree(a.getCode(), null);
+        requireTagFree(a.getTagCode(), null);
+        save(a);
+        appendEvent(a, "REGISTERED", withoutNulls(snapshot(a)));
+        return get(a.getId());
+    }
+
+    /** Changes an asset and writes an UPDATED event with what changed (none when nothing did). */
+    @Transactional
+    public AssetView update(UUID id, AssetChange in) {
+        Asset a = reachable(id);
+        if (in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
+        if (in.version() != a.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
+        }
+        AssetRules.requireEditable(a);
+        Map<String, Object> before = snapshot(a);
+        Set<String> clear = new HashSet<>(in.clear() == null ? List.of() : in.clear());
+        for (String name : clear) {
+            if (!CLEARABLE.contains(name)) throw new ApiError(HttpStatus.BAD_REQUEST, name + " cannot be cleared.", "CLEAR_NOT_ALLOWED");
+        }
+
+        AssetCategory category = null;
+        if (in.categoryId() != null && !in.categoryId().equals(a.getCategoryId())) {
+            category = category(in.categoryId());
+            if (!category.getSectorCode().equals(a.getSectorCode())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "The new category must be of the asset's sector.", "CATEGORY_SECTOR_MISMATCH");
+            }
+            if (category.isHidden()) throw new ApiError(HttpStatus.BAD_REQUEST, "This category is hidden.", "CATEGORY_HIDDEN");
+            a.setCategoryId(category.getId());
+        }
+        if (in.locationId() != null) a.setLocationId(location(in.locationId(), a.getBranchId()));
+        if (in.custodianMembershipId() != null) a.setCustodianMembershipId(custodian(in.custodianMembershipId()));
+        if (in.code() != null) a.setCode(AssetRules.code(in.code()));
+        if (in.tagCode() != null) a.setTagCode(AssetRules.code(in.tagCode()));
+        if (in.name() != null) a.setName(AssetRules.name(in.name()));
+        if (in.description() != null) a.setDescription(JavaUtils.trimToNull(in.description()));
+        if (in.status() != null) a.setStatus(AssetRules.settableStatus(in.status()));
+        if (in.acquiredCondition() != null) a.setAcquiredCondition(in.acquiredCondition());
+        if (in.currentCondition() != null) a.setCurrentCondition(in.currentCondition());
+        if (in.acquisitionDate() != null) a.setAcquisitionDate(in.acquisitionDate());
+        if (in.acquisitionCost() != null) a.setAcquisitionCost(cost(in.acquisitionCost()));
+        if (in.supplier() != null) a.setSupplier(JavaUtils.trimToNull(in.supplier()));
+        if (in.invoiceNumber() != null) a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
+        if (clear.contains("locationId")) a.setLocationId(null);
+        if (clear.contains("custodianMembershipId")) a.setCustodianMembershipId(null);
+        if (clear.contains("code")) a.setCode(null);
+        if (clear.contains("tagCode")) a.setTagCode(null);
+        if (clear.contains("description")) a.setDescription(null);
+        if (clear.contains("acquiredCondition")) a.setAcquiredCondition(null);
+        if (clear.contains("currentCondition")) a.setCurrentCondition(null);
+        if (clear.contains("acquisitionDate")) a.setAcquisitionDate(null);
+        if (clear.contains("acquisitionCost")) a.setAcquisitionCost(null);
+        if (clear.contains("supplier")) a.setSupplier(null);
+        if (clear.contains("invoiceNumber")) a.setInvoiceNumber(null);
+        // the attributes are checked again when they or the category change
+        if (in.attributes() != null || category != null) {
+            JsonNode stored = JSON.readTree(a.getAttributes());
+            JsonNode values = in.attributes() != null ? in.attributes() : stored;
+            ObjectNode checked = attributes(category != null ? category : category(a.getCategoryId()), values);
+            // the jsonb column reads back with its own spacing: write only a real change, or an edit that changes nothing
+            // would still bump the version without an event
+            if (!checked.equals(stored)) a.setAttributes(JSON.writeValueAsString(checked));
+        }
+        requireCodeFree(a.getCode(), a.getId());
+        requireTagFree(a.getTagCode(), a.getId());
+
+        Map<String, List<Object>> changes = AssetRules.diff(before, snapshot(a));
+        if (changes.isEmpty()) return get(a.getId());
+        save(a);
+        appendEvent(a, "UPDATED", new LinkedHashMap<>(changes));
+        return get(a.getId());
+    }
+
+    // ---- helpers
+
+    private void save(Asset a) {
+        try {
+            cs.save(a);
+            cs.flush();
+        } catch (org.hibernate.exception.ConstraintViolationException e) {
+            if (e.getConstraintName() != null && e.getConstraintName().contains("uq_asset_code")) throw codeTaken(a.getCode());
+            if (e.getConstraintName() != null && e.getConstraintName().contains("uq_asset_tag_code")) throw tagTaken(a.getTagCode());
+            throw e;
+        }
+    }
+
+    private void appendEvent(Asset a, String type, Map<String, ?> data) {
+        Integer last = cs.sql("SELECT max(seq) FROM asset_event WHERE asset_id = :asset").param("asset", a.getId()).scalar(Integer.class);
+        boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
+        OffsetDateTime now = AppTime.now();
+        cs.sql("""
+                        INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, occurred_at, actor_type, actor_id,
+                                                 actor_email, data, created_at, created_by)
+                        VALUES (:id, :org, :asset, :seq, :type, :at, :actorType, CAST(:actorId AS uuid), :email,
+                                CAST(:data AS jsonb), :at, :email)""")
+                .param("id", JavaUtils.genId())
+                .param("org", a.getOrganisationId())
+                .param("asset", a.getId())
+                .param("seq", AssetRules.nextSeq(last))
+                .param("type", type)
+                .param("at", now)
+                .param("actorType", support ? "PLATFORM_ADMIN" : "USER")
+                .param("actorId", support ? null : CurrentUser.id().toString())
+                .param("email", Auditor.current())
+                .param("data", JSON.writeValueAsString(data))
+                .update();
+    }
+
+    /** The asset as the ledger records it: plain values, one entry per attribute ({@code attributes.<key>}). */
+    static Map<String, Object> snapshot(Asset a) {
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("sectorCode", a.getSectorCode());
+        s.put("categoryId", str(a.getCategoryId()));
+        s.put("branchId", str(a.getBranchId()));
+        s.put("locationId", str(a.getLocationId()));
+        s.put("custodianMembershipId", str(a.getCustodianMembershipId()));
+        s.put("code", a.getCode());
+        s.put("tagCode", a.getTagCode());
+        s.put("name", a.getName());
+        s.put("description", a.getDescription());
+        s.put("status", a.getStatus() == null ? null : a.getStatus().name());
+        s.put("acquiredCondition", a.getAcquiredCondition() == null ? null : a.getAcquiredCondition().name());
+        s.put("currentCondition", a.getCurrentCondition() == null ? null : a.getCurrentCondition().name());
+        s.put("acquisitionDate", a.getAcquisitionDate() == null ? null : a.getAcquisitionDate().toString());
+        s.put("acquisitionCost", a.getAcquisitionCost());
+        s.put("currency", a.getCurrency());
+        s.put("supplier", a.getSupplier());
+        s.put("invoiceNumber", a.getInvoiceNumber());
+        JsonNode attributes = JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes());
+        for (String key : new TreeSet<>(attributes.propertyNames())) s.put("attributes." + key, attributes.get(key));
+        return s;
+    }
+
+    static Map<String, Object> withoutNulls(Map<String, Object> snapshot) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        snapshot.forEach((k, v) -> {
+            if (v != null) out.put(k, v);
+        });
+        return out;
+    }
+
+    private ObjectNode attributes(AssetCategory category, JsonNode values) {
+        List<FieldRules.Spec> specs = categories.fields(category.getSectorCode(), category.getId()).stream()
+                .filter(f -> !f.hidden())
+                .map(f -> new FieldRules.Spec(f.key(), f.label(), f.type(), f.required(), options(f.options()), f.validation()))
+                .toList();
+        FieldRules.Result result = FieldRules.checkValues(specs, values);
+        if (!result.valid()) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Some fields are not filled in correctly.", "ATTRIBUTES_INVALID", result.errors());
+        }
+        return result.attributes();
+    }
+
+    private static List<String> options(JsonNode options) {
+        List<String> out = new ArrayList<>();
+        if (options != null) options.forEach(o -> out.add(o.asString()));
+        return out;
+    }
+
+    private Asset reachable(UUID id) {
+        Asset a = Asset.query(cs.getEm()).where(Asset._id, id).andWhereIsNull(Asset._deletedAt).execute();
+        if (a == null) throw notFound();
+        Branch branch = cs.findById(Branch.class, a.getBranchId()).orElse(null);
+        if (branch == null || !access.scope().reaches(branch.getPath())) throw notFound();
+        return a;
+    }
+
+    private Branch reachableBranch(UUID id) {
+        Branch branch = cs.findById(Branch.class, id).orElse(null);
+        if (branch == null || !access.scope().reaches(branch.getPath())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+        }
+        return branch;
+    }
+
+    private List<UUID> openReachableBranches() {
+        BranchScope scope = access.scope();
+        QueryBuilder<Branch> q = Branch.query(cs.getEm()).where(Branch._status, Branch.Status.ACTIVE).andWhereIsNull(Branch._deletedAt);
+        if (!scope.all()) {
+            List<UUID> ids = branches.reachableIds(scope);
+            if (ids.isEmpty()) return List.of();
+            q.andWhereIn(Branch._id, ids);
+        }
+        return q.list().stream().map(Branch::getId).toList();
+    }
+
+    private UUID location(UUID locationId, UUID branchId) {
+        LocationService.LocationRef ref = locations.requireUnderBranch(locationId, branchId);
+        if (!ref.active()) throw new ApiError(HttpStatus.CONFLICT, "This location is closed.", "LOCATION_CLOSED");
+        return ref.id();
+    }
+
+    private UUID custodian(UUID membershipId) {
+        var member = members.get(membershipId);
+        if (!"ACTIVE".equals(member.status())) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The custodian must be an active member.", "CUSTODIAN_INACTIVE");
+        }
+        return member.id();
+    }
+
+    private AssetCategory category(UUID id) {
+        AssetCategory c = AssetCategory.query(cs.getEm()).where(AssetCategory._id, id).andWhereIsNull(AssetCategory._deletedAt).execute();
+        if (c == null) throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
+        return c;
+    }
+
+    /** The category and every category below it. */
+    private List<UUID> subtree(UUID categoryId) {
+        AssetCategory root = category(categoryId);
+        return AssetCategory.query(cs.getEm()).where(AssetCategory._sectorCode, root.getSectorCode()).list().stream()
+                .filter(c -> c.getPath().equals(root.getPath()) || c.getPath().startsWith(root.getPath() + "."))
+                .map(AssetCategory::getId).toList();
+    }
+
+    private void requireSectorActive(String sectorCode) {
+        OrganisationSector s = OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, sectorCode)
+                .andWhereIsNull(OrganisationSector._deletedAt).execute();
+        if (s == null || !(s.getStatus() == OrganisationSector.Status.TRIAL || s.getStatus() == OrganisationSector.Status.ACTIVE)) {
+            throw new ApiError(HttpStatus.CONFLICT, "This sector is not active for the organisation.", "SECTOR_INACTIVE");
+        }
+    }
+
+    private void requireCodeFree(String code, UUID self) {
+        if (code == null) return;
+        boolean taken = cs.sql("""
+                        SELECT count(*) FROM asset WHERE organisation_id = :org AND lower(code) = lower(:code)
+                        AND deleted_at IS NULL AND (CAST(:self AS uuid) IS NULL OR id <> CAST(:self AS uuid))""")
+                .param("org", CurrentUser.organisationId())
+                .param("code", code)
+                .param("self", self == null ? null : self.toString())
+                .scalar(Long.class) > 0;
+        if (taken) throw codeTaken(code);
+    }
+
+    private void requireTagFree(String tag, UUID self) {
+        if (tag == null) return;
+        boolean taken = cs.sql("""
+                        SELECT count(*) FROM asset WHERE organisation_id = :org AND lower(tag_code) = lower(:tag)
+                        AND deleted_at IS NULL AND (CAST(:self AS uuid) IS NULL OR id <> CAST(:self AS uuid))""")
+                .param("org", CurrentUser.organisationId())
+                .param("tag", tag)
+                .param("self", self == null ? null : self.toString())
+                .scalar(Long.class) > 0;
+        if (taken) throw tagTaken(tag);
+    }
+
+    private static ApiError tagTaken(String tag) {
+        return new ApiError(HttpStatus.CONFLICT, "Another asset has the tag " + tag + ".", "TAG_CODE_TAKEN");
+    }
+
+    private static ApiError codeTaken(String code) {
+        return new ApiError(HttpStatus.CONFLICT, "Another asset has the code " + code + ".", "ASSET_CODE_TAKEN");
+    }
+
+    private static ApiError notFound() {
+        return new ApiError(HttpStatus.NOT_FOUND, "Asset not found", "ASSET_NOT_FOUND");
+    }
+
+    static BigDecimal cost(BigDecimal cost) {
+        if (cost == null) return null;
+        if (cost.signum() < 0 || cost.scale() > 2 || cost.precision() - cost.scale() > 12) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The cost is a positive amount with at most 2 decimals.", "COST_INVALID");
+        }
+        return cost;
+    }
+
+    static String currency(String currency) {
+        String c = currency.trim().toUpperCase(Locale.ROOT);
+        if (!c.matches("^[A-Z]{3}$")) throw new ApiError(HttpStatus.BAD_REQUEST, "A currency is a 3-letter code (GHS).", "CURRENCY_INVALID");
+        return c;
+    }
+
+    private static String str(UUID id) {
+        return id == null ? null : id.toString();
+    }
+
+    private static OffsetDateTime toOffset(Object value) {
+        if (value instanceof OffsetDateTime o) return o;
+        if (value instanceof java.time.Instant i) return i.atOffset(java.time.ZoneOffset.UTC);
+        if (value instanceof java.sql.Timestamp t) return t.toInstant().atOffset(java.time.ZoneOffset.UTC);
+        return value == null ? null : OffsetDateTime.parse(value.toString());
+    }
+
+    private record Names(Map<UUID, String> categories, Map<UUID, String> branches) {
+    }
+
+    private Names names(List<Asset> assets) {
+        Set<UUID> categoryIds = new HashSet<>();
+        Set<UUID> branchIds = new HashSet<>();
+        for (Asset a : assets) {
+            categoryIds.add(a.getCategoryId());
+            branchIds.add(a.getBranchId());
+        }
+        Map<UUID, String> c = new HashMap<>();
+        Map<UUID, String> b = new HashMap<>();
+        if (!categoryIds.isEmpty()) {
+            AssetCategory.query(cs.getEm()).whereIn(AssetCategory._id, categoryIds).list().forEach(x -> c.put(x.getId(), x.getName()));
+            Branch.query(cs.getEm()).whereIn(Branch._id, branchIds).list().forEach(x -> b.put(x.getId(), x.getName()));
+        }
+        return new Names(c, b);
+    }
+
+    private static AssetView view(Asset a, Names names) {
+        return new AssetView(a.getId(), a.getSectorCode(), a.getCategoryId(), names.categories().get(a.getCategoryId()), a.getBranchId(),
+                names.branches().get(a.getBranchId()), a.getLocationId(), a.getCustodianMembershipId(), a.getCode(), a.getTagCode(), a.getName(),
+                a.getDescription(), a.getStatus(), a.getAcquiredCondition(), a.getCurrentCondition(), a.getAcquisitionDate(),
+                a.getAcquisitionCost(), a.getCurrency(), a.getSupplier(), a.getInvoiceNumber(),
+                JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes()), a.getCreatedAt(), a.getUpdatedAt(), a.getVersion());
+    }
+}

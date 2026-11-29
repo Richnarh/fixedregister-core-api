@@ -1,0 +1,91 @@
+package com.fixedregister.asset.api;
+
+import com.fixedregister.asset.application.AssetService;
+import com.fixedregister.asset.domain.Asset;
+import com.fixedregister.factory.Pagination;
+import com.fixedregister.records.PagedResult;
+import com.fixedregister.utils.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+/** The asset register, limited to the assets of branches the membership can reach. */
+@RestController
+@NullMarked
+@Tag(name = "Assets")
+@RequestMapping("/assets")
+public class AssetController {
+    private static final int MAX_PAGE_SIZE = 100;
+    /** Sortable columns (entity properties); anything else is refused rather than passed to the query. */
+    static final Set<String> SORTABLE = Set.of("name", "code", "status", "createdAt", "updatedAt", "acquisitionDate", "acquisitionCost");
+
+    private final AssetService assets;
+
+    public AssetController(AssetService assets) {
+        this.assets = assets;
+    }
+
+    @GetMapping
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "A page of assets (?page=0&size=25&sort=name,asc&sector=&categoryId=&branchId=&status=&q=)")
+    public ResponseEntity<ApiResponse<PagedResult<AssetService.AssetView>>> list(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) @Nullable String sort, @RequestParam(required = false) @Nullable String sector,
+            @RequestParam(required = false) @Nullable UUID categoryId, @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) Asset.@Nullable Status status, @RequestParam(required = false) @Nullable String q) {
+        return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK,
+                assets.list(pageable(page, size, sort), sector, categoryId, branchId, status, q)));
+    }
+
+    @PostMapping
+    @PreAuthorize("@access.can('ASSET_CREATE')")
+    @Operation(summary = "Register an asset; branchId may be left out when you reach only one open branch")
+    public ResponseEntity<ApiResponse<AssetService.AssetView>> create(@RequestBody AssetService.NewAsset request) {
+        return new ResponseEntity<>(ApiResponse.success("Asset registered", HttpStatus.CREATED, assets.create(request)), HttpStatus.CREATED);
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "Fetch an asset")
+    public ResponseEntity<ApiResponse<AssetService.AssetView>> get(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Asset retrieved successfully", HttpStatus.OK, assets.get(id)));
+    }
+
+    @PatchMapping("/{id}")
+    @PreAuthorize("@access.can('ASSET_EDIT')")
+    @Operation(summary = "Edit an asset (send the version read; clear lists values to empty; attributes replaces the object)")
+    public ResponseEntity<ApiResponse<AssetService.AssetView>> update(@PathVariable UUID id, @RequestBody AssetService.AssetChange request) {
+        return ResponseEntity.ok(ApiResponse.success("Asset updated", HttpStatus.OK, assets.update(id, request)));
+    }
+
+    @GetMapping("/{id}/events")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "The asset's history, oldest first")
+    public ResponseEntity<ApiResponse<List<AssetService.EventView>>> events(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Events retrieved successfully", HttpStatus.OK, assets.events(id)));
+    }
+
+    static Pageable pageable(int page, int size, @Nullable String sort) {
+        Pageable pageable = Pagination.pageRequest(page, size, MAX_PAGE_SIZE);
+        if (sort == null || sort.isBlank()) return pageable;
+        String[] parts = sort.split(",");
+        String field = parts[0].trim();
+        if (!SORTABLE.contains(field)) {
+            throw new com.fixedregister.exception.ApiError(HttpStatus.BAD_REQUEST, "Cannot sort by " + field + ".", "SORT_INVALID");
+        }
+        Sort.Direction direction = parts.length > 1 && parts[1].trim().equalsIgnoreCase("desc") ? Sort.Direction.DESC : Sort.Direction.ASC;
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by(direction, field));
+    }
+}

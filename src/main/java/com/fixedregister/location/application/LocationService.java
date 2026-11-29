@@ -47,14 +47,17 @@ public class LocationService {
     private final BranchService branches;
     private final OrgCounters counters;
     private final AuditService audit;
+    /** What other modules keep in a location (the asset register); asked before closing one. */
+    private final java.util.List<LocationOccupancy> occupancy;
 
     public LocationService(CrudService cs, AccessService access, BranchService branches, OrgCounters counters,
-                           AuditService audit) {
+                           AuditService audit, java.util.List<LocationOccupancy> occupancy) {
         this.cs = cs;
         this.access = access;
         this.branches = branches;
         this.counters = counters;
         this.audit = audit;
+        this.occupancy = java.util.List.copyOf(occupancy);
     }
 
     // ---- for other modules
@@ -322,6 +325,9 @@ public class LocationService {
                 .count();
         if (openChildren > 0) {
             throw new ApiError(HttpStatus.CONFLICT, "Close or move the locations inside it first.", "LOCATION_HAS_OPEN_CHILDREN");
+        }
+        for (LocationOccupancy o : occupancy) {
+            if (o.countIn(id) > 0) throw new ApiError(HttpStatus.CONFLICT, o.blockedMessage(), o.blockedCode());
         }
         location.setStatus(Location.Status.CLOSED);
         location.setClosedAt(AppTime.now());

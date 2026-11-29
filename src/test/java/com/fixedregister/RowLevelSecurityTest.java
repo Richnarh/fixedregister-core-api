@@ -17,7 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
             "membership_branch", "invitation", "verification_document", "support_grant", "audit_log",
-            "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location");
+            "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
+            "asset", "asset_event");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -59,6 +60,12 @@ class RowLevelSecurityTest {
                 // a site under the Head office
                 s.execute("INSERT INTO location (id, organisation_id, branch_id, label, path, depth, type, name) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + b[0] + "', 'l1', 'l1', 1, 'SITE', 'Main site')");
+                // an asset of that category in the Head office, with its first ledger event
+                UUID asset = UUID.randomUUID();
+                s.execute("INSERT INTO asset (id, organisation_id, sector_code, category_id, branch_id, name) VALUES ('"
+                        + asset + "', '" + b[1] + "', 'EDUCATION', '" + category + "', '" + b[0] + "', 'Desk')");
+                s.execute("INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, actor_type) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 1, 'REGISTERED', 'SYSTEM')");
             }
         }
     }

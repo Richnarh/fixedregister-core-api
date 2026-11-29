@@ -108,7 +108,57 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   but were not run.
 - Not yet: closing a location that still holds assets (the asset register adds that check); a map view.
 
+## Asset register and event ledger
+
+- Done: `asset` (V22), with the common columns (sector, category, branch, optional location and custodian, code, tag code (a
+  pre-printed barcode or RFID tag, unique per organisation), name,
+  description, status, acquired and current condition, acquisition date, cost, currency, supplier, invoice number)
+  and `attributes` jsonb.
+  - Every reference is an `(organisation_id, ...)` pair. The location's reference carries the branch too, so an
+    asset is never placed in another branch's room, and its category must be of the asset's sector.
+  - RLS is on, and the table is in `RowLevelSecurityTest`.
+- Done: `asset_event`, the append-only ledger: `asset_app` may insert and read it, never change it.
+  - Events are numbered 1, 2, 3 ... per asset (unique), and written in the same transaction as the asset row.
+  - REGISTERED holds the asset as registered; UPDATED holds `{"field": [old, new]}`, with one entry per attribute
+    (`attributes.serial_number`).
+  - An edit that changes nothing writes no event and keeps the version.
+- Done: `GET /assets` (ASSET_VIEW, paged).
+  - Filters: `sector`, `categoryId` (the categories below included), `branchId`, `status` and `q` (name, code or tag code).
+  - Only known columns can be sorted on. Only reachable branches are listed.
+- Done: `POST /assets` (ASSET_CREATE, `Idempotency-Key`).
+  - The branch is picked automatically when the person reaches only one open branch, else 400 `BRANCH_REQUIRED`.
+  - The location must be open and of that branch (`LocationService.requireUnderBranch`). The custodian must be an
+    active member.
+  - The attributes are checked against the category's visible fields by `FieldRules`. 400 `ATTRIBUTES_INVALID`
+    lists the errors by field in `data`, through the new optional `data` of `ApiError`.
+- Done: `GET /assets/{id}` and `GET /assets/{id}/events` (ASSET_VIEW), and `PATCH /assets/{id}` (ASSET_EDIT).
+  - A PATCH sends the `version` it read, names values to empty in `clear`, and replaces `attributes` whole.
+  - The attributes are checked again when they or the category change; the category stays within the asset's sector.
+  - The branch is not changed here: a transfer is its own workflow.
+  - `DISPOSED` is not settable by an edit, and a disposed asset is read only.
+- Errors:
+  - 404: `ASSET_NOT_FOUND` (also out of reach or another organisation), `CATEGORY_NOT_FOUND`, `BRANCH_NOT_FOUND`,
+    `LOCATION_NOT_FOUND`, `NOT_FOUND` (custodian).
+  - 400: `CATEGORY_REQUIRED`, `CATEGORY_HIDDEN`, `CATEGORY_SECTOR_MISMATCH`, `BRANCH_REQUIRED`, `NO_OPEN_BRANCH`,
+    `LOCATION_BRANCH_MISMATCH`, `CUSTODIAN_INACTIVE`, `STATUS_NOT_ALLOWED`, `CODE_INVALID`, `NAME_REQUIRED`,
+    `COST_INVALID`, `CURRENCY_INVALID`, `CLEAR_NOT_ALLOWED`, `VERSION_REQUIRED`, `SORT_INVALID`.
+  - 409: `SECTOR_INACTIVE`, `BRANCH_CLOSED`, `LOCATION_CLOSED`, `ASSET_CODE_TAKEN`, `TAG_CODE_TAKEN` (concurrent requests
+    too),
+    `ASSET_DISPOSED`, `VERSION_CONFLICT`.
+- Done: a location still holding assets that are not disposed of cannot be closed (409 `LOCATION_HAS_ASSETS`). This
+  goes through a `LocationOccupancy` hook that the asset module implements, so the location module knows nothing of
+  assets.
+- Tests: unit tests only (`AssetRulesTest`, `AssetControllerTest`, `ModuleBoundaryTest`, `LocationServiceTest`).
+  Integration tests were neither written nor run, by instruction. `CrossTenantApiTest` (B's asset and its events) and
+  `RowLevelSecurityTest` (asset, asset_event) got their entries but were not run.
+- Not yet:
+  - asset codes: the code is typed and unique per organisation for now; generation, scopes, patterns, aliases and
+    retired codes come next;
+  - other event types (transfer, condition check, disposal);
+  - removing a field option that assets use;
+  - search beyond name and code, and saved views.
+
 ## Not started
 
-The asset register (JSONB validated against the field definitions), asset codes, the event ledger, media
-and evidence, labels and scan, import, search and saved views.
+Asset codes (generated, scopes, patterns, aliases, retired codes), media and evidence, labels and scan, import,
+search and saved views; the sector switcher, the All sectors view and sector-limited roles.

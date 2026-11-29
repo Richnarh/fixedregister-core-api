@@ -87,6 +87,10 @@ class CrossTenantApiTest {
         api.post("/organisation/sectors", tokenB, Map.of("sectorCodes", List.of("EDUCATION")));
         idsOfB.put("categories/id", api.get("/categories", tokenB).data().get(0).path("id").asString());
         idsOfB.put("fields/id", api.get("/fields", tokenB).data().get(0).path("id").asString());
+        // B's asset: the first leaf category, so its fields are those of a real category
+        String desksB = api.get("/categories?sector=EDUCATION", tokenB).data().get(0).path("children").get(0).path("id").asString();
+        idsOfB.put("assets/id", api.post("/assets", tokenB, Map.of("categoryId", desksB, "branchId", headB, "name", "Desk 1"))
+                .data().path("id").asString());
         idsOfB.put("branches/id", branchB);
         idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
                 .data().path("id").asString());
@@ -157,6 +161,8 @@ class CrossTenantApiTest {
                 api.get("/organisation", tokenB).data().toString(),
                 api.get("/categories", tokenB).data().toString(),
                 api.get("/fields", tokenB).data().toString(),
+                api.get("/assets?size=100", tokenB).data().path("pageResult").toString(),
+                api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().toString(),
                 api.get("/me/mfa", tokenB).data().toString(),
                 String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),
                 api.send("GET", "/auth/sessions", tokenB, null, refreshB).data().toString());
