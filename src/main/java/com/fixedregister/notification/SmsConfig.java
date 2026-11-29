@@ -14,6 +14,9 @@ import org.springframework.core.env.Profiles;
  *   <li>{@code log}: nothing is sent; the message is logged (local and tests only, refused in staging and production);</li>
  *   <li>{@code http}: a gateway over HTTP ({@link HttpSmsSender}: {@code sms.http.url}, {@code sms.http.api-key},
  *   {@code sms.http.sender-id}); https only in staging and production;</li>
+ *   <li>{@code smsonlinegh}: SMSOnlineGH as the bluekios API uses it ({@link SmsOnlineGhSender}:
+ *   {@code sms.smsonlinegh.url}, {@code sms.smsonlinegh.api-key} = {@code SMS_KEY}, {@code sms.smsonlinegh.sender-id});
+ *   https only in staging and production;</li>
  *   <li>{@code none} (the default): no gateway, so phone verification and SMS codes answer {@code SMS_UNAVAILABLE}.</li>
  * </ul>
  * The chosen gateway's own API is added here as one more provider once it is chosen.
@@ -27,7 +30,10 @@ public class SmsConfig {
                         @Value("${notification.log-codes:false}") boolean logCodes,
                         @Value("${sms.http.url:}") String httpUrl,
                         @Value("${sms.http.api-key:}") String httpKey,
-                        @Value("${sms.http.sender-id:}") String httpSender, Environment env) {
+                        @Value("${sms.http.sender-id:}") String httpSender,
+                        @Value("${sms.smsonlinegh.url:https://api.smsonlinegh.com}") String onlineGhUrl,
+                        @Value("${sms.smsonlinegh.api-key:}") String onlineGhKey,
+                        @Value("${sms.smsonlinegh.sender-id:}") String onlineGhSender, Environment env) {
         return switch (provider.trim().toLowerCase(java.util.Locale.ROOT)) {
             case "log" -> {
                 if (env.acceptsProfiles(Profiles.of("staging", "prod", "production"))) {
@@ -41,6 +47,14 @@ public class SmsConfig {
                     throw new IllegalStateException("sms.http.url must use https in staging and production");
                 }
                 log.info("Text messages go through the HTTP gateway at {}", sender.url().getHost());
+                yield sender;
+            }
+            case "smsonlinegh" -> {
+                SmsOnlineGhSender sender = new SmsOnlineGhSender(onlineGhUrl, onlineGhKey, onlineGhSender);
+                if (env.acceptsProfiles(Profiles.of("staging", "prod", "production")) && !"https".equals(sender.endpoint().getScheme())) {
+                    throw new IllegalStateException("sms.smsonlinegh.url must use https in staging and production");
+                }
+                log.info("Text messages go through SMSOnlineGH at {}", sender.endpoint().getHost());
                 yield sender;
             }
             case "none" -> new SmsSender() {

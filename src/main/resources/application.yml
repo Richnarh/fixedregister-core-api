@@ -117,12 +117,18 @@ notification:
   log-codes: false
 
 sms:
-  # log (local only), http (a JSON gateway, see HttpSmsSender) or none; the chosen gateway's own API is added in SmsConfig
+  # log (local only), http (a JSON gateway, see HttpSmsSender), smsonlinegh (SMSOnlineGH, see SmsOnlineGhSender) or none
   provider: ${SMS_PROVIDER:none}
   http:
     url: ${SMS_HTTP_URL:}
     api-key: ${SMS_HTTP_API_KEY:}
     sender-id: ${SMS_SENDER_ID:}
+  # copied from the bluekios API for testing (to be changed): its gateway, its key variable and its sender id. The key
+  # itself is never in the repository: set SMS_KEY in the environment.
+  smsonlinegh:
+    url: ${SMS_API_URL:https://api.smsonlinegh.com}
+    api-key: ${SMS_KEY:}
+    sender-id: ${SMS_SENDER_ID:Bluekios}
 
 platform:
   # the console's own connection, as the asset_platform role (blank username: the console is off)
