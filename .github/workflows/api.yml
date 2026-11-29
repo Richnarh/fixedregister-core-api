@@ -38,6 +38,7 @@ jobs:
           HOST: ${{ vars.STAGING_HOST }}
           USER: ${{ vars.STAGING_USER }}
           HOST_KEY: ${{ vars.STAGING_HOST_KEY }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
         run: |
           install -m 600 /dev/null key && printf '%s\n' "$SSH_KEY" > key
           # the server's host key, pinned in the STAGING_HOST_KEY variable (ssh-keyscan -t ed25519 <host>); without

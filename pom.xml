@@ -117,7 +117,6 @@
 			<optional>true</optional>
 		</dependency>
 
-		<!-- Real PostgreSQL for integration tests, no Docker needed -->
 		<dependency>
 			<groupId>io.zonky.test</groupId>
 			<artifactId>embedded-postgres</artifactId>
@@ -190,7 +189,7 @@
 						<version>${dependency-check.version}</version>
 						<configuration>
 							<failBuildOnCVSS>7</failBuildOnCVSS>
-							<nvdApiKeyEnvironmentVariable>NVD_API_KEY</nvdApiKeyEnvironmentVariable>
+							<nvdApiKeyEnvironmentVariable>${env.NVD_API_KEY}</nvdApiKeyEnvironmentVariable>
 							<suppressionFiles>
 								<suppressionFile>dependency-check-suppressions.xml</suppressionFile>
 							</suppressionFiles>
