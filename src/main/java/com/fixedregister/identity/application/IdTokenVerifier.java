@@ -13,6 +13,8 @@ import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +28,8 @@ import java.util.*;
  * nimbus): signature (RS256), issuer, audience (our client ids), expiry, and that the email is verified.
  * <p>
  * A provider is switched off while its client ids are blank. Audiences: Google takes the web, Android and iOS client
- * ids; Apple the Services ID (web) and later the app bundle id.
+ * ids; Apple the Services ID (web) and later the app bundle id. In staging and production the API refuses to start
+ * with a client id of the wrong shape, keys fetched over plain http, or nonces turned off.
  */
 @Component
 public class IdTokenVerifier {
@@ -50,11 +53,56 @@ public class IdTokenVerifier {
                            @Value("${auth.oauth.apple.jwks-uri:https://appleid.apple.com/auth/keys}") String appleJwks,
                            @Value("${auth.oauth.apple.issuers:https://appleid.apple.com}") String appleIssuers,
                            @Value("${auth.oauth.require-nonce:true}") boolean requireNonce,
-                           NonceService nonces) {
+                           NonceService nonces, Environment env) {
         this.requireNonce = requireNonce;
         this.nonces = nonces;
+        boolean deployed = env.acceptsProfiles(Profiles.of("staging", "prod", "production"));
+        if (deployed) {
+            if (!requireNonce) throw new IllegalStateException("auth.oauth.require-nonce=false is for old tests only; remove OAUTH_REQUIRE_NONCE");
+            checkClientIds(UserIdentity.Provider.GOOGLE, split(googleClientIds));
+            checkClientIds(UserIdentity.Provider.APPLE, split(appleClientIds));
+            requireHttps(UserIdentity.Provider.GOOGLE, googleJwks);
+            requireHttps(UserIdentity.Provider.APPLE, appleJwks);
+        }
         register(UserIdentity.Provider.GOOGLE, googleClientIds, googleJwks, googleIssuers);
         register(UserIdentity.Provider.APPLE, appleClientIds, appleJwks, appleIssuers);
+        for (UserIdentity.Provider p : List.of(UserIdentity.Provider.GOOGLE, UserIdentity.Provider.APPLE)) {
+            String variable = p == UserIdentity.Provider.GOOGLE ? "GOOGLE_CLIENT_IDS" : "APPLE_CLIENT_IDS";
+            if (enabled(p)) log.info("{} sign-in is on ({} client id(s))", display(p), split(p == UserIdentity.Provider.GOOGLE ? googleClientIds : appleClientIds).size());
+            else if (deployed) log.warn("{} sign-in is off: {} is blank. See the README, 'Google and Apple sign-in'.", display(p), variable);
+        }
+    }
+
+    /** A Google OAuth client id: the project number, a dash, a key, and Google's domain. */
+    private static final java.util.regex.Pattern GOOGLE_CLIENT_ID =
+            java.util.regex.Pattern.compile("[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com");
+    /** An Apple Services ID or bundle id: reverse-DNS, at least two parts (so a Team ID or key id never matches). */
+    private static final java.util.regex.Pattern APPLE_CLIENT_ID =
+            java.util.regex.Pattern.compile("[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+");
+
+    /**
+     * Staging and production refuse to start with a client id that cannot be right: every sign-in would otherwise
+     * answer {@code ID_TOKEN_INVALID} (audience mismatch) with nothing in the log to say why.
+     */
+    static void checkClientIds(UserIdentity.Provider provider, Set<String> ids) {
+        for (String id : ids) {
+            boolean ok = provider == UserIdentity.Provider.GOOGLE
+                    ? GOOGLE_CLIENT_ID.matcher(id).matches()
+                    : APPLE_CLIENT_ID.matcher(id).matches() && !id.endsWith(".apps.googleusercontent.com");
+            if (!ok) {
+                String expected = provider == UserIdentity.Provider.GOOGLE
+                        ? "an OAuth client id ending in .apps.googleusercontent.com"
+                        : "a Services ID or bundle id such as com.example.asset.web (not the Team ID or a key id)";
+                throw new IllegalStateException(display(provider) + " client id '" + id + "' is not " + expected
+                        + "; check " + (provider == UserIdentity.Provider.GOOGLE ? "GOOGLE_CLIENT_IDS" : "APPLE_CLIENT_IDS"));
+            }
+        }
+    }
+
+    private static void requireHttps(UserIdentity.Provider provider, String jwksUri) {
+        if (!jwksUri.startsWith("https://")) {
+            throw new IllegalStateException(display(provider) + " signing keys must be fetched over https in staging and production: " + jwksUri);
+        }
     }
 
     public boolean enabled(UserIdentity.Provider provider) {
