@@ -1,0 +1,28 @@
+# /etc/nginx/sites-available/asset-http.conf (setup-server.sh fills in @APP_DOMAIN@ and @API_DOMAIN@).
+# Port 80: Let's Encrypt's challenges, and a redirect to HTTPS for everything else.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @APP_DOMAIN@ @API_DOMAIN@;
+    # not Ubuntu's "combined" format: no client address, no query string (an http:// link with a token)
+    access_log /var/log/nginx/asset-http.access.log asset;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+        default_type text/plain;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# Any other name (a scan by IP address, a stale DNS record): closed without an answer
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+    access_log off;
+    return 444;
+}

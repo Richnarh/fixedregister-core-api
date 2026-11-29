@@ -1,0 +1,60 @@
+# /etc/nginx/sites-available/asset-app.conf (setup-server.sh fills in @APP_DOMAIN@, @API_ORIGIN@ and
+# @STORAGE_ORIGINS@). app.<domain>: the Angular build, with /api/v1 proxied to the API (the build calls the API at
+# '/api/v1', so the web app needs no CORS and the refresh cookie stays first-party).
+#
+# Releases: /var/www/asset-app/releases/<id>/ holds `ng build`'s output (its browser/ folder inside), and `current`
+# is a symlink to the live one; switching the link is the release, pointing it back is the rollback.
+
+server {
+    # "listen ... http2": Ubuntu 24.04 has Nginx 1.24 (the "http2 on;" directive came in 1.25.1)
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name @APP_DOMAIN@;
+
+    ssl_certificate     /etc/letsencrypt/live/@APP_DOMAIN@/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/@APP_DOMAIN@/privkey.pem;
+    include snippets/asset-tls.conf;
+
+    include snippets/asset-headers.conf;
+    # Scripts only from this site and the Google and Apple sign-in libraries: no inline script runs. Styles may be
+    # inline (Angular's component styles). Images and uploads also reach object storage (pre-signed links, logos).
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client https://appleid.cdn-apple.com/appleauth/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https://*.googleusercontent.com @STORAGE_ORIGINS@; font-src 'self' data:; connect-src 'self' @API_ORIGIN@ https://accounts.google.com/gsi/ @STORAGE_ORIGINS@; frame-src https://accounts.google.com/gsi/ https://appleid.apple.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests" always;
+    # strict-origin-when-cross-origin, not no-referrer: Google's sign-in button needs the origin; paths and query
+    # strings (invitation links) never leave the site
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    # the branch form can fill in GPS from the browser's location
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(self), payment=(), usb=()" always;
+    # the Google and Apple sign-in pop-ups report back to this window
+    add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+
+    access_log /var/log/nginx/asset-app.access.log asset;
+    error_log  /var/log/nginx/asset-app.error.log warn;
+
+    include snippets/asset-api-locations.conf;
+
+    root /var/www/asset-app/current/browser;
+    index index.html;
+
+    # index.html changes with every release: always checked
+    location = /index.html {
+        expires -1;
+    }
+
+    # file names with a content hash (main-ABCD1234.js, styles-....css, media/...): cached for a year
+    location ~* "-[A-Z0-9]{8}\.(?:js|css|mjs)$" {
+        expires 1y;
+        try_files $uri =404;
+    }
+    location ^~ /media/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # The app's own routes (/auth/login, /branches/...) load index.html. The other files without a hash
+    # (theme-init.js, config.json, favicon.ico) are revalidated on every load too (ETag, so mostly a 304), so a
+    # release or a new config.json reaches people at once.
+    location / {
+        expires -1;
+        try_files $uri /index.html;
+    }
+}

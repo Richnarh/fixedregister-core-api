@@ -1,0 +1,23 @@
+# /etc/systemd/system/asset-db-backup.service: one encrypted pg_dump, copied off-site (started by the timer).
+[Unit]
+Description=Asset database backup (pg_dump, encrypted, copied off-site)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=assetbackup
+Group=assetbackup
+EnvironmentFile=/etc/asset-api/backup.env
+ExecStart=/usr/local/lib/asset-backup/asset-db-backup.sh
+SyslogIdentifier=asset-db-backup
+# rclone's cache and lock files
+StateDirectory=asset-db-backup
+Environment=HOME=/var/lib/asset-db-backup
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/backups/asset

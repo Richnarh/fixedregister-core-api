@@ -1,2 +1,5 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+# files that run or are read on the Linux servers keep LF on every checkout (bash refuses CRLF scripts)
+*.sh text eol=lf
+/deploy/** text eol=lf

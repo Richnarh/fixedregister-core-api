@@ -37,9 +37,33 @@ jobs:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
           HOST: ${{ vars.STAGING_HOST }}
           USER: ${{ vars.STAGING_USER }}
+          HOST_KEY: ${{ vars.STAGING_HOST_KEY }}
         run: |
           install -m 600 /dev/null key && printf '%s\n' "$SSH_KEY" > key
-          ssh-keyscan -H "$HOST" >> known_hosts
+          # the server's host key, pinned in the STAGING_HOST_KEY variable (ssh-keyscan -t ed25519 <host>); without
+          # it, the key that answers is trusted
+          if [ -n "${HOST_KEY}" ]; then printf '%s\n' "${HOST_KEY}" > known_hosts; else ssh-keyscan -H "$HOST" >> known_hosts; fi
           scp -i key -o UserKnownHostsFile=known_hosts asset-api.jar "$USER@$HOST:/opt/asset-api/asset-api.jar.new"
-          ssh -i key -o UserKnownHostsFile=known_hosts "$USER@$HOST" \
-            'cd /opt/asset-api && cp -f asset-api.jar asset-api.jar.prev 2>/dev/null; mv asset-api.jar.new asset-api.jar && sudo systemctl restart asset-api'
+          # the previous JAR stays as asset-api.jar.prev; if the new one is not healthy within 2 minutes it comes back
+          ssh -i key -o UserKnownHostsFile=known_hosts "$USER@$HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/asset-api
+          healthy() {
+            for i in $(seq 1 60); do
+              curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/actuator/health && return 0
+              sleep 2
+            done
+            return 1
+          }
+          if [ -f asset-api.jar ]; then cp -f asset-api.jar asset-api.jar.prev; fi
+          mv asset-api.jar.new asset-api.jar
+          sudo systemctl restart asset-api
+          if healthy; then echo "asset-api is up"; exit 0; fi
+          echo "asset-api did not become healthy: rolling back" >&2
+          if [ -f asset-api.jar.prev ]; then
+            cp -f asset-api.jar.prev asset-api.jar
+            sudo systemctl restart asset-api
+            healthy && echo "rolled back to the previous JAR" >&2
+          fi
+          exit 1
+          REMOTE

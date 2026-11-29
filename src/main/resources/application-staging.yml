@@ -6,6 +6,10 @@ spring:
   flyway:
     password: ${DB_MIGRATION_PASSWORD}
 
+server:
+  # behind Nginx on the same host (deploy/nginx): never reachable from outside directly
+  address: ${SERVER_ADDRESS:127.0.0.1}
+
 auth:
   jwt:
     private-key: ${JWT_PRIVATE_KEY}

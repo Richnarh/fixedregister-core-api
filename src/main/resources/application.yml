@@ -45,6 +45,11 @@ server:
     context-path: /api/v1
   # real client IPs behind Nginx (X-Forwarded-For), for audit entries, sessions and rate limits
   forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      # whose X-Forwarded-For is believed: Nginx on the same host only (Tomcat's default also trusts every private
+      # range). A load balancer elsewhere: SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES=<regex of its addresses>
+      internal-proxies: 127\.0\.0\.1|0:0:0:0:0:0:0:1
   error:
     include-stacktrace: never
 

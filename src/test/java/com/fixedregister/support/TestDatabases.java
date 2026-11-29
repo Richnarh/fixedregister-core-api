@@ -24,6 +24,9 @@ public final class TestDatabases {
     public static final String APP_PASSWORD = "asset_app_test";
     public static final String PLATFORM_USER = "asset_platform";
     public static final String PLATFORM_PASSWORD = "asset_platform_test";
+    /** The backup role (pg_dump): read only, BYPASSRLS, as create-roles.sql makes it. */
+    public static final String READONLY_USER = "asset_readonly";
+    public static final String READONLY_PASSWORD = "asset_readonly_test";
 
     private static EmbeddedPostgres postgres;
 
@@ -43,6 +46,9 @@ public final class TestDatabases {
                         + "END IF; "
                         + "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + PLATFORM_USER + "') THEN "
                         + "CREATE ROLE " + PLATFORM_USER + " LOGIN PASSWORD '" + PLATFORM_PASSWORD + "' NOSUPERUSER NOBYPASSRLS; "
+                        + "END IF; "
+                        + "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + READONLY_USER + "') THEN "
+                        + "CREATE ROLE " + READONLY_USER + " LOGIN PASSWORD '" + READONLY_PASSWORD + "' NOSUPERUSER BYPASSRLS; "
                         + "END IF; END $$");
             } catch (IOException e) {
                 throw new UncheckedIOException("Could not start embedded PostgreSQL", e);
@@ -68,6 +74,10 @@ public final class TestDatabases {
 
     public static Connection connectAsApp(String url) throws SQLException {
         return DriverManager.getConnection(url, APP_USER, APP_PASSWORD);
+    }
+
+    public static Connection connectAsReadonly(String url) throws SQLException {
+        return DriverManager.getConnection(url, READONLY_USER, READONLY_PASSWORD);
     }
 
     public static Connection connectAsOwner(String url) throws SQLException {

@@ -35,5 +35,6 @@ row-level security is always exercised. `RowLevelSecurityTest` and `ApiFlowTest`
 
 ## Deploy
 
-A JAR under systemd behind Nginx: see `deploy/asset-api.service` and `deploy/env.example`, and the GitHub Actions
-workflow in `.github/workflows/api.yml`.
+A JAR under systemd behind Nginx on Ubuntu 24.04: `deploy/README.md` covers the server set-up (`deploy/setup-server.sh`:
+Temurin 25, Nginx with TLS and security headers, ufw, journald), releases and rollback, logs, and the nightly
+encrypted, off-site `pg_dump` with its quarterly restore test. CI deploys to staging from `.github/workflows/api.yml`.

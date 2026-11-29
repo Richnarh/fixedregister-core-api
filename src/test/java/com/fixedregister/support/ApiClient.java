@@ -8,6 +8,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /** A small JSON client for the API under test. */
@@ -15,9 +17,22 @@ public final class ApiClient {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private final HttpClient http = HttpClient.newHttpClient();
     private final String base;
+    private final Map<String, String> headers;
 
     public ApiClient(int port) {
-        this.base = "http://localhost:" + port + "/api/v1";
+        this("http://localhost:" + port + "/api/v1", Map.of());
+    }
+
+    private ApiClient(String base, Map<String, String> headers) {
+        this.base = base;
+        this.headers = headers;
+    }
+
+    /** A client that also sends this header on every request (e.g. X-Forwarded-For, as Nginx sets it). */
+    public ApiClient withHeader(String name, String value) {
+        Map<String, String> more = new LinkedHashMap<>(headers);
+        more.put(name, value);
+        return new ApiClient(base, Map.copyOf(more));
     }
 
     public record Response(int status, JsonNode body, HttpResponse<String> raw) {
@@ -71,6 +86,7 @@ public final class ApiClient {
                     .header("X-Requested-With", "test")
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                             : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
+            headers.forEach(b::header);
             if (token != null) b.header("Authorization", "Bearer " + token);
             String cookie = refreshCookie == null ? null : "asset_rt=" + refreshCookie;
             if (cookies != null) cookie = cookie == null ? cookies : cookie + "; " + cookies;

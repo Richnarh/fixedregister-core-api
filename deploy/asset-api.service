@@ -1,13 +1,20 @@
 # /etc/systemd/system/asset-api.service
 [Unit]
 Description=Asset API
-After=network.target
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 User=assetapi
+Group=assetapi
+# prod unless /etc/asset-api/env says otherwise (SPRING_PROFILES_ACTIVE=staging on the staging server):
+# the env file's values win over Environment=
+Environment=SPRING_PROFILES_ACTIVE=prod
 EnvironmentFile=/etc/asset-api/env
-ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/asset-api/asset-api.jar --spring.profiles.active=prod
+ExecStart=/usr/bin/java -Xms256m -Xmx1g -jar /opt/asset-api/asset-api.jar
 Restart=on-failure
+RestartSec=5
+SuccessExitStatus=143
 # stdout goes to journald (journalctl -u asset-api; lines carry a <N> priority prefix, so -p warning works);
 # the rotated JSON log is /var/log/asset-api/asset-api.json, a directory systemd creates for User=assetapi
 StandardOutput=journal
@@ -15,7 +22,19 @@ StandardError=journal
 SyslogIdentifier=asset-api
 LogsDirectory=asset-api
 LogsDirectoryMode=0750
-SuccessExitStatus=143
+
+# The API needs no more than its JAR, its log directory and /tmp (files are in R2 or S3: staging and production
+# refuse STORAGE_PROVIDER=local)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 
 [Install]
 WantedBy=multi-user.target
