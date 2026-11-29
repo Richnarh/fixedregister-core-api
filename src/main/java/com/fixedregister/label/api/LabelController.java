@@ -41,14 +41,14 @@ public class LabelController {
      * Send {@code Accept: application/pdf, application/json}: errors are JSON.
      */
     public record LabelRequest(@NotEmpty @Size(max = 500) List<UUID> assetIds, LabelSheet.@Nullable Layout layout,
-                               LabelSheet.@Nullable Symbol symbol, @Min(0) @Max(23) int skip) {
+                               LabelSheet.@Nullable Symbol symbol, @Nullable @Min(0) @Max(23) Integer skip) {
     }
 
     @PostMapping(value = "/labels", produces = {MediaType.APPLICATION_PDF_VALUE, MediaType.APPLICATION_JSON_VALUE})
     @PreAuthorize("@access.can('LABEL_PRINT')")
     @Operation(summary = "Labels for these assets as a PDF (A4 sheets or thermal labels; QR code or Code 128)")
     public ResponseEntity<byte[]> print(@Valid @RequestBody LabelRequest request) {
-        LabelService.Pdf pdf = labels.print(request.assetIds(), request.layout(), request.symbol(), request.skip());
+        LabelService.Pdf pdf = labels.print(request.assetIds(), request.layout(), request.symbol(), request.skip() == null ? 0 : request.skip());
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("asset-labels.pdf").build().toString())
