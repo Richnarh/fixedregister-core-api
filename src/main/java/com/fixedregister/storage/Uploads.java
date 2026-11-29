@@ -31,6 +31,11 @@ public class Uploads {
 
     public static final Map<String, String> IMAGE_TYPES = Map.of("image/png", "png", "image/jpeg", "jpg");
     public static final Map<String, String> DOCUMENT_TYPES = Map.of("image/png", "png", "image/jpeg", "jpg", "application/pdf", "pdf");
+    /** Photos as phones take them, including HEIC (iPhone) and WebP. */
+    public static final Map<String, String> PHOTO_TYPES = Map.of("image/png", "png", "image/jpeg", "jpg", "image/webp", "webp",
+            "image/heic", "heic");
+    /** Short videos: MP4 and QuickTime (iPhone). */
+    public static final Map<String, String> VIDEO_TYPES = Map.of("video/mp4", "mp4", "video/quicktime", "mov");
 
     private final ObjectStorage storage;
 
@@ -61,10 +66,19 @@ public class Uploads {
     /**
      * Checks an uploaded key before it is used: an upload under the organisation's {@code area}, present, at most
      * {@code maxBytes}, and its content one of {@code allowedTypes} by its signature. 400 otherwise (404 for another
-     * organisation's key). The checked bytes are copied to the returned final key, which no upload link can write
+     * organisation's key). The checked bytes are copied to the returned final key, new for every confirm, which no upload link can write
      * (a link stays valid for minutes and could otherwise replace the file after the check); the upload is deleted.
      */
     public String confirm(UUID organisationId, String area, String key, long maxBytes, Set<String> allowedTypes) {
+        return confirmFile(organisationId, area, key, maxBytes, allowedTypes).key();
+    }
+
+    /** A confirmed upload: its final key, size, the type its content shows, and the SHA-256 of its bytes (hex). */
+    public record Confirmed(String key, long size, String contentType, String sha256) {
+    }
+
+    /** {@link #confirm}, also giving what the checks found: size, type by signature and checksum. */
+    public Confirmed confirmFile(UUID organisationId, String area, String key, long maxBytes, Set<String> allowedTypes) {
         if (key == null || !key.startsWith(prefix(organisationId, area) + INCOMING)) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Upload not found", "NOT_FOUND");
         }
@@ -83,10 +97,22 @@ public class Uploads {
             storage.delete(ObjectStorage.Bucket.PRIVATE, key);
             throw new ApiError(HttpStatus.BAD_REQUEST, "The file's content is not an accepted type.", "FILE_TYPE_INVALID");
         }
-        String finalKey = prefix(organisationId, area) + key.substring((prefix(organisationId, area) + INCOMING).length());
+        // a fresh key every time: an upload link stays valid for minutes, so the same upload key can be filled and
+        // confirmed again; a final key derived from it would let that overwrite a file already confirmed (and in use)
+        String name = key.substring((prefix(organisationId, area) + INCOMING).length());
+        String ext = name.contains(".") ? name.substring(name.lastIndexOf('.')) : "";
+        String finalKey = prefix(organisationId, area) + JavaUtils.genId() + ext;
         storage.put(ObjectStorage.Bucket.PRIVATE, finalKey, content, sniffed);
         storage.delete(ObjectStorage.Bucket.PRIVATE, key);
-        return finalKey;
+        return new Confirmed(finalKey, content.length, sniffed, sha256Hex(content));
+    }
+
+    static String sha256Hex(byte[] content) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Whether a key is one of the organisation's confirmed files in {@code area}. */
@@ -108,11 +134,30 @@ public class Uploads {
         return "org/" + organisationId + "/" + area + "/";
     }
 
-    /** The type a file's first bytes show: PNG, JPEG or PDF; null for anything else. */
+    /**
+     * The type a file's first bytes show: PNG, JPEG, WebP, HEIC, MP4, QuickTime or PDF; null for anything else. Each
+     * area accepts only its own list, so a type known here is not accepted everywhere.
+     */
     static String sniff(byte[] b) {
         if (b.length >= 8 && (b[0] & 0xff) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "image/png";
         if (b.length >= 3 && (b[0] & 0xff) == 0xFF && (b[1] & 0xff) == 0xD8 && (b[2] & 0xff) == 0xFF) return "image/jpeg";
         if (b.length >= 5 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F' && b[4] == '-') return "application/pdf";
+        if (b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP")) return "image/webp";
+        // ISO base media files (HEIC, MP4, QuickTime): a box of type "ftyp" first, then the major brand
+        if (b.length >= 12 && ascii(b, 4, "ftyp")) {
+            String brand = new String(b, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            return switch (brand) {
+                case "heic", "heix", "heim", "heis", "mif1", "msf1" -> "image/heic";
+                case "qt  " -> "video/quicktime";
+                case "isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "M4V ", "dash", "MSNV" -> "video/mp4";
+                default -> null;
+            };
+        }
         return null;
+    }
+
+    private static boolean ascii(byte[] b, int offset, String text) {
+        for (int i = 0; i < text.length(); i++) if (b[offset + i] != text.charAt(i)) return false;
+        return true;
     }
 }

@@ -158,7 +158,46 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - removing a field option that assets use;
   - search beyond name and code, and saved views.
 
+## Media
+
+- Done: `media` (V23), photos, short videos and documents. A row exists only after the upload is confirmed.
+
+  | Kind | Types (by the file's first bytes) | At most |
+  |---|---|---|
+  | PHOTO | PNG, JPEG, WebP, HEIC | 15 MB |
+  | VIDEO | MP4, QuickTime | 25 MB |
+  | DOCUMENT | PDF, PNG, JPEG | 20 MB |
+
+  - Upload: `POST /media/upload-url` `{kind, contentType, size}` gives a pre-signed ticket; the client PUTs the
+    file and then sends `POST /media` `{kind, key, fileName?, caption?, sha256?}` (opted into `Idempotency-Key`).
+    The API checks the key's prefix, size and signature, computes the SHA-256, and with a client `sha256` the bytes
+    must match (400 `CHECKSUM_MISMATCH`). Every confirm copies to a fresh final key, so a reused upload link can
+    never overwrite a confirmed file (this also fixes the logo and verification uploads). The storage work runs
+    outside the database transaction; the row is written in a short one and the object removed if that fails.
+  - Reading: `GET /media/{id}` and `GET /media/{id}/download-url` (a link for five minutes); the storage key is never
+    sent. `GET /media/unattached` lists your own files not yet attached.
+  - Changing: `PATCH /media/{id}` `{caption, version}` and `DELETE /media/{id}?version=` (the object goes after the
+    commit); both need the version (400 `VERSION_REQUIRED`, 409 `VERSION_CONFLICT`).
+  - Who sees a file: unattached, only its uploader; attached, whoever can see the record it is on, as the owning
+    module answers through `MediaTargets`. Anything else is 404 `MEDIA_NOT_FOUND`.
+  - Permissions: upload, caption and delete need `ASSET_CREATE` or `ASSET_EDIT` (a file on a record needs
+    `ASSET_EDIT`, else 403); reading needs `ASSET_VIEW`.
+  - Locking: a locked file is evidence (409 `MEDIA_LOCKED`), and a trigger refuses any update or delete of its row.
+- Done: for the asset register, `MediaService.attach(mediaId, targetType, targetId, lock)` (`asset` or
+  `asset_event`; 404 for a file that is not the caller's own unattached upload or is on a record they cannot see,
+  409 `MEDIA_ATTACHED` if it is on another one) and `listFor(targetType, targetId)`. The asset module implements
+  `MediaTargets` and adds `/assets/{id}/media`.
+- Tests: unit tests only (`MediaServiceTest`, `MediaRulesTest`, `UploadsSniffTest`, `ModuleBoundaryTest`).
+- Not yet:
+  - `media` is not in `RowLevelSecurityTest` or `CrossTenantApiTest`. The edit was refused by the session's
+    permission checks, so it is left to the user; until then `CrossTenantApiTest` fails for want of a
+    `media/id`.
+  - Confirming reads the whole file into memory: streaming, ranged sniffing and a server-side copy would allow
+    longer videos.
+  - No rate limit on uploads.
+  - `POST /evidence` and required-evidence rules wait for the asset events they apply to.
+
 ## Not started
 
-Asset codes (generated, scopes, patterns, aliases, retired codes), media and evidence, labels and scan, import,
+Asset codes (generated, scopes, patterns, aliases, retired codes), evidence rules, labels and scan, import,
 search and saved views; the sector switcher, the All sectors view and sector-limited roles.
