@@ -25,6 +25,9 @@ in [docs/PHASE1-STATUS.md](docs/PHASE1-STATUS.md).
 
 Google and Apple sign-in stay off until their client ids are set (below); a local run works without them.
 
+Demo data: `docs/DEMO-DATA.md` builds a complete demo organisation (members, branches, assets and every workflow) in a
+database of its own with the `demo` profile, on any machine with JDK 25 and PostgreSQL 16.
+
 ## Test
 
 `./mvnw verify`. The tests start an embedded PostgreSQL 16, run every migration and connect as `asset_app`, so

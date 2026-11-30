@@ -84,6 +84,26 @@ class AssetFlowRulesTest {
     }
 
     @Test
+    void anAssetThatCameAndWentShowsBothLines() {
+        UUID id = UUID.randomUUID();
+        State sold = at(HEAD, "700");
+        Placement p = AssetFlowRules.placeTransient(id, sold, SCOPE, "SOLD");
+        assertThat(p.line()).isEqualTo(Line.ADDITION);
+        assertThat(p.exit()).isEqualTo(Line.SOLD);
+        assertThat(p.opening()).isFalse();
+        assertThat(p.closing()).isFalse();
+        // out of scope, or never known: not in the report
+        assertThat(AssetFlowRules.placeTransient(id, at(EAST, "700"), SCOPE, "SOLD")).isNull();
+        assertThat(AssetFlowRules.placeTransient(id, null, SCOPE, "SOLD")).isNull();
+
+        AssetFlowRules.Flow flow = AssetFlowRules.flow(List.of(p), Map.of(), Map.of(), Map.of(id, sold));
+        assertThat(flow.balances()).isTrue();
+        assertThat(flow.lines().get(Line.ADDITION).assets()).isEqualTo(1);
+        assertThat(flow.lines().get(Line.SOLD).cost()).containsEntry("GHS", new BigDecimal("700"));
+        assertThat(flow.lines().get(Line.CLOSING).assets()).isZero();
+    }
+
+    @Test
     void anUnbalancedFlowIsCaught() {
         Map<Line, AssetFlowRules.Total> lines = new LinkedHashMap<>();
         for (Line l : Line.values()) lines.put(l, new AssetFlowRules.Total(0, Map.of()));

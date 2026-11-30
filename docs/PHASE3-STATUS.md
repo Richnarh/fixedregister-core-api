@@ -291,6 +291,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
     not a disappearance.
   - `GET /reports/asset-flow/assets?line=` lists the assets behind a line (OPENING and CLOSING too), with their branch
     and cost at both ends.
+  - An asset registered and disposed of within the period (at neither moment) shows on both lines: an ADDITION and
+    its exit, with its cost at disposal.
   - At most five years at a time (400 `PERIOD_TOO_LONG`); 400 `FROM_REQUIRED`, `PERIOD_INVALID`, `DATE_INVALID`.
 - Done: `GET /dashboard?branchId=&verifyDays=365` (`INVENTORY_VIEW`): the totals and the branch tree with counts (the
   inventory now); what needs attention: missing, under repair, broken, assets with open damage reports, and assets

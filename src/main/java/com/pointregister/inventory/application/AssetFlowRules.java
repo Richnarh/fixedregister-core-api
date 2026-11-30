@@ -46,8 +46,14 @@ public final class AssetFlowRules {
         }
     }
 
-    /** One asset's place in the report: in the opening, the closing, or both, and the line it moved on. */
-    public record Placement(UUID assetId, boolean opening, boolean closing, Line line) {
+    /**
+     * One asset's place in the report: in the opening, the closing, or both, and the line it moved on. An asset that
+     * came and went within the period has two lines: its ADDITION and its {@code exit}.
+     */
+    public record Placement(UUID assetId, boolean opening, boolean closing, Line line, Line exit) {
+        public Placement(UUID assetId, boolean opening, boolean closing, Line line) {
+            this(assetId, opening, closing, line, null);
+        }
     }
 
     /**
@@ -86,6 +92,15 @@ public final class AssetFlowRules {
         return null;
     }
 
+    /**
+     * An asset registered and disposed of within the period, counted at neither moment: an ADDITION and its exit, so
+     * the period shows both. {@code state} is the asset as it was disposed of; null when it is not counted there.
+     */
+    public static Placement placeTransient(UUID assetId, State state, Predicate<State> inScope, String exitType) {
+        if (state == null || !inScope.test(state)) return null;
+        return new Placement(assetId, false, false, Line.ADDITION, exitType == null ? Line.REMOVED : exitLine(exitType));
+    }
+
     static Line exitLine(String type) {
         try {
             Line l = Line.valueOf(type);
@@ -114,6 +129,11 @@ public final class AssetFlowRules {
      * + value = closing in count and in every currency.
      */
     public static Flow flow(List<Placement> placements, Map<UUID, State> open, Map<UUID, State> close) {
+        return flow(placements, open, close, Map.of());
+    }
+
+    /** As above, with the states of the assets that came and went within the period ({@link #placeTransient}). */
+    public static Flow flow(List<Placement> placements, Map<UUID, State> open, Map<UUID, State> close, Map<UUID, State> transients) {
         Map<Line, long[]> counts = new EnumMap<>(Line.class);
         Map<Line, Map<String, BigDecimal>> costs = new EnumMap<>(Line.class);
         for (Line l : Line.values()) {
@@ -125,6 +145,12 @@ public final class AssetFlowRules {
             State c = close.get(p.assetId());
             if (p.opening()) add(counts, costs, Line.OPENING, o, BigDecimal.ONE);
             if (p.closing()) add(counts, costs, Line.CLOSING, c, BigDecimal.ONE);
+            if (p.exit() != null) {
+                State t = transients.get(p.assetId());
+                add(counts, costs, p.line(), t, BigDecimal.ONE);
+                add(counts, costs, p.exit(), t, BigDecimal.ONE);
+                continue;
+            }
             if (p.line() == null) continue;
             switch (p.line().direction) {
                 case IN -> add(counts, costs, p.line(), c, BigDecimal.ONE);

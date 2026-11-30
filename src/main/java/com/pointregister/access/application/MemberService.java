@@ -85,6 +85,31 @@ public class MemberService {
     }
 
     /**
+     * An active member added directly, with no invitation, for the demo data ({@code demo} profile) only. No actor
+     * checks: the caller is trusted. {@code branchIds} are the extra branches of a SELECTED branch scope;
+     * {@code sectorCodes} limit the member when not empty.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public Membership addForDemo(UUID organisationId, UUID userId, String roleCode, UUID homeBranchId,
+                                 Membership.BranchScope branchScope, List<UUID> branchIds, List<String> sectorCodes) {
+        Membership m = new Membership();
+        m.setOrganisationId(organisationId);
+        m.setUserId(userId);
+        m.setRoleCode(roleCode);
+        m.setHomeBranchId(homeBranchId);
+        m.setBranchScope(branchScope);
+        m.setJoinedAt(com.pointregister.utils.AppTime.now());
+        cs.save(m);
+        cs.flush();
+        rules.replaceBranches(m, branchScope == Membership.BranchScope.SELECTED && branchIds != null ? branchIds : List.of());
+        boolean limited = sectorCodes != null && !sectorCodes.isEmpty();
+        writeSectors(m, limited ? Membership.SectorScope.SELECTED : Membership.SectorScope.ALL, limited ? sectorCodes : List.of());
+        cs.save(m);
+        cs.flush();
+        return m;
+    }
+
+    /**
      * Members by name, filtered by name or email, status and role; removed members only when asked for.
      * {@code needsHomeBranch}: only those whose home branch is closed or was moved out of their scope.
      */

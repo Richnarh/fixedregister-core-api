@@ -59,7 +59,7 @@ public class AssetFlowService {
     /** {@code GET /reports/asset-flow}. See {@link AssetFlowRules} for the lines. */
     public Report report(LocalDate from, LocalDate to, String level, UUID id, String sector) {
         Computed c = compute(from, to, level, id, sector);
-        AssetFlowRules.Flow flow = AssetFlowRules.flow(c.placements(), c.open(), c.close());
+        AssetFlowRules.Flow flow = AssetFlowRules.flow(c.placements(), c.open(), c.close(), c.transients());
         List<LineView> lines = flow.lines().entrySet().stream()
                 .map(e -> new LineView(e.getKey(), e.getValue().assets(), e.getValue().cost())).toList();
         return new Report(c.from(), c.to(), c.level(), id, c.sector(), lines, flow.balances());
@@ -75,7 +75,7 @@ public class AssetFlowService {
         List<AssetFlowRules.Placement> picked = c.placements().stream().filter(p -> switch (line) {
             case OPENING -> p.opening();
             case CLOSING -> p.closing();
-            default -> p.line() == line;
+            default -> p.line() == line || p.exit() == line;
         }).toList();
         Map<UUID, String[]> names = new HashMap<>();
         if (!picked.isEmpty()) {
@@ -86,8 +86,8 @@ public class AssetFlowService {
                     .forEach(r -> names.put((UUID) r[0], new String[]{(String) r[1], (String) r[2]}));
         }
         List<FlowAsset> all = picked.stream().map(p -> {
-            State o = c.open().get(p.assetId());
-            State cl = c.close().get(p.assetId());
+            State o = p.exit() != null ? c.transients().get(p.assetId()) : c.open().get(p.assetId());
+            State cl = p.exit() != null ? null : c.close().get(p.assetId());
             String[] n = names.getOrDefault(p.assetId(), new String[]{null, null});
             return new FlowAsset(p.assetId(), n[0], n[1], line, o == null ? null : o.branchId(), cl == null ? null : cl.branchId(),
                     o == null ? null : o.cost(), cl == null ? null : cl.cost(),
@@ -104,7 +104,8 @@ public class AssetFlowService {
     // ---- computing
 
     private record Computed(LocalDate from, LocalDate to, InventoryRules.Level level, String sector,
-                            Map<UUID, State> open, Map<UUID, State> close, List<AssetFlowRules.Placement> placements) {
+                            Map<UUID, State> open, Map<UUID, State> close, Map<UUID, State> transients,
+                            List<AssetFlowRules.Placement> placements) {
     }
 
     private Computed compute(LocalDate from, LocalDate to, String levelName, UUID id, String sectorName) {
@@ -174,7 +175,14 @@ public class AssetFlowService {
             AssetFlowRules.Placement p = AssetFlowRules.place(a, open.get(a), close.get(a), inScope, branchInScope, exits.get(a));
             if (p != null) placements.add(p);
         }
-        return new Computed(from, end, level, sector, open, close, placements);
+        // disposed of within the period without being there at the opening: came and went
+        List<UUID> cameAndWent = exits.keySet().stream().filter(a -> !open.containsKey(a) && !close.containsKey(a)).toList();
+        Map<UUID, State> transients = disposedStates(cameAndWent);
+        for (UUID a : cameAndWent) {
+            AssetFlowRules.Placement p = AssetFlowRules.placeTransient(a, transients.get(a), inScope, exits.get(a));
+            if (p != null) placements.add(p);
+        }
+        return new Computed(from, end, level, sector, open, close, transients, placements);
     }
 
     /** Every asset of the organisation at that moment (null: now), not disposed of; reach is applied afterwards. */
@@ -185,6 +193,23 @@ public class AssetFlowService {
         cs.sql("SELECT inv.id, inv.branch_id, inv.sector_code, inv.category_id, inv.cost, inv.currency FROM " + from.sql()
                         + " WHERE true" + from.reach())
                 .params(p)
+                .list(r -> r)
+                .forEach(r -> out.put((UUID) r.get(0), new State((UUID) r.get(1), (String) r.get(2), (UUID) r.get(3),
+                        (BigDecimal) r.get(4), (String) r.get(5))));
+        return out;
+    }
+
+    /**
+     * The assets as they were disposed of: a disposed asset is not changed again, so its row holds its branch, sector,
+     * category and cost at disposal.
+     */
+    private Map<UUID, State> disposedStates(List<UUID> ids) {
+        Map<UUID, State> out = new HashMap<>();
+        if (ids.isEmpty()) return out;
+        cs.sql("SELECT id, branch_id, sector_code, category_id, acquisition_cost, currency FROM asset"
+                        + " WHERE organisation_id = :org AND id IN (:ids) AND deleted_at IS NULL")
+                .param("org", CurrentUser.organisationId())
+                .param("ids", ids)
                 .list(r -> r)
                 .forEach(r -> out.put((UUID) r.get(0), new State((UUID) r.get(1), (String) r.get(2), (UUID) r.get(3),
                         (BigDecimal) r.get(4), (String) r.get(5))));

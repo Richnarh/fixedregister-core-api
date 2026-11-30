@@ -2,6 +2,9 @@
 # Create the roles once with scripts/db/create-roles.sql; the passwords below are local-only defaults.
 spring:
   datasource:
+    # localhost:5432/asset as asset_app unless DB_HOST, DB_PORT, DB_NAME or DB_USERNAME say otherwise
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:asset}
+    username: ${DB_USERNAME:asset_app}
     password: ${DB_PASSWORD:asset_app_local}
   flyway:
     password: ${DB_MIGRATION_PASSWORD:asset_owner_local}
