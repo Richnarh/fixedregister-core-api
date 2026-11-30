@@ -104,7 +104,12 @@ public class MovementOverview {
      * last (most 10).
      */
     public DashboardTiles dashboard(UUID branchId) {
-        Scope s = scope(branchId, null);
+        return dashboard(branchId, null);
+    }
+
+    /** The same for one sector ({@code sector} a code; null: every sector in reach). */
+    public DashboardTiles dashboard(UUID branchId, String sector) {
+        Scope s = scope(branchId, sector, null);
         Totals t = totals(s, MovementService.today());
         var q = cs.sql("SELECT DISTINCT m.id, m.requested_at" + s.from() + " ORDER BY m.requested_at DESC, m.id DESC LIMIT " + TOP);
         q.params(s.params());
@@ -117,6 +122,11 @@ public class MovementOverview {
     }
 
     public Overview overview(String level, UUID branchId, LocalDate asAt) {
+        return overview(level, branchId, asAt, null);
+    }
+
+    /** The overview of one sector's assets ({@code sector} a code; null: every sector in reach). */
+    public Overview overview(String level, UUID branchId, LocalDate asAt, String sector) {
         boolean branchLevel = "branch".equalsIgnoreCase(level);
         if (!branchLevel && !"organisation".equalsIgnoreCase(level)) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "The level is organisation or branch.", "LEVEL_INVALID");
@@ -128,7 +138,7 @@ public class MovementOverview {
         LocalDate today = MovementService.today();
         if (asAt != null && asAt.isAfter(today)) throw new ApiError(HttpStatus.BAD_REQUEST, "The date cannot be in the future.", "DATE_INVALID");
         LocalDate day = asAt == null ? today : asAt;
-        Scope s = scope(branchLevel ? branchId : null, asAt == null ? null : endOf(day));
+        Scope s = scope(branchLevel ? branchId : null, sector, asAt == null ? null : endOf(day));
 
         Totals totals = totals(s, day);
         List<BranchRow> byBranch = byBranch(s, branchLevel ? branchId : null);
@@ -143,7 +153,12 @@ public class MovementOverview {
 
     /** Open differences, oldest first, within reach (and under the branch, as origin or destination). */
     public PagedResult<ExceptionView> exceptions(UUID branchId, Pageable pageable) {
-        Scope s = scope(branchId, null);
+        return exceptions(branchId, null, pageable);
+    }
+
+    /** The same for one sector's assets. */
+    public PagedResult<ExceptionView> exceptions(UUID branchId, String sector, Pageable pageable) {
+        Scope s = scope(branchId, sector, null);
         var q = cs.sql("SELECT i.id, i.movement_id, m.number, m.type, i.asset_id, i.difference, i.difference_note, i.reported_at,"
                 + " m.from_branch_id, m.to_branch_id, i.value" + s.from()
                 + " AND i.difference IS NOT NULL AND i.resolution IS NULL ORDER BY i.reported_at, i.id");
@@ -309,12 +324,14 @@ public class MovementOverview {
         }
     }
 
-    Scope scope(UUID branchId, OffsetDateTime end) {
+    Scope scope(UUID branchId, String sector, OffsetDateTime end) {
         BranchScope branchScope = access.scope();
         SectorScope sectors = access.sectorScope();
         String branchPath = branchId == null ? null : branches.getReachable(branchId).getPath();
+        // a sector chosen (the switcher) counts only its assets; 404 SECTOR_NOT_FOUND out of reach
+        String code = movements.sector(sector);
         return scope(CurrentUser.organisationId(), branchScope.all() ? null : branches.reachableIds(branchScope),
-                sectors.all() ? null : sectors.filter(sectors.codes()), branchPath,
+                code != null ? List.of(code) : sectors.all() ? null : sectors.filter(sectors.codes()), branchPath,
                 end == null ? com.pointregister.utils.AppTime.now() : end);
     }
 

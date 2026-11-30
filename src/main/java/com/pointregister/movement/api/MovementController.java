@@ -55,7 +55,8 @@ public class MovementController {
     @PreAuthorize("@access.can('MOVEMENT_VIEW')")
     @Operation(summary = "A page of movements (open ones unless status or includeClosed); filters: type, status, branchId "
             + "with direction INCOMING or OUTGOING, thirdPartyId, overdue, withExceptions, requestedFrom/To, valueMin/Max, "
-            + "categoryId, q (number, reference or waybill); sort requestedAt, number, expectedOn, totalValue or status")
+            + "categoryId, q (number, reference or waybill), sector (carrying an asset of that sector); sort requestedAt, number, "
+            + "expectedOn, totalValue or status")
     public ResponseEntity<ApiResponse<PagedResult<MovementSummaryView>>> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
@@ -74,9 +75,10 @@ public class MovementController {
             @RequestParam(required = false) @Nullable BigDecimal valueMin,
             @RequestParam(required = false) @Nullable BigDecimal valueMax,
             @RequestParam(required = false) @Nullable UUID categoryId,
-            @RequestParam(required = false) @Nullable String q) {
+            @RequestParam(required = false) @Nullable String q,
+            @RequestParam(required = false) @Nullable String sector) {
         MovementFilter filter = new MovementFilter(type, status, includeClosed, branchId, direction, thirdPartyId, overdue,
-                withExceptions, requestedFrom, requestedTo, valueMin, valueMax, categoryId, q);
+                withExceptions, requestedFrom, requestedTo, valueMin, valueMax, categoryId, q, sector);
         return ResponseEntity.ok(ApiResponse.success("Movements retrieved successfully", HttpStatus.OK,
                 movements.list(filter, Pagination.pageRequest(page, size, MAX_PAGE_SIZE), sort, descending)));
     }
@@ -95,9 +97,10 @@ public class MovementController {
     public ResponseEntity<ApiResponse<MovementOverview.Overview>> summary(
             @RequestParam(defaultValue = "organisation") String level,
             @RequestParam(required = false) @Nullable UUID branchId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate asAt) {
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate asAt,
+            @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Movements overview retrieved successfully", HttpStatus.OK,
-                overview.overview(level, branchId, asAt)));
+                overview.overview(level, branchId, asAt, sector)));
     }
 
     @GetMapping("/destinations")
@@ -113,9 +116,10 @@ public class MovementController {
     public ResponseEntity<ApiResponse<PagedResult<MovementOverview.ExceptionView>>> exceptions(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
-            @RequestParam(required = false) @Nullable UUID branchId) {
+            @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Exceptions retrieved successfully", HttpStatus.OK,
-                overview.exceptions(branchId, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
+                overview.exceptions(branchId, sector, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
     }
 
     // ---- requesting and the steps

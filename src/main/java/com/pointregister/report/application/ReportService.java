@@ -246,7 +246,7 @@ public class ReportService {
             }
         }).toList();
         MovementFilter filter = new MovementFilter(null, statuses, true, p.branchId(), null, null, null, null, p.from(), p.to(),
-                null, null, null, null);
+                null, null, null, null, p.sector());
         List<MovementService.MovementSummaryView> rows = all(page -> movements.list(filter, page, null, true));
         TableBuilder t = new TableBuilder("Movements", ReportLayouts.MOVEMENT_LIST);
         for (MovementService.MovementSummaryView m : rows) {
@@ -254,7 +254,7 @@ public class ReportService {
                     m.thirdPartyName() != null ? m.thirdPartyName() : m.toBranchName(), m.requestedAt(), m.dispatchedAt(),
                     m.expectedOn(), m.items(), m.exceptions(), m.totalValue(), m.currency(), m.overdue());
         }
-        MovementOverview.Overview o = overview.overview(p.branchId() == null ? "organisation" : "branch", p.branchId(), p.asAt());
+        MovementOverview.Overview o = overview.overview(p.branchId() == null ? "organisation" : "branch", p.branchId(), p.asAt(), p.sector());
         MovementOverview.Totals tot = o.totals();
         TableBuilder totals = new TableBuilder("Totals", ReportLayouts.MOVEMENT_TOTALS);
         totals.row("Away from their location", tot.away().assets(), tot.away().value());
@@ -280,8 +280,8 @@ public class ReportService {
         o.topThirdParties().forEach(tp -> parties.row(tp.name(), tp.assets(), tp.value()));
         TableBuilder trend = new TableBuilder("Weekly trend", ReportLayouts.MOVEMENT_TREND);
         o.trend().forEach(w -> trend.row(w.weekStarting(), w.started(), w.completed()));
-        // movements are not narrowed by sector (a movement carries assets of several): the report does not claim one
-        List<Fact> facts = new ArrayList<>(scopeFacts(new Params(p.asAt(), p.from(), p.to(), p.branchId(), null, null, null, null, null)));
+        // with a sector: the movements carrying its assets, and the overview of its assets alone
+        List<Fact> facts = new ArrayList<>(scopeFacts(p));
         if (p.from() != null || p.to() != null) {
             facts.add(new Fact("Requested", ReportDocument.text(p.from()) + " to " + ReportDocument.text(p.to())));
         }

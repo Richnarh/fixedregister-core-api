@@ -48,6 +48,16 @@ class MovementListSqlTest {
     }
 
     @Test
+    void aChosenSectorKeepsTheMovementsCarryingItsAssets() {
+        // the service narrows the sectors in reach to the chosen one: the same clause as a sector-limited member's
+        MovementListSql.Query q = MovementListSql.build(new MovementFilter(null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, "EDUCATION"), new MovementListSql.Context(org, null, List.of("EDUCATION"), null, null, today), null, false);
+        assertThat(q.sql()).contains("sa.sector_code IN (:sectors)");
+        assertThat(q.params().get("sectors")).isEqualTo(List.of("EDUCATION"));
+        assertThat(MovementFilter.none().sector()).isNull();
+    }
+
+    @Test
     void theBranchTabsPickTheEnd() {
         MovementFilter out = new MovementFilter(null, null, null, UUID.randomUUID(), MovementFilter.Direction.OUTGOING,
                 null, null, null, null, null, null, null, null, null);

@@ -162,9 +162,11 @@ public class MovementService {
             categoryPath = c.getPath();
         }
         if (f.thirdPartyId() != null) thirdParties.require(f.thirdPartyId());
+        // a sector chosen narrows the sectors in reach to that one (404 SECTOR_NOT_FOUND out of reach)
+        String sector = sector(f.sector());
+        List<String> sectorCodes = sector != null ? List.of(sector) : sectors.all() ? null : sectors.filter(sectors.codes());
         MovementListSql.Context context = new MovementListSql.Context(CurrentUser.organisationId(),
-                scope.all() ? null : branches.reachableIds(scope), sectors.all() ? null : sectors.filter(sectors.codes()),
-                branchPath, categoryPath, today());
+                scope.all() ? null : branches.reachableIds(scope), sectorCodes, branchPath, categoryPath, today());
         MovementListSql.Query query = MovementListSql.build(f, context, sort, descending);
         var sql = Movement.query(cs.getEm()).nativeQuery(query.sql());
         query.params().forEach(sql::param);
@@ -173,7 +175,7 @@ public class MovementService {
                 : sql.setFirstResult((int) pageable.getOffset()).setMaxResults(pageable.getPageSize()).list();
         PagedResult<Movement> result = new PagedResult<>(page, pageable.getPageNumber(), pageable.getPageSize(), total,
                 (int) Math.ceil((double) total / pageable.getPageSize()));
-        return Pagination.withContent(result, summaries(page));
+        return Pagination.withContent(result, summaries(page, sector));
     }
 
     public MovementView get(UUID id) {
@@ -195,6 +197,14 @@ public class MovementService {
                 .andWhereIsNull(Branch._deletedAt)
                 .orderByAsc(Branch._name)
                 .list().stream().map(b -> new Destination(b.getId(), b.getName(), b.getParentId())).toList();
+    }
+
+    /** A sector asked for: upper-cased, and within the person's sectors (404 {@code SECTOR_NOT_FOUND} otherwise); null for none. */
+    String sector(String input) {
+        if (input == null || input.isBlank()) return null;
+        String code = input.strip().toUpperCase(java.util.Locale.ROOT);
+        access.requireSector(code);
+        return code;
     }
 
     /** Sort keys for {@link #list}. */
@@ -1020,11 +1030,16 @@ public class MovementService {
     // ---- views
 
     List<MovementSummaryView> summaries(List<Movement> movements) {
+        return summaries(movements, null);
+    }
+
+    /** With a sector chosen (the switcher), each row counts that sector's assets and their value only. */
+    List<MovementSummaryView> summaries(List<Movement> movements, String sector) {
         if (movements.isEmpty()) return List.of();
         List<UUID> ids = movements.stream().map(Movement::getId).toList();
         List<MovementItem> all = MovementItem.query(cs.getEm()).whereIn(MovementItem._movementId, ids)
                 .andWhereIsNull(MovementItem._deletedAt).list();
-        List<MovementItem> seen = visibleItems(all);
+        List<MovementItem> seen = visibleItems(all, sector);
         Map<UUID, int[]> counts = new HashMap<>();
         Map<UUID, BigDecimal> values = new HashMap<>();
         for (MovementItem i : seen) {
@@ -1033,19 +1048,19 @@ public class MovementService {
             if (i.isException()) c[1]++;
             if (i.getValue() != null) values.merge(i.getMovementId(), i.getValue(), BigDecimal::add);
         }
-        boolean limited = !access.sectorScope().all();
+        boolean limited = !access.sectorScope().all() || sector != null;
         Names names = names(movements);
         return movements.stream().map(m -> summary(m, counts.getOrDefault(m.getId(), new int[2]),
                 limited ? values.getOrDefault(m.getId(), BigDecimal.ZERO) : m.getTotalValue(), names)).toList();
     }
 
     /** The items of the person's sectors (all of them for a member not limited to some sectors). */
-    private List<MovementItem> visibleItems(List<MovementItem> items) {
+    private List<MovementItem> visibleItems(List<MovementItem> items, String sector) {
         SectorScope sectors = access.sectorScope();
-        if (sectors.all() || items.isEmpty()) return items;
+        if ((sectors.all() && sector == null) || items.isEmpty()) return items;
         Map<UUID, AssetPort.AssetInfo> info = assets.read(items.stream().map(MovementItem::getAssetId).toList());
-        return items.stream().filter(i -> Optional.ofNullable(info.get(i.getAssetId())).map(a -> sectors.reaches(a.sectorCode()))
-                .orElse(false)).toList();
+        return items.stream().filter(i -> Optional.ofNullable(info.get(i.getAssetId()))
+                .map(a -> sectors.reaches(a.sectorCode()) && (sector == null || sector.equals(a.sectorCode()))).orElse(false)).toList();
     }
 
     /**
