@@ -8,7 +8,7 @@
 		<version>4.0.1</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>com.fixedregister</groupId>
+	<groupId>com.pointregister</groupId>
 	<artifactId>asset-api</artifactId>
 	<version>0.1.0-SNAPSHOT</version>
 	<name>asset-api</name>

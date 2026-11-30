@@ -28,4 +28,4 @@ sms:
 # the suites send thousands of requests: keep the access lines out of the build output (failures still show)
 logging:
   level:
-    com.fixedregister.http: WARN
+    com.pointregister.http: WARN

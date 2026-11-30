@@ -14,7 +14,7 @@ over from it and adapted.
 
 ## Data access
 
-Use the reusable classes in `com.fixedregister.factory` by default:
+Use the reusable classes in `com.pointregister.factory` by default:
 
 - **`CrudService`**: save, find, get, delete and count on JPA entities.
 - **`QueryBuilder<T>`**: fluent JPA queries, e.g. `Branch.query(em).where(...).andWhereIn(...).list()`.

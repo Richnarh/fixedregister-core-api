@@ -71,7 +71,7 @@ system:
     email: ${MAIL_FROM:no-reply@pointregister.com}
   company-name: ${COMPANY_NAME:Point Register}
 
-fixedregister:
+pointregister:
   mail:
     # smtp (default; Mailpit locally), resend or postmark
     provider: ${MAIL_PROVIDER:smtp}
@@ -202,7 +202,7 @@ logging:
   level:
     root: INFO
     # one access line per request (method, path, status, ms; never the query string)
-    com.fixedregister.http: INFO
+    com.pointregister.http: INFO
     # Hibernate's SQL logger prints statements only; bind values (org.hibernate.orm.jdbc.bind) stay off everywhere
     org.hibernate.SQL: WARN
     org.hibernate.orm.jdbc.bind: OFF

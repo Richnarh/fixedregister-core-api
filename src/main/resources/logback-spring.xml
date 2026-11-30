@@ -12,12 +12,12 @@
         requestId, orgId and userId at the top level). Rotation: daily and by size, gzip, retention from
         logging.logback.rollingpolicy.* in the profile's yml.
 
-  Never log passwords, tokens, codes or personal data (spec): use com.fixedregister.utils.LogMasks.
+  Never log passwords, tokens, codes or personal data (spec): use com.pointregister.utils.LogMasks.
 -->
 <configuration>
     <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
 
-    <conversionRule conversionWord="syslogPriority" class="com.fixedregister.config.logging.SyslogPriorityConverter"/>
+    <conversionRule conversionWord="syslogPriority" class="com.pointregister.config.logging.SyslogPriorityConverter"/>
 
     <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="asset-api"/>
 

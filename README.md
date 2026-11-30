@@ -74,10 +74,10 @@ The web app's ids must also appear in the API's lists, or every sign-in answers 
 Needs a paid Apple Developer Program membership (organisation account, so the consent screen shows the company).
 
 1. [Certificates, Identifiers and Profiles](https://developer.apple.com/account/resources/identifiers/list) →
-   **Identifiers → App IDs**: register a primary App ID (for example `com.example.asset`) with **Sign in with
+   **Identifiers → App IDs**: register a primary App ID (for example `com.pointregister`) with **Sign in with
    Apple** enabled. This is also the iOS app's bundle id later.
-2. **Identifiers → Services IDs**: register one per environment (for example `com.example.asset.web`,
-   `com.example.asset.web.staging`). Enable Sign in with Apple, **Configure**, choose the primary App ID, and add:
+2. **Identifiers → Services IDs**: register one per environment (for example `com.pointregister.web`,
+   `com.pointregister.web.staging`). Enable Sign in with Apple, **Configure**, choose the primary App ID, and add:
    - Domains: the web app's host, for example `app.pointregister.com` (no scheme). Apple does not accept `localhost`,
      so test Apple sign-in on staging or through an https tunnel.
    - Return URLs: the web app's sign-in page, for example `https://app.pointregister.com/login`. The web app uses

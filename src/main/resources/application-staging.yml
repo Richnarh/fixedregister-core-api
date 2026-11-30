@@ -25,7 +25,7 @@ logging:
     path: ${LOG_PATH:/var/log/asset-api}
   level:
     # DEBUG for our code, to follow a problem through
-    com.fixedregister: DEBUG
+    com.pointregister: DEBUG
   logback:
     rollingpolicy:
       # a new file each day and at 100 MB, gzipped; kept 14 days, at most 2GB in all

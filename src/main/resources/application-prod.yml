@@ -26,8 +26,8 @@ logging:
   file:
     path: ${LOG_PATH:/var/log/asset-api}
   level:
-    # INFO only; raise one logger at a time with LOGGING_LEVEL_COM_FIXEDREGISTER_<PACKAGE>=DEBUG
-    com.fixedregister: INFO
+    # INFO only; raise one logger at a time with LOGGING_LEVEL_COM_POINTREGISTER_<PACKAGE>=DEBUG
+    com.pointregister: INFO
   logback:
     rollingpolicy:
       # a new file each day and at 100 MB, gzipped; kept 30 days, at most 5GB in all
