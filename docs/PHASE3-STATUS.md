@@ -197,8 +197,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   `MovementServiceTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the five tables; `CrossTenantApiTest` has
   B's third party, movement and item. Neither run, nor a database test of `movement_orgs_with_overdue` (integration
   tests are off).
-- Not yet: Excel and PDF export of the overview; "As at" uses the current expected dates; a movement's value adds
-  assets of different currencies as one.
+- Done with the reports: Excel and PDF of the overview (`GET /reports/movements`).
+- Not yet: "As at" uses the current expected dates; a movement's value adds assets of different currencies as one.
 
 ## Stock-take (V35)
 
@@ -234,7 +234,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   assets out unless asked for by status, as `GET /assets` does.
 - Tests: `StocktakeRulesTest`, `AssetSearchSqlTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the four
   tables; `CrossTenantApiTest` has B's draft stock-take. Neither run.
-- Not yet: the variance report as PDF or Excel (with the reports work); a mobile offline count (later phases).
+- Done with the reports: the variance report as PDF or Excel (`GET /reports/stocktake?id=`).
+- Not yet: a mobile offline count (later phases).
 
 ## Inventory and "as at" (V37)
 
@@ -276,7 +277,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `InventorySqlTest` (the rebuild SQL, reach, roll-up, currencies, periods, "where now"), `ModuleBoundaryTest`.
   `RowLevelSecurityTest` lists the two tables; `CrossTenantApiTest` covers the check. Neither run, nor a database test
   of the rebuild against a snapshot (integration tests are off).
-- Not yet: inventory export (Excel, PDF), with the reports work. The asset flow report and the dashboard are below.
+- Done with the reports: inventory export (`GET /reports/inventory`, Excel or PDF). The asset flow report and the
+  dashboard are below.
 
 ## Asset flow report and dashboard
 
