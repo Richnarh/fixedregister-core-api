@@ -270,3 +270,27 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   `RowLevelSecurityTest` lists the two tables; `CrossTenantApiTest` covers the check. Neither run, nor a database test
   of the rebuild against a snapshot (integration tests are off).
 - Not yet: the asset flow report, dashboard, reports and exports; inventory export (Excel, PDF).
+
+## Asset flow report and dashboard
+
+- Done: `GET /reports/asset-flow?from=&to=&level=organisation|branch|sector|category&id=&sector=` (`REPORT_VIEW` or
+  `INVENTORY_VIEW`). The opening is the inventory at the start of `from`, the closing at the end of `to` (default
+  today), both rebuilt from the ledger as the inventory's "as at" is. Between them, each asset falls on one line:
+  ADDITION, TRANSFER_IN, RECLASSIFIED_IN (sector or category), TRANSFER_OUT, RECLASSIFIED_OUT, the exit types (SOLD,
+  DONATED, SCRAPPED, DESTROYED, LOST, STOLEN, RETURNED_TO_LESSOR), REMOVED (gone without an exit), and VALUE_CHANGE (cost
+  or currency changed). Count and cost per currency for each line; `balances` checks opening + in - out + value changes
+  = closing.
+  - Always within the person's branches and sectors. An asset moved to a branch out of their reach is a transfer out,
+    not a disappearance.
+  - `GET /reports/asset-flow/assets?line=` lists the assets behind a line (OPENING and CLOSING too), with their branch
+    and cost at both ends.
+  - At most five years at a time (400 `PERIOD_TOO_LONG`); 400 `FROM_REQUIRED`, `PERIOD_INVALID`, `DATE_INVALID`.
+- Done: `GET /dashboard?branchId=&verifyDays=365` (`INVENTORY_VIEW`): the totals and the branch tree with counts (the
+  inventory now); what needs attention: missing, under repair, broken, assets with open damage reports, and assets
+  due for verification (not counted by a stock-take within `verifyDays`, and older than that); with `MOVEMENT_VIEW`,
+  the movement totals (away, in transit, with third parties, leaving, overdue, expected today, open exceptions) and the
+  eight latest movements.
+- Tests: `AssetFlowRulesTest` (each line, a mixed period that balances, an unbalanced one caught), `ModuleBoundaryTest`.
+  The SQL runs only against the database (integration, not run).
+- Reports and exports (PDF and Excel, the asset passport, the full export with a media ZIP) are the other API
+  session's.
