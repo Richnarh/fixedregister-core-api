@@ -25,8 +25,8 @@ in [docs/PHASE1-STATUS.md](docs/PHASE1-STATUS.md).
 
 Google and Apple sign-in stay off until their client ids are set (below); a local run works without them.
 
-Demo data: `docs/DEMO-DATA.md` builds a complete demo organisation (members, branches, assets and every workflow) in a
-database of its own with the `demo` profile, on any machine with JDK 25 and PostgreSQL 16.
+Demo data: the first local start builds a complete demo organisation, Ridgeview Group (Demo), with members,
+branches, assets and every workflow (`DEMO_DATA=false` turns it off). Sign-ins and how to reset it: `docs/DEMO-DATA.md`.
 
 ## Test
 

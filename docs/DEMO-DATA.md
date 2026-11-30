@@ -1,13 +1,16 @@
 # Demo data
 
-The `demo` profile fills a database with a complete, realistic organisation for trying Point Register by hand:
-**Ridgeview Group (Demo)**. It is built at start-up through the API's own services, so codes, the asset ledger,
+Every local start of the API makes sure the database has a complete, realistic organisation for trying Point
+Register by hand: **Ridgeview Group (Demo)**, as the Bluekios API does with its demo shops. It is built on the first
+start and left alone afterwards. It is built at start-up through the API's own services, so codes, the asset ledger,
 holds, approvals and evidence are exactly what the app writes when people use it. Nothing here depends on the
 machine it was made on: it needs only the repository, JDK 25 and PostgreSQL 16.
 
-It can go into your usual local database (`asset`, the local default): the demo is an organisation of its own and
-changes nothing else there. A database of its own (`asset_demo`, step 3) is easier to throw away and rebuild. Never
-use it on a database that holds real organisations.
+- **When:** on every start with the `local` profile (the default when no profile is set), and with the `demo`
+  profile. Never with `staging` or `prod`, and not in the tests.
+- **Where:** your usual local database (`asset`): the demo is an organisation of its own and changes nothing else
+  there. A database of its own (`asset_demo`, step 3) is easier to throw away and rebuild.
+- **Off:** set `DEMO_DATA=false` for a start without it (data already built stays).
 
 ## On a fresh machine
 
@@ -27,30 +30,29 @@ use it on a database that holds real organisations.
    psql -U postgres -f scripts/db/create-demo-database.sql
    ```
 
-4. **Start the API with the demo profile** (Flyway creates the tables on the first start, then the demo is built;
-   it takes a minute or two):
+4. **Start the API** (Flyway creates the tables on the first start, then the demo is built; it takes a minute or
+   two):
 
    ```powershell
    $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot"   # wherever JDK 25 is
-   $env:SPRING_PROFILES_ACTIVE = "local,demo"
    $env:DB_NAME = "asset_demo"   # leave this out to use your usual "asset" database
    .\mvnw spring-boot:run
    ```
 
-   On Linux or macOS: `SPRING_PROFILES_ACTIVE=local,demo ./mvnw spring-boot:run` (add `DB_NAME=asset_demo` for the
-   separate database).
+   On Linux or macOS: `./mvnw spring-boot:run` (add `DB_NAME=asset_demo` for the separate database).
 
    The log ends with `Demo data ready in N s: Ridgeview Group (Demo) (… assets)`. The API is then on
    http://localhost:8080/api/v1 (Swagger UI: http://localhost:8080/api/v1/swagger-ui.html).
 
 ### The settings
 
-The `local` profile has a default for everything, so on a standard set-up only `SPRING_PROFILES_ACTIVE` is needed
-(and `DB_NAME` for a separate demo database). Set the others when your machine differs:
+The `local` profile has a default for everything, so on a standard set-up nothing is needed (only `DB_NAME` for a
+separate demo database). Set the others when your machine differs:
 
 | Variable | Default (local profile) | What |
 |---|---|---|
-| `SPRING_PROFILES_ACTIVE` | `local` | `local,demo` builds the demo |
+| `SPRING_PROFILES_ACTIVE` | `local` | the profile; `local` builds the demo |
+| `DEMO_DATA` | `true` | `false`: no demo on this start |
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_NAME` | `asset` | the database: `asset_demo` for the demo |
@@ -112,8 +114,8 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 
 ## Starting again
 
-- A second start with the demo profile does nothing when `owner@ridgeview.test` exists (the log says so), so the
-  data is never doubled. Start without `demo` to use the data without the check.
+- Every later start finds `owner@ridgeview.test` and leaves the demo as it is (the log says so), so the data is
+  never doubled, and what you changed in it while trying the app stays.
 - To rebuild it from scratch in a separate `asset_demo`: stop the API, then
 
   ```powershell
@@ -124,7 +126,7 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   psql -U postgres -f scripts/db/create-demo-database.sql
   ```
 
-  and start the API with the demo profile again. In your usual `asset` database the demo cannot be removed on its
+  and start the API again. In your usual `asset` database the demo cannot be removed on its
   own (the asset ledger and audit log are append-only), so to rebuild it there, recreate that database, or use
   `asset_demo` instead.
 - If a start stops part way (the log says `Demo data failed`, with the reason), rebuild it the same way: a half-made

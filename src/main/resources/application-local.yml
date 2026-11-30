@@ -26,6 +26,11 @@ notification:
 sms:
   provider: log
 
+# the demo organisation is built on the first local start (docs/DEMO-DATA.md); DEMO_DATA=false turns it off
+pointregister:
+  demo:
+    enabled: ${DEMO_DATA:true}
+
 logging:
   level:
     com.pointregister: DEBUG

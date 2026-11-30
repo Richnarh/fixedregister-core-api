@@ -11,6 +11,9 @@ auth:
     password-reset-per-hour: 10000
     nonce-per-minute: 10000
 
+# no demo organisation in the tests (the local profile builds one by default)
+DEMO_DATA: false
+
 # files the tests upload stay inside the build folder
 storage:
   local:

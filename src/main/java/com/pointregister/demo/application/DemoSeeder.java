@@ -38,7 +38,7 @@ import com.pointregister.utils.RequestContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.annotation.Profile;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -67,12 +67,13 @@ import java.util.function.Supplier;
  * Demo data for trying the whole application by hand: a separate organisation, "Ridgeview Group (Demo)", built
  * through the real services (so codes, the ledger, holds, approvals and evidence are what the app itself would write).
  * <p>
- * Runs once at start-up with the {@code demo} profile only, e.g. {@code --spring.profiles.active=local,demo}; it
- * does nothing when the demo owner already exists. Every demo member signs in with {@link #PASSWORD}; see
+ * Runs at start-up when {@code pointregister.demo.enabled} is true: by default on every local start (the
+ * {@code local} profile; {@code DEMO_DATA=false} turns it off), and with the {@code demo} profile; never with the
+ * {@code staging} or {@code prod} profile. It does nothing when the demo owner already exists, so it is built once. Every demo member signs in with {@link #PASSWORD}; see
  * {@code docs/DEMO-DATA.md} for who is who and what each part of the data is for.
  */
 @Component
-@Profile("demo")
+@ConditionalOnProperty(name = "pointregister.demo.enabled", havingValue = "true")
 class DemoSeeder {
     private static final Logger log = LoggerFactory.getLogger(DemoSeeder.class);
     static final String PASSWORD = "Ridgeview-Demo-2026";

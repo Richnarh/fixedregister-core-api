@@ -1,0 +1,4 @@
+# The demo organisation on any start with this profile (e.g. local,demo); see docs/DEMO-DATA.md.
+pointregister:
+  demo:
+    enabled: true
