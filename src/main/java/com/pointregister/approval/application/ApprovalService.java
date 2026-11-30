@@ -44,11 +44,16 @@ public class ApprovalService {
     private final CrudService cs;
     private final AccessService access;
     private final PermissionCatalog catalog;
+    private final com.pointregister.organisation.application.BranchService branches;
+    private final Map<ApprovalRule.Subject, ApprovalSubjects> subjects = new EnumMap<>(ApprovalRule.Subject.class);
 
-    public ApprovalService(CrudService cs, AccessService access, PermissionCatalog catalog) {
+    public ApprovalService(CrudService cs, AccessService access, PermissionCatalog catalog,
+                           com.pointregister.organisation.application.BranchService branches, List<ApprovalSubjects> subjects) {
         this.cs = cs;
         this.access = access;
         this.catalog = catalog;
+        this.branches = branches;
+        subjects.forEach(s -> this.subjects.put(s.subject(), s));
     }
 
     public record RuleView(UUID id, ApprovalRule.Subject subjectType, String subjectKind, BigDecimal minValue, int level,
@@ -245,9 +250,19 @@ public class ApprovalService {
 
     /**
      * The steps waiting for the caller: the lowest pending step of each request, for their role (or any role), not of
-     * their own requests, of subjects their role may approve. The workflows check branch reach when the step is decided.
+     * their own requests, of subjects their role may approve, and of requests at a branch they reach. The workflows
+     * check reach again when the step is decided.
      */
     public List<StepView> waitingForMe() {
+        return waitingForMe(null);
+    }
+
+    /**
+     * As above, of requests at {@code branchId} or a branch below it (the active branch; 404 {@code BRANCH_NOT_FOUND}
+     * when out of reach): a movement from or to there, an exit of an asset there.
+     */
+    public List<StepView> waitingForMe(UUID branchId) {
+        Set<UUID> allowed = allowedBranches(branchId);
         RequestContext ctx = RequestContext.current();
         List<StepView> out = new ArrayList<>();
         Map<String, Approval> lowest = new LinkedHashMap<>();
@@ -260,7 +275,36 @@ public class ApprovalService {
             if (a.getApproverRole() != null && !a.getApproverRole().equals(ctx.role()) && !"OWNER".equals(ctx.role())) continue;
             out.add(view(a));
         }
-        return out;
+        if (allowed == null || out.isEmpty()) return out;
+        Map<UUID, Set<UUID>> where = new HashMap<>();
+        for (ApprovalRule.Subject subject : ApprovalRule.Subject.values()) {
+            List<UUID> ids = out.stream().filter(v -> v.subjectType() == subject).map(StepView::subjectId).toList();
+            ApprovalSubjects owner = subjects.get(subject);
+            if (!ids.isEmpty() && owner != null) where.putAll(owner.branchesOf(ids));
+        }
+        return out.stream().filter(v -> where.getOrDefault(v.subjectId(), Set.of()).stream().anyMatch(allowed::contains)).toList();
+    }
+
+    /**
+     * The branches whose requests the inbox shows: those the person reaches, narrowed to {@code branchId} and those
+     * below it; null for every branch (an unlimited person, no branch asked for).
+     */
+    private Set<UUID> allowedBranches(UUID branchId) {
+        var scope = access.scope();
+        Set<UUID> reach = scope.all() ? null : new HashSet<>(branches.reachableIds(scope));
+        if (branchId == null) return reach;
+        String path;
+        try {
+            path = branches.getReachable(branchId).getPath();
+        } catch (ApiError e) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+        }
+        Set<UUID> subtree = new HashSet<>(cs.sql("SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
+                .param("org", CurrentUser.organisationId())
+                .param("path", path)
+                .list(r -> (UUID) r.get(0)));
+        if (reach != null) subtree.retainAll(reach);
+        return subtree;
     }
 
     // ---- helpers

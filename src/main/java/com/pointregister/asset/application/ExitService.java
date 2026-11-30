@@ -56,9 +56,11 @@ public class ExitService {
     private final AssetService assets;
     private final ApprovalService approvals;
     private final OrgCounters counters;
+    private final BranchSubtree subtree;
 
     public ExitService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, AssetService assets,
-                       ApprovalService approvals, OrgCounters counters) {
+                       ApprovalService approvals, OrgCounters counters, BranchSubtree subtree) {
+        this.subtree = subtree;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -224,6 +226,11 @@ public class ExitService {
 
     /** Exits of reachable assets, newest first; by status and type. */
     public PagedResult<ExitView> list(Pageable pageable, AssetExit.Status status, AssetExit.Type type) {
+        return list(pageable, status, type, null);
+    }
+
+    /** As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
+    public PagedResult<ExitView> list(Pageable pageable, AssetExit.Status status, AssetExit.Type type, UUID branchId) {
         StringBuilder sql = new StringBuilder("""
                 SELECT e.id FROM asset_exit e JOIN asset a ON a.id = e.asset_id WHERE e.deleted_at IS NULL""");
         Map<String, Object> params = new HashMap<>();
@@ -242,6 +249,7 @@ public class ExitService {
             sql.append(" AND e.status = :status");
             params.put("status", status.name());
         }
+        sql.append(subtree.condition(branchId, "a.branch_id", params));
         if (type != null) {
             sql.append(" AND e.exit_type = :type");
             params.put("type", type.name());

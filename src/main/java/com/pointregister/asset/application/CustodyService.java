@@ -42,8 +42,11 @@ public class CustodyService {
     private final BranchService branches;
     private final AssetLedger ledger;
     private final AssetService assets;
+    private final BranchSubtree subtree;
 
-    public CustodyService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, AssetService assets) {
+    public CustodyService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, AssetService assets,
+                          BranchSubtree subtree) {
+        this.subtree = subtree;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -208,6 +211,12 @@ public class CustodyService {
      */
     public PagedResult<CustodyView> list(Pageable pageable, UUID membershipId, CustodyAssignment.Kind kind, boolean overdue,
                                          boolean mine) {
+        return list(pageable, membershipId, kind, overdue, mine, null);
+    }
+
+    /** As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
+    public PagedResult<CustodyView> list(Pageable pageable, UUID membershipId, CustodyAssignment.Kind kind, boolean overdue,
+                                         boolean mine, UUID branchId) {
         StringBuilder sql = new StringBuilder("""
                 SELECT c.id FROM custody_assignment c JOIN asset a ON a.id = c.asset_id
                 WHERE c.returned_at IS NULL AND c.deleted_at IS NULL AND a.deleted_at IS NULL""");
@@ -232,6 +241,7 @@ public class CustodyService {
                 params.put("member", membershipId);
             }
         }
+        sql.append(subtree.condition(branchId, "a.branch_id", params));
         if (kind != null) {
             sql.append(" AND c.kind = :kind");
             params.put("kind", kind.name());

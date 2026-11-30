@@ -310,6 +310,12 @@ public class AssetService {
      * removed), counted per sector and status, with their cost per currency.
      */
     public Summary summary() {
+        return summary(null);
+    }
+
+    /** As above, of the assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
+    public Summary summary(UUID branchId) {
+        String branchPath = branchId == null ? null : reachableBranch(branchId).getPath();
         BranchScope scope = access.scope();
         com.pointregister.access.application.SectorScope sectors = access.sectorScope();
         List<String> enabled = OrganisationSector.query(cs.getEm()).whereIsNull(OrganisationSector._deletedAt).list().stream()
@@ -326,6 +332,11 @@ public class AssetService {
         if (!sectors.all()) {
             sql.append(" AND sector_code IN (:sectors)");
             params.put("sectors", enabled.isEmpty() ? List.of("") : enabled);
+        }
+        if (branchPath != null) {
+            sql.append(" AND branch_id IN (SELECT b.id FROM branch b WHERE b.organisation_id = :org AND b.path <@ CAST(:branchPath AS ltree))");
+            params.put("org", CurrentUser.organisationId());
+            params.put("branchPath", branchPath);
         }
         sql.append(" GROUP BY sector_code, status, currency");
         List<AssetRules.Count> counts = cs.sql(sql.toString()).params(params)

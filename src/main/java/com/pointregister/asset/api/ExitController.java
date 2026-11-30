@@ -32,13 +32,14 @@ public class ExitController {
 
     @GetMapping
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Exits, newest first (?status=PENDING_APPROVAL|COMPLETED|REJECTED|CANCELLED&type=&page=&size=)")
+    @Operation(summary = "Exits, newest first (?status=PENDING_APPROVAL|COMPLETED|REJECTED|CANCELLED&type=&branchId=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<ExitService.ExitView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) AssetExit.@Nullable Status status,
-            @RequestParam(required = false) AssetExit.@Nullable Type type) {
+            @RequestParam(required = false) AssetExit.@Nullable Type type,
+            @RequestParam(required = false) @Nullable UUID branchId) {
         return ResponseEntity.ok(ApiResponse.success("Exits retrieved successfully", HttpStatus.OK,
-                exits.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, type)));
+                exits.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, type, branchId)));
     }
 
     @PostMapping

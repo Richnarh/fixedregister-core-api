@@ -49,9 +49,11 @@ public class ConditionService {
     private final MemberService members;
     private final AssetLedger ledger;
     private final AssetService assets;
+    private final BranchSubtree subtree;
 
     public ConditionService(CrudService cs, AccessService access, BranchService branches, MemberService members, AssetLedger ledger,
-                            AssetService assets) {
+                            AssetService assets, BranchSubtree subtree) {
+        this.subtree = subtree;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -251,6 +253,12 @@ public class ConditionService {
 
     /** Damage reports of reachable assets (open ones by default, every one with {@code all}), newest first; by severity. */
     public PagedResult<DamageView> list(Pageable pageable, DamageReport.Status status, boolean all, DamageReport.Severity severity) {
+        return list(pageable, status, all, severity, null);
+    }
+
+    /** As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
+    public PagedResult<DamageView> list(Pageable pageable, DamageReport.Status status, boolean all, DamageReport.Severity severity,
+                                        UUID branchId) {
         StringBuilder sql = new StringBuilder("""
                 SELECT d.id FROM damage_report d JOIN asset a ON a.id = d.asset_id
                 WHERE d.deleted_at IS NULL AND a.deleted_at IS NULL""");
@@ -270,6 +278,7 @@ public class ConditionService {
             sql.append(" AND a.sector_code IN (:sectors)");
             params.put("sectors", sectors.codes().isEmpty() ? List.of("") : sectors.codes());
         }
+        sql.append(subtree.condition(branchId, "a.branch_id", params));
         if (severity != null) {
             sql.append(" AND d.severity = :severity");
             params.put("severity", severity.name());
