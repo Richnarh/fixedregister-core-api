@@ -294,34 +294,34 @@ class DemoSeeder {
 
     // ---- the register
 
-    /** What to register: sector, a word of the category name to look for, a name, how many, where, cost and age. */
-    private record Batch(String sector, String categoryHint, String name, int count, String branchKey, String roomKey,
+    /** What to register: sector, the template category's code, a name, how many, where, cost and age. */
+    private record Batch(String sector, String categoryCode, String name, int count, String branchKey, String roomKey,
                          String cost, int ageMonths, Integer lifeMonths, Asset.Status status) {
     }
 
     private void register() {
         List<Batch> batches = List.of(
-                new Batch("GENERAL_BUSINESS", "computer", "Dell Latitude laptop", 6, "head", "hq.ict", "7800", 30, 48, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "furniture", "Executive desk", 4, "head", "hq.finance", "2400", 70, 120, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "furniture", "Boardroom chair", 8, "head", "hq.boardroom", "650", 20, 96, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "vehicle", "Toyota Hilux pickup", 2, "tema", "tema.bayA", "285000", 40, 96, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "machin", "Diesel generator 60 kVA", 1, "tema", "tema.workshop", "96000", 64, 120, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "computer", "HP LaserJet printer", 3, "tema", "tema.bayB", "4200", 50, 60, Asset.Status.IN_STORE),
-                new Batch("EDUCATION", "desk", "Student desk", 10, "kumasi", "ksi.class3", "420", 26, 120, Asset.Status.IN_USE),
-                new Batch("EDUCATION", "lab", "Microscope", 5, "kumasi", "ksi.lab1", "3600", 55, 120, Asset.Status.IN_USE),
-                new Batch("EDUCATION", "computer", "Lab desktop computer", 6, "kumasi", "ksi.lab2", "5200", 62, 60, Asset.Status.IN_USE),
-                new Batch("EDUCATION", "book", "Library bookshelf", 3, "kumasi", "ksi.library", "1500", 90, 180, Asset.Status.IN_USE),
-                new Batch("EDUCATION", "furniture", "Bunk bed", 6, "kumasi.annex", "ksa.dorm", "1100", 35, 120, Asset.Status.IN_USE),
-                new Batch("EDUCATION", "kitchen", "Industrial cooker", 1, "kumasi.annex", "ksa.kitchen", "18500", 80, 96, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "furniture", "Reception desk", 1, "takoradi", "tkd.front", "3100", 15, 120, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "computer", "Office laptop", 2, "takoradi", "tkd.manager", "6900", 8, 48, Asset.Status.IN_USE),
-                new Batch("GENERAL_BUSINESS", "air", "Split air conditioner", 3, "takoradi", "tkd.front", "5400", 44, 84, Asset.Status.IN_USE));
+                new Batch("GENERAL_BUSINESS", "COMPUTERS", "Dell Latitude laptop", 6, "head", "hq.ict", "7800", 30, 48, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "FURNITURE", "Executive desk", 4, "head", "hq.finance", "2400", 70, 120, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "FURNITURE", "Boardroom chair", 8, "head", "hq.boardroom", "650", 20, 96, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "VEHICLES", "Toyota Hilux pickup", 2, "tema", "tema.bayA", "285000", 40, 96, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "GENERATORS", "Diesel generator 60 kVA", 1, "tema", "tema.workshop", "96000", 64, 120, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "PRINTERS", "HP LaserJet printer", 3, "tema", "tema.bayB", "4200", 50, 60, Asset.Status.IN_STORE),
+                new Batch("EDUCATION", "STUDENT_FURNITURE", "Student desk", 10, "kumasi", "ksi.class3", "420", 26, 120, Asset.Status.IN_USE),
+                new Batch("EDUCATION", "LABORATORY", "Microscope", 5, "kumasi", "ksi.lab1", "3600", 55, 120, Asset.Status.IN_USE),
+                new Batch("EDUCATION", "COMPUTERS", "Lab desktop computer", 6, "kumasi", "ksi.lab2", "5200", 62, 60, Asset.Status.IN_USE),
+                new Batch("EDUCATION", "LIBRARY_FURNITURE", "Library bookshelf", 3, "kumasi", "ksi.library", "1500", 90, 180, Asset.Status.IN_USE),
+                new Batch("EDUCATION", "STUDENT_FURNITURE", "Bunk bed", 6, "kumasi.annex", "ksa.dorm", "1100", 35, 120, Asset.Status.IN_USE),
+                new Batch("EDUCATION", "KITCHEN", "Industrial cooker", 1, "kumasi.annex", "ksa.kitchen", "18500", 80, 96, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "FURNITURE", "Reception desk", 1, "takoradi", "tkd.front", "3100", 15, 120, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "COMPUTERS", "Office laptop", 2, "takoradi", "tkd.manager", "6900", 8, 48, Asset.Status.IN_USE),
+                new Batch("GENERAL_BUSINESS", "OFFICE_EQUIPMENT", "Split air conditioner", 3, "takoradi", "tkd.front", "5400", 44, 84, Asset.Status.IN_USE));
         Map<String, List<CategoryService.CategoryView>> leaves = new HashMap<>();
         for (String sector : List.of("EDUCATION", "GENERAL_BUSINESS")) leaves.put(sector, leaves(categories.tree(sector)));
         Set<UUID> lifeSet = new HashSet<>();
         int serial = 1;
         for (Batch b : batches) {
-            CategoryService.CategoryView category = pick(leaves.get(b.sector()), b.categoryHint());
+            CategoryService.CategoryView category = pick(leaves.get(b.sector()), b.sector(), b.categoryCode());
             if (b.lifeMonths() != null && lifeSet.add(category.id())) {
                 categoryAdmin.updateCategory(category.id(), new CategoryAdminService.CategoryChange(category.version(), null, null, null,
                         b.lifeMonths(), null));
@@ -353,11 +353,10 @@ class DemoSeeder {
         return out;
     }
 
-    /** The first leaf whose name or code has the hint, else the first leaf. */
-    private static CategoryService.CategoryView pick(List<CategoryService.CategoryView> leaves, String hint) {
-        String h = hint.toLowerCase(Locale.ROOT);
-        return leaves.stream().filter(c -> c.name().toLowerCase(Locale.ROOT).contains(h) || c.code().toLowerCase(Locale.ROOT).contains(h))
-                .findFirst().orElse(leaves.getFirst());
+    /** The sector template's leaf category with this code; the demo stops when the template has none. */
+    private static CategoryService.CategoryView pick(List<CategoryService.CategoryView> leaves, String sector, String code) {
+        return leaves.stream().filter(c -> c.code().equals(code)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("The " + sector + " template has no category " + code));
     }
 
     /** Values for the category's required fields (and a serial number when it has one). */
