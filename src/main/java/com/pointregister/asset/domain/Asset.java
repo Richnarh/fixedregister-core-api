@@ -91,6 +91,14 @@ public class Asset extends OrganisationRecord {
     @Column(name = "supplier")
     private String supplier;
 
+    /** When the asset went into service (the age band counts from it, else from the acquisition date). */
+    @Column(name = "in_service_date")
+    private LocalDate inServiceDate;
+
+    /** Its own useful life in months; null to use its category's. */
+    @Column(name = "useful_life_months")
+    private Integer usefulLifeMonths;
+
     public static final String _invoiceNumber = "invoiceNumber";
     @Column(name = "invoice_number")
     private String invoiceNumber;
@@ -226,6 +234,22 @@ public class Asset extends OrganisationRecord {
 
     public void setInvoiceNumber(String invoiceNumber) {
         this.invoiceNumber = invoiceNumber;
+    }
+
+    public LocalDate getInServiceDate() {
+        return inServiceDate;
+    }
+
+    public void setInServiceDate(LocalDate inServiceDate) {
+        this.inServiceDate = inServiceDate;
+    }
+
+    public Integer getUsefulLifeMonths() {
+        return usefulLifeMonths;
+    }
+
+    public void setUsefulLifeMonths(Integer usefulLifeMonths) {
+        this.usefulLifeMonths = usefulLifeMonths;
     }
 
     public String getAttributes() {

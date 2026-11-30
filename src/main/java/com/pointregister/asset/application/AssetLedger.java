@@ -40,9 +40,11 @@ public class AssetLedger {
     private final LocationService locations;
     private final MemberService members;
     private final List<AssetHold> holds;
+    private final AssetCodeService codes;
 
     public AssetLedger(CrudService cs, AccessService access, LocationService locations, MemberService members,
-                       List<AssetHold> holds) {
+                       List<AssetHold> holds, AssetCodeService codes) {
+        this.codes = codes;
         this.cs = cs;
         this.access = access;
         this.locations = locations;
@@ -97,6 +99,21 @@ public class AssetLedger {
         List<AssetRef> out = new ArrayList<>();
         for (UUID id : new LinkedHashSet<>(ids)) out.add(reachable(id));
         return out;
+    }
+
+    /**
+     * The asset, reachable as {@link #reachable(UUID)}, with its row locked until the transaction ends, and the version
+     * the caller read checked (400 {@code VERSION_REQUIRED}, 409 {@code VERSION_CONFLICT}). Checks made after this
+     * (holds, custody, status) cannot be raced by a second request on the same asset.
+     */
+    public AssetRef lock(UUID id, Long version) {
+        Asset a = reachableEntity(id);
+        cs.getEm().refresh(a, LockModeType.PESSIMISTIC_WRITE);
+        if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
+        if (version != a.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
+        }
+        return ref(a);
     }
 
     /** The asset of the organisation, whatever the reach (for steps that cross branches, e.g. receiving); 404. */
@@ -189,6 +206,8 @@ public class AssetLedger {
         if (c.status() != null) {
             AssetRules.requireTransition(a.getStatus(), c.status());
             a.setStatus(c.status());
+            // a disposed asset's code is retired, never handed out again
+            if (c.status() == Asset.Status.DISPOSED) codes.retire(a.getId());
         }
         if (c.condition() != null) a.setCurrentCondition(c.condition());
 

@@ -4,6 +4,7 @@ import com.pointregister.asset.domain.Asset;
 import com.pointregister.exception.ApiError;
 import org.springframework.http.HttpStatus;
 
+import java.time.LocalDate;
 import java.util.*;
 
 /** The asset register's decisions that need no database: branch choice, statuses, codes and change sets. */
@@ -178,6 +179,31 @@ public final class AssetRules {
             if (c.cost() != null && c.cost().signum() != 0) cost.merge(c.currency(), c.cost(), java.math.BigDecimal::add);
         }
         return new AssetService.SectorSummary(sector, assets, byStatus, cost);
+    }
+
+    /** How far through its useful life an asset is. */
+    public enum AgeBand { NEW, MID_LIFE, LATE_LIFE, BEYOND_LIFE, UNKNOWN }
+
+    /**
+     * The age band from the date in service (or acquisition) and the useful life in months: under a quarter of it
+     * NEW, under three quarters MID_LIFE, under all of it LATE_LIFE, then BEYOND_LIFE. UNKNOWN without a date or a life.
+     */
+    public static AgeBand ageBand(LocalDate since, Integer lifeMonths, LocalDate today) {
+        if (since == null || lifeMonths == null || lifeMonths < 1) return AgeBand.UNKNOWN;
+        long months = java.time.temporal.ChronoUnit.MONTHS.between(since, today);
+        if (months * 4 < lifeMonths) return AgeBand.NEW;
+        if (months * 4 < lifeMonths * 3L) return AgeBand.MID_LIFE;
+        if (months < lifeMonths) return AgeBand.LATE_LIFE;
+        return AgeBand.BEYOND_LIFE;
+    }
+
+    /** 400 {@code USEFUL_LIFE_INVALID} outside 1 to 1200 months; null stays null. */
+    public static Integer usefulLife(Integer months) {
+        if (months == null) return null;
+        if (months < 1 || months > 1200) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "A useful life is from 1 to 1200 months.", "USEFUL_LIFE_INVALID");
+        }
+        return months;
     }
 
     /** The next event number of an asset with {@code last} events. */

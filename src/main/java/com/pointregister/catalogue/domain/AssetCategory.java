@@ -48,6 +48,10 @@ public class AssetCategory extends OrganisationRecord {
     @Column(name = "hidden", nullable = false)
     private boolean hidden;
 
+    /** The useful life of its assets, in months (an asset may set its own); null when not known. */
+    @Column(name = "useful_life_months")
+    private Integer usefulLifeMonths;
+
     public static final String _sortOrder = "sortOrder";
     @Column(name = "sort_order", nullable = false)
     private int sortOrder;
@@ -130,6 +134,14 @@ public class AssetCategory extends OrganisationRecord {
 
     public void setSortOrder(int sortOrder) {
         this.sortOrder = sortOrder;
+    }
+
+    public Integer getUsefulLifeMonths() {
+        return usefulLifeMonths;
+    }
+
+    public void setUsefulLifeMonths(Integer usefulLifeMonths) {
+        this.usefulLifeMonths = usefulLifeMonths;
     }
 
     public static QueryBuilder<AssetCategory> query(EntityManager em) {

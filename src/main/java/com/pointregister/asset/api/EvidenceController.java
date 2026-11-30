@@ -38,7 +38,7 @@ public class EvidenceController {
 
     @PostMapping("/evidence-rules")
     @PreAuthorize("@access.can('CATEGORY_MANAGE')")
-    @Operation(summary = "Add a rule: events of a type (REGISTERED, UPDATED) need at least minCount locked files (of a kind)")
+    @Operation(summary = "Add a rule: events of a type (registered, updated, assigned, damage reported, disposed ...) need at least minCount locked files (of a kind)")
     public ResponseEntity<ApiResponse<EvidenceService.RuleView>> create(@RequestBody EvidenceService.NewRule request) {
         return new ResponseEntity<>(ApiResponse.success("Evidence rule created", HttpStatus.CREATED, evidence.create(request)),
                 HttpStatus.CREATED);

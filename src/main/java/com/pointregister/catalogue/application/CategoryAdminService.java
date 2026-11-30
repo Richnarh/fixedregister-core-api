@@ -40,11 +40,13 @@ public class CategoryAdminService {
     }
 
     /** A new category; {@code code} is made from the name when left out. */
-    public record NewCategory(String sectorCode, UUID parentId, String name, String code, Integer sortOrder) {
+    public record NewCategory(String sectorCode, UUID parentId, String name, String code, Integer sortOrder,
+                              Integer usefulLifeMonths) {
     }
 
-    /** Only the fields sent change; {@code version} is the one read. */
-    public record CategoryChange(Long version, String name, Boolean hidden, Integer sortOrder) {
+    /** Only the fields sent change; {@code version} is the one read. {@code clearUsefulLife: true} empties the useful life. */
+    public record CategoryChange(Long version, String name, Boolean hidden, Integer sortOrder, Integer usefulLifeMonths,
+                                 Boolean clearUsefulLife) {
     }
 
     /** A new custom field; {@code key} is made from the label when left out. */
@@ -101,6 +103,7 @@ public class CategoryAdminService {
         c.setCode(code);
         c.setName(name);
         c.setSortOrder(in.sortOrder() != null ? in.sortOrder() : nextCategoryOrder(sector, c.getParentId()));
+        c.setUsefulLifeMonths(usefulLife(in.usefulLifeMonths()));
         saveUnique(c, "uq_asset_category_code", "Another category of this sector has the code " + code + ".", "CATEGORY_CODE_TAKEN");
         return view(c);
     }
@@ -112,6 +115,8 @@ public class CategoryAdminService {
         if (change.name() != null) c.setName(requireText(change.name(), "Enter the category name.", "NAME_REQUIRED", 120));
         if (change.hidden() != null) c.setHidden(change.hidden());
         if (change.sortOrder() != null) c.setSortOrder(change.sortOrder());
+        if (change.usefulLifeMonths() != null) c.setUsefulLifeMonths(usefulLife(change.usefulLifeMonths()));
+        if (Boolean.TRUE.equals(change.clearUsefulLife())) c.setUsefulLifeMonths(null);
         cs.save(c);
         cs.flush();
         return view(c);
@@ -318,7 +323,16 @@ public class CategoryAdminService {
 
     private CategoryService.CategoryView view(AssetCategory c) {
         return new CategoryService.CategoryView(c.getId(), c.getSectorCode(), c.getParentId(), c.getCode(), c.getName(), c.getDepth(),
-                c.isHidden(), c.getTemplateCode(), c.getSortOrder(), c.getVersion(), List.of());
+                c.isHidden(), c.getTemplateCode(), c.getSortOrder(), c.getUsefulLifeMonths(), c.getVersion(), List.of());
+    }
+
+    /** 400 {@code USEFUL_LIFE_INVALID} outside 1 to 1200 months; null stays null. */
+    static Integer usefulLife(Integer months) {
+        if (months == null) return null;
+        if (months < 1 || months > 1200) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "A useful life is from 1 to 1200 months.", "USEFUL_LIFE_INVALID");
+        }
+        return months;
     }
 
     private CategoryService.FieldView fieldView(FieldDefinition f) {

@@ -84,6 +84,15 @@ class EvidenceRulesTest {
         assertThat(EvidenceRules.eligible("UPDATED")).isTrue();
         assertThat(EvidenceRules.eligible("MEDIA_ATTACHED")).isFalse();
         assertThat(EvidenceRules.eligible("MEDIA_LOCKED")).isFalse();
+        // Phase 3 workflow events
+        assertThat(EvidenceRules.eligible("ASSIGNED")).isTrue();
+        assertThat(EvidenceRules.eligible("DAMAGE_REPORTED")).isTrue();
+        assertThat(EvidenceRules.eligible("DISPOSED")).isTrue();
+        assertThat(EvidenceRules.eligible("STOCKTAKE_COUNTED")).isFalse();
+        // every type a rule names is one the ledger writes
+        for (String t : EvidenceRules.EVENT_TYPES) {
+            assertThat(com.pointregister.asset.domain.AssetEventType.of(t)).as(t).isNotNull();
+        }
     }
 
     @Test

@@ -100,6 +100,20 @@ class CrossTenantApiTest {
                 .data().path("id").asString());
         idsOfB.put("assets/eventId", api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().get(0)
                 .path("id").asString());
+        // B's asset assigned to its staff member, a damage report on it, and an approval rule
+        String assetB = idsOfB.get("assets/id");
+        idsOfB.put("custody/id", api.post("/assets/" + assetB + "/assign", tokenB, Map.of("membershipId", memberB,
+                "version", api.get("/assets/" + assetB, tokenB).data().path("version").asLong())).data().path("custody").path("id").asString());
+        idsOfB.put("damage-reports/id", api.post("/assets/" + assetB + "/damage-reports", tokenB, Map.of("cause", "ACCIDENT",
+                "severity", "MINOR", "description", "Scratched top", "mediaIds", List.of(uploadPhoto(tokenB)),
+                "version", api.get("/assets/" + assetB, tokenB).data().path("version").asLong())).data().path("id").asString());
+        idsOfB.put("approval-rules/id", api.post("/approval-rules", tokenB, Map.of("subjectType", "EXIT")).data().path("id").asString());
+        // a second asset of B, whose exit waits for that rule's approval
+        String chairB = api.post("/assets", tokenB, Map.of("categoryId", desksB, "branchId", headB, "name", "Chair 1"))
+                .data().path("id").asString();
+        idsOfB.put("asset-exits/id", api.post("/asset-exits", tokenB, Map.of("assetId", chairB, "type", "SCRAPPED",
+                "version", api.get("/assets/" + chairB, tokenB).data().path("version").asLong(),
+                "reason", "Broken", "mediaIds", List.of(uploadPhoto(tokenB)))).data().path("id").asString());
         idsOfB.put("branches/id", branchB);
         idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
                 .data().path("id").asString());

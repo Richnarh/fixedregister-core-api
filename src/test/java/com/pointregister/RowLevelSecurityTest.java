@@ -20,7 +20,7 @@ class RowLevelSecurityTest {
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
             "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
             "import_job", "import_row_error", "saved_view",
-            "evidence_rule", "approval_rule", "approval");
+            "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -81,6 +81,18 @@ class RowLevelSecurityTest {
                         + asset + "', '" + b[1] + "', 'EDUCATION', '" + category + "', '" + b[0] + "', 'Desk')");
                 s.execute("INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, actor_type) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 1, 'REGISTERED', 'SYSTEM')");
+                // assigned to the owner, and a damage report
+                s.execute("INSERT INTO custody_assignment (id, organisation_id, asset_id, membership_id, kind, out_at, out_event_id) "
+                        + "SELECT '" + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', id, 'ASSIGNMENT', now(), '"
+                        + UUID.randomUUID() + "' FROM membership WHERE organisation_id = '" + b[1] + "' LIMIT 1");
+                s.execute("INSERT INTO damage_report (id, organisation_id, asset_id, event_id, occurred_on, cause, severity, description) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', '" + UUID.randomUUID()
+                        + "', current_date, 'ACCIDENT', 'MINOR', 'Scratched top')");
+                // a pending exit of it
+                s.execute("INSERT INTO asset_exit (id, organisation_id, number, asset_id, exit_type, reason, exit_date, "
+                        + "requested_by_membership_id, request_event_id) SELECT '" + UUID.randomUUID() + "', '" + b[1]
+                        + "', 'EX-2026-00001', '" + asset + "', 'SCRAPPED', 'Broken', current_date, id, '" + UUID.randomUUID()
+                        + "' FROM membership WHERE organisation_id = '" + b[1] + "' LIMIT 1");
                 // its code, the code settings, a pattern and a counter
                 s.execute("INSERT INTO asset_code_alias (id, organisation_id, asset_id, code, scope_key, kind) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 'DESK-00001', 'ORG', 'CURRENT')");

@@ -4,6 +4,7 @@ import com.pointregister.access.application.AccessService;
 import com.pointregister.access.application.BranchScope;
 import com.pointregister.access.application.MemberService;
 import com.pointregister.asset.domain.Asset;
+import com.pointregister.asset.domain.CustodyAssignment;
 import com.pointregister.catalogue.application.CategoryService;
 import com.pointregister.catalogue.application.FieldRules;
 import com.pointregister.catalogue.domain.AssetCategory;
@@ -44,7 +45,7 @@ public class AssetService {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     /** Values a PATCH may clear by naming them in {@code clear}. */
     static final Set<String> CLEARABLE = Set.of("locationId", "custodianMembershipId", "tagCode", "description", "acquiredCondition",
-            "currentCondition", "acquisitionDate", "acquisitionCost", "supplier", "invoiceNumber");
+            "currentCondition", "acquisitionDate", "acquisitionCost", "supplier", "invoiceNumber", "inServiceDate", "usefulLifeMonths");
 
     private final CrudService cs;
     private final AccessService access;
@@ -74,7 +75,8 @@ public class AssetService {
                             UUID locationId, UUID custodianMembershipId, String code, String tagCode, String name,
                             String description, Asset.Status status, Asset.Condition acquiredCondition,
                             Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
-                            String currency, String supplier, String invoiceNumber, JsonNode attributes,
+                            String currency, String supplier, String invoiceNumber, LocalDate inServiceDate,
+                            Integer usefulLifeMonths, AssetRules.AgeBand ageBand, JsonNode attributes,
                             OffsetDateTime createdAt, OffsetDateTime updatedAt,
                             long version) {
     }
@@ -84,7 +86,8 @@ public class AssetService {
                            String name,
                            String description, Asset.Status status, Asset.Condition acquiredCondition,
                            Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
-                           String currency, String supplier, String invoiceNumber, JsonNode attributes) {
+                           String currency, String supplier, String invoiceNumber, LocalDate inServiceDate,
+                           Integer usefulLifeMonths, JsonNode attributes) {
     }
 
     /**
@@ -95,7 +98,8 @@ public class AssetService {
                               String tagCode, String name,
                               String description, Asset.Status status, Asset.Condition acquiredCondition,
                               Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
-                              String supplier, String invoiceNumber, JsonNode attributes, List<String> clear) {
+                              String supplier, String invoiceNumber, LocalDate inServiceDate, Integer usefulLifeMonths,
+                              JsonNode attributes, List<String> clear) {
     }
 
     public record EventView(UUID id, int seq, String type, OffsetDateTime occurredAt, String actorType, UUID actorId,
@@ -104,7 +108,10 @@ public class AssetService {
 
     // ---- reading
 
-    /** A page of reachable assets; {@code categoryId} includes the categories below it. */
+    /**
+     * A page of reachable assets; {@code categoryId} includes the categories below it. Disposed assets are archived:
+     * they are listed only with {@code status=DISPOSED}.
+     */
     public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
                                        String search) {
         BranchScope scope = access.scope();
@@ -120,7 +127,9 @@ public class AssetService {
             if (sector != null && !sector.isBlank()) qb.andWhere(Asset._sectorCode, sector.trim().toUpperCase(Locale.ROOT));
             if (categoryIds != null) qb.andWhereIn(Asset._categoryId, categoryIds);
             if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
+            // disposed assets are archived: listed only when asked for by status
             if (status != null) qb.andWhere(Asset._status, status);
+            else qb.andWhere(Asset._status, "<>", Asset.Status.DISPOSED);
             String q = JavaUtils.trimToNull(search);
             if (q != null) {
                 qb.and().begin().whereLikeIgnoreCase(Asset._name, q).orWhereLikeIgnoreCase(Asset._code, q)
@@ -188,6 +197,8 @@ public class AssetService {
         if (in.currency() != null) a.setCurrency(currency(in.currency()));
         a.setSupplier(JavaUtils.trimToNull(in.supplier()));
         a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
+        a.setInServiceDate(in.inServiceDate());
+        a.setUsefulLifeMonths(AssetRules.usefulLife(in.usefulLifeMonths()));
         a.setAttributes(JSON.writeValueAsString(attributes(category, in.attributes())));
         requireTagFree(a.getTagCode(), null);
         save(a);
@@ -210,6 +221,7 @@ public class AssetService {
         Map<String, Object> before = snapshot(a);
         Asset.Status statusBefore = a.getStatus();
         UUID locationBefore = a.getLocationId();
+        UUID custodianBefore = a.getCustodianMembershipId();
         Set<String> clear = new HashSet<>(in.clear() == null ? List.of() : in.clear());
         for (String name : clear) {
             if (!CLEARABLE.contains(name)) throw new ApiError(HttpStatus.BAD_REQUEST, name + " cannot be cleared.", "CLEAR_NOT_ALLOWED");
@@ -241,6 +253,8 @@ public class AssetService {
         if (in.acquisitionCost() != null) a.setAcquisitionCost(cost(in.acquisitionCost()));
         if (in.supplier() != null) a.setSupplier(JavaUtils.trimToNull(in.supplier()));
         if (in.invoiceNumber() != null) a.setInvoiceNumber(JavaUtils.trimToNull(in.invoiceNumber()));
+        if (in.inServiceDate() != null) a.setInServiceDate(in.inServiceDate());
+        if (in.usefulLifeMonths() != null) a.setUsefulLifeMonths(AssetRules.usefulLife(in.usefulLifeMonths()));
         if (clear.contains("locationId")) a.setLocationId(null);
         if (clear.contains("custodianMembershipId")) a.setCustodianMembershipId(null);
         if (clear.contains("tagCode")) a.setTagCode(null);
@@ -251,6 +265,8 @@ public class AssetService {
         if (clear.contains("acquisitionCost")) a.setAcquisitionCost(null);
         if (clear.contains("supplier")) a.setSupplier(null);
         if (clear.contains("invoiceNumber")) a.setInvoiceNumber(null);
+        if (clear.contains("inServiceDate")) a.setInServiceDate(null);
+        if (clear.contains("usefulLifeMonths")) a.setUsefulLifeMonths(null);
         // the attributes are checked again when they or the category change
         if (in.attributes() != null || category != null) {
             JsonNode stored = JSON.readTree(a.getAttributes());
@@ -264,6 +280,12 @@ public class AssetService {
         // a change of place or status on the form must not slip past an open movement, stock-take or exit
         if (a.getStatus() != statusBefore || !Objects.equals(a.getLocationId(), locationBefore)) {
             ledger.requireFree(List.of(a.getId()), AssetHold.Purpose.EDIT, null, null);
+        }
+        // a holder with a custody record changes through return / check-in, which closes the record
+        if (!Objects.equals(a.getCustodianMembershipId(), custodianBefore) && CustodyAssignment.query(cs.getEm())
+                .where(CustodyAssignment._assetId, a.getId()).andWhereIsNull(CustodyAssignment._returnedAt)
+                .andWhereIsNull(CustodyAssignment._deletedAt).count() > 0) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset is assigned or checked out: take it back first.", "ASSET_IN_CUSTODY");
         }
 
         Map<String, List<Object>> changes = AssetRules.diff(before, snapshot(a));
@@ -503,6 +525,8 @@ public class AssetService {
         s.put("currency", a.getCurrency());
         s.put("supplier", a.getSupplier());
         s.put("invoiceNumber", a.getInvoiceNumber());
+        s.put("inServiceDate", a.getInServiceDate() == null ? null : a.getInServiceDate().toString());
+        s.put("usefulLifeMonths", a.getUsefulLifeMonths());
         JsonNode attributes = JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes());
         for (String key : new TreeSet<>(attributes.propertyNames())) s.put("attributes." + key, attributes.get(key));
         return s;
@@ -644,7 +668,7 @@ public class AssetService {
         return value == null ? null : OffsetDateTime.parse(value.toString());
     }
 
-    private record Names(Map<UUID, String> categories, Map<UUID, String> branches) {
+    private record Names(Map<UUID, String> categories, Map<UUID, String> branches, Map<UUID, Integer> lives) {
     }
 
     private Names names(List<Asset> assets) {
@@ -656,18 +680,25 @@ public class AssetService {
         }
         Map<UUID, String> c = new HashMap<>();
         Map<UUID, String> b = new HashMap<>();
+        Map<UUID, Integer> lives = new HashMap<>();
         if (!categoryIds.isEmpty()) {
-            AssetCategory.query(cs.getEm()).whereIn(AssetCategory._id, categoryIds).list().forEach(x -> c.put(x.getId(), x.getName()));
+            AssetCategory.query(cs.getEm()).whereIn(AssetCategory._id, categoryIds).list().forEach(x -> {
+                c.put(x.getId(), x.getName());
+                if (x.getUsefulLifeMonths() != null) lives.put(x.getId(), x.getUsefulLifeMonths());
+            });
             Branch.query(cs.getEm()).whereIn(Branch._id, branchIds).list().forEach(x -> b.put(x.getId(), x.getName()));
         }
-        return new Names(c, b);
+        return new Names(c, b, lives);
     }
 
     private static AssetView view(Asset a, Names names) {
         return new AssetView(a.getId(), a.getSectorCode(), a.getCategoryId(), names.categories().get(a.getCategoryId()), a.getBranchId(),
                 names.branches().get(a.getBranchId()), a.getLocationId(), a.getCustodianMembershipId(), a.getCode(), a.getTagCode(), a.getName(),
                 a.getDescription(), a.getStatus(), a.getAcquiredCondition(), a.getCurrentCondition(), a.getAcquisitionDate(),
-                a.getAcquisitionCost(), a.getCurrency(), a.getSupplier(), a.getInvoiceNumber(),
+                a.getAcquisitionCost(), a.getCurrency(), a.getSupplier(), a.getInvoiceNumber(), a.getInServiceDate(),
+                a.getUsefulLifeMonths(), AssetRules.ageBand(a.getInServiceDate() != null ? a.getInServiceDate() : a.getAcquisitionDate(),
+                        a.getUsefulLifeMonths() != null ? a.getUsefulLifeMonths() : names.lives().get(a.getCategoryId()),
+                        com.pointregister.utils.AppTime.today()),
                 JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes()), a.getCreatedAt(), a.getUpdatedAt(), a.getVersion());
     }
 }

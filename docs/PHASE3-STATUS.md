@@ -46,3 +46,77 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   `APPROVAL_RULE_MANAGE`, `INVENTORY_VIEW`, `REPORT_VIEW`.
 - Tests: `AssetRulesTest`, `AssetLedgerTest`, `ApprovalRulesTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists
   `approval_rule` and `approval` (not run).
+
+## Custody, moves within a branch, condition and damage (V32)
+
+- Done: custody (`custody_assignment`, one table for both kinds; the spec names `custody_assignment` and `checkout`).
+  - `POST /assets/{id}/assign` and `/checkout` (`CUSTODY_MANAGE`) take `{version, membershipId, dueAt (check-out
+    only), condition?, note?, signatureMediaId?}`. The asset must be in use or in store (409 `ASSET_NOT_AVAILABLE`),
+    free of holds (409 `ASSET_HELD`) and held by nobody (409 `ASSET_IN_CUSTODY`). It becomes in use with that
+    custodian: ASSIGNED or CHECKED_OUT. A check-out is due in the future and within two years (400
+    `DUE_DATE_REQUIRED`, `DUE_DATE_PAST`, `DUE_DATE_TOO_FAR`).
+  - `POST /assets/{id}/return` and `/checkin` take `{version, condition?, status? (IN_USE, IN_STORE, UNDER_REPAIR),
+    note?, signatureMediaId?}`: RETURNED or CHECKED_IN. Returning a check-out (or checking in an assignment) is 409
+    `CUSTODY_KIND_MISMATCH`; nobody holding it is 409 `NOT_IN_CUSTODY`. A custodian set on the asset form, with no
+    record, can be returned too.
+  - The responses carry `{asset, custody}`.
+  - The signed acknowledgement: the signature image captured at hand-over or return is attached, locked, to that
+    event. The custodian also acknowledges from their own account: `POST /custody/{id}/acknowledge` (anyone else's
+    record is 404 `CUSTODY_NOT_FOUND`).
+  - `GET /assets/{id}/custody` (history), `GET /custody?membershipId=&kind=&overdue=true` (held now, soonest due
+    first), `GET /custody/mine`.
+  - The asset form can no longer change a holder that has a custody record (409 `ASSET_IN_CUSTODY`).
+  - Every step locks the asset row and checks the version read (`AssetLedger.lock`).
+- Done: `POST /assets/{id}/move` (`MOVEMENT_CREATE`), the single-scan move within a branch: `{version, locationId,
+  note?}`. Only an asset on site moves (409 `ASSET_NOT_MOVABLE`); another branch's location is 400
+  `LOCATION_BRANCH_MISMATCH` (that is a movement). MOVED.
+- Done: condition.
+  - `POST /assets/{id}/condition` (`CONDITION_REPORT`): `{version, condition?, status?, note?}`; allowed transitions
+    only. CONDITION_CHANGED, or STATUS_CHANGED when only the status changes.
+  - The age band: the asset's `inServiceDate` (else acquisition date) and useful life (`usefulLifeMonths` on the
+    asset, else on its category; both editable). `ageBand` on the asset: NEW (under a quarter of the life), MID_LIFE,
+    LATE_LIFE, BEYOND_LIFE, UNKNOWN.
+- Done: damage reports (`damage_report`).
+  - `POST /assets/{id}/damage-reports` (`CONDITION_REPORT`): `{version, occurredOn?, cause, severity, description,
+    costEstimate?, currency?, responsibleMembershipId?, responsibleName?, insuranceReference?, condition?, status?,
+    mediaIds, confirmDuplicate?}`.
+  - Evidence is required (400 `EVIDENCE_REQUIRED`); the files are locked on the DAMAGE_REPORTED event.
+  - The duplicate check: an open report of the same cause within 7 days is 409 `DAMAGE_REPORT_DUPLICATE` (its id in
+    `data`) unless `confirmDuplicate`.
+  - Without a condition sent, the severity sets one when worse than now (moderate: fair, major: poor, total loss:
+    broken).
+  - `POST /damage-reports/{id}/resolve` `{version, resolution (REPAIRED, CLAIMED, WRITTEN_OFF, NO_ACTION), note?,
+    condition?, status?}`: DAMAGE_RESOLVED. `GET /assets/{id}/damage-reports`, `GET /damage-reports?status=&severity=`,
+    `GET /damage-reports/{id}`.
+- Done (Phase 2 carry-over): evidence rules may name the workflow events (assigned, returned, checked out and in,
+  moved, condition and status changes, damage reported and resolved, found, movement dispatch and receipt, third
+  party out and back, reported short, exit requested, disposed).
+- Tests: `CustodyConditionRulesTest`, `EvidenceRulesTest`, `AssetRulesTest`. `RowLevelSecurityTest` lists
+  `custody_assignment` and `damage_report`; `CrossTenantApiTest` has B's custody record, damage report and approval
+  rule. Neither run.
+- Not yet: overdue check-out reminders (the list shows them; alerts come with the movements' overdue alerts);
+  `Idempotency-Key` on the damage report (its path has an id, which the filter's list cannot match).
+
+## Exits (V33)
+
+- Done: `asset_exit`, numbered `EX-2026-00001` per organisation. Types: SOLD, DONATED, SCRAPPED, DESTROYED, LOST,
+  STOLEN, RETURNED_TO_LESSOR (the spec's "lost or stolen" is two types, so reports can tell them apart).
+  - `POST /asset-exits` (`EXIT_REQUEST`): `{assetId, version, type, reason, exitDate?, proceeds?, currency?,
+    counterparty?, reference?, mediaIds}`.
+  - Evidence is required (400 `EVIDENCE_REQUIRED`); the files are locked on the EXIT_REQUESTED event.
+  - The asset must not be disposed of (409 `ASSET_DISPOSED`) or away (409 `ASSET_AWAY`); a missing asset leaves only
+    as lost or stolen (409 `EXIT_TYPE_NOT_ALLOWED`); nobody may hold it (409 `ASSET_IN_CUSTODY`); no movement,
+    stock-take or other exit may hold it (409 `ASSET_HELD`).
+  - Proceeds only for a sale or scrapping (400 `PROCEEDS_NOT_ALLOWED`); the date at most 30 days ahead.
+  - Approval: subject EXIT, kind the exit type, value the asset's cost (its book value until Phase 7). No rule
+    applying, or the last step approved, completes it: the asset is DISPOSED (final), DISPOSED in the ledger, and its
+    code RETIRED in the registry (`AssetLedger` retires the code of any asset it disposes of).
+  - `POST /asset-exits/{id}/approve` (`EXIT_APPROVE`) `{approve, note}`; a rejection needs a note: EXIT_REJECTED.
+    `POST /asset-exits/{id}/cancel` (the requester, or an approver): EXIT_CANCELLED. A closed exit is 409 `EXIT_CLOSED`.
+  - `GET /asset-exits?status=&type=`, `GET /asset-exits/{id}` (with the approval steps).
+  - A pending exit holds its asset against every other step.
+- Done: archiving. `GET /assets` leaves disposed assets out unless `status=DISPOSED` is asked for.
+- Tests: `ExitRulesTest`, `AssetLedgerTest`. `RowLevelSecurityTest` lists `asset_exit`; `CrossTenantApiTest` has B's
+  pending exit. Neither run.
+- Not yet: the search endpoint (`/assets/search`) still lists disposed assets with the rest; a single-owner
+  organisation with an exit rule cannot approve its own request (409 `SELF_APPROVAL`), so it cancels or removes the rule.

@@ -70,7 +70,7 @@ public class EvidenceService {
 
     /**
      * {@code complete}: every covering rule of every event is met; {@code closed}: the asset is disposed of, so nothing
-     * more can be added and it counts as complete. Only events a rule can name (REGISTERED, UPDATED) are listed.
+     * more can be added and it counts as complete. Only events a rule can name ({@link EvidenceRules#EVENT_TYPES}) are listed.
      */
     public record AssetEvidence(UUID assetId, boolean complete, boolean closed, List<EventEvidence> events) {
     }
@@ -196,7 +196,7 @@ public class EvidenceService {
     }
 
     /**
-     * {@code POST /evidence}: a file attached, locked, to a ledger event that a rule can name (REGISTERED, UPDATED). 400
+     * {@code POST /evidence}: a file attached, locked, to a ledger event that a rule can name ({@link EvidenceRules#EVENT_TYPES}). 400
      * {@code EVENT_REQUIRED}, {@code MEDIA_REQUIRED}, {@code EVENT_TYPE_INVALID}; 404 {@code EVENT_NOT_FOUND} (unknown,
      * of another organisation or on an asset out of reach); then the checks of
      * {@link AssetService#attachMedia}.
@@ -219,7 +219,7 @@ public class EvidenceService {
             throw e;
         }
         if (!EvidenceRules.eligible((String) event[1])) {
-            throw new ApiError(HttpStatus.BAD_REQUEST, "Evidence goes on a " + String.join(" or ", EvidenceRules.EVENT_TYPES) + " event.",
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Evidence goes on an event a rule can name, such as registration, assignment, damage or disposal.",
                     "EVENT_TYPE_INVALID");
         }
         return assets.attachMedia(assetId, eventId, mediaId, true);

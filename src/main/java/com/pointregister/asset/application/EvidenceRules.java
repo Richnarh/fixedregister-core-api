@@ -15,8 +15,14 @@ import java.util.*;
  * events incomplete.
  */
 public final class EvidenceRules {
-    /** The ledger's event types a rule may name. Transfers, condition checks and disposal join them with their workflows. */
-    public static final List<String> EVENT_TYPES = List.of("REGISTERED", "UPDATED");
+    /**
+     * The ledger's event types a rule may name: the register's, custody, condition and damage, movements and exits.
+     * Media events, stock-take counts and cancellations are records of other steps, never evidence of their own.
+     */
+    public static final List<String> EVENT_TYPES = List.of("REGISTERED", "UPDATED", "ASSIGNED", "RETURNED", "CHECKED_OUT",
+            "CHECKED_IN", "MOVED", "CONDITION_CHANGED", "STATUS_CHANGED", "DAMAGE_REPORTED", "DAMAGE_RESOLVED", "FOUND",
+            "MOVEMENT_DISPATCHED", "MOVEMENT_RECEIVED", "SENT_TO_THIRD_PARTY", "RETURNED_FROM_THIRD_PARTY", "REPORTED_SHORT",
+            "EXIT_REQUESTED", "DISPOSED");
 
     private EvidenceRules() {
     }

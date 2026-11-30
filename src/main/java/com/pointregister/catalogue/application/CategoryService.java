@@ -31,7 +31,8 @@ public class CategoryService {
 
     /** {@code templateCode} null for the organisation's own categories. */
     public record CategoryView(UUID id, String sectorCode, UUID parentId, String code, String name, int depth,
-                               boolean hidden, String templateCode, int sortOrder, long version, List<CategoryView> children) {
+                               boolean hidden, String templateCode, int sortOrder, Integer usefulLifeMonths, long version,
+                               List<CategoryView> children) {
     }
 
     /** {@code categoryIds} empty: the field applies to every category of its sector. */
@@ -116,7 +117,8 @@ public class CategoryService {
     private static List<CategoryView> children(Map<UUID, List<AssetCategory>> byParent, UUID parent) {
         return byParent.getOrDefault(parent, List.of()).stream()
                 .map(c -> new CategoryView(c.getId(), c.getSectorCode(), c.getParentId(), c.getCode(), c.getName(), c.getDepth(),
-                        c.isHidden(), c.getTemplateCode(), c.getSortOrder(), c.getVersion(), children(byParent, c.getId())))
+                        c.isHidden(), c.getTemplateCode(), c.getSortOrder(), c.getUsefulLifeMonths(), c.getVersion(),
+                        children(byParent, c.getId())))
                 .toList();
     }
 
