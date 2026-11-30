@@ -118,7 +118,7 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Done: archiving. `GET /assets` leaves disposed assets out unless `status=DISPOSED` is asked for.
 - Tests: `ExitRulesTest`, `AssetLedgerTest`. `RowLevelSecurityTest` lists `asset_exit`; `CrossTenantApiTest` has B's
   pending exit. Neither run.
-- Not yet: the search endpoint (`/assets/search`) still lists disposed assets with the rest; a single-owner
+- Not yet: a single-owner
   organisation with an exit rule cannot approve its own request (409 `SELF_APPROVAL`), so it cancels or removes the rule.
 
 ## Movements and third parties (V34)
@@ -194,3 +194,37 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   tests are off).
 - Not yet: Excel and PDF export of the overview; "As at" uses the current expected dates; a movement's value adds
   assets of different currencies as one.
+
+## Stock-take (V35)
+
+- Done: `stocktake`, `stocktake_scope`, `stocktake_variance` (one line per asset, found ones too) and `stocktake_scan`,
+  in a new `stocktake` module. Numbered `ST-2026-00001`.
+  - `POST /stocktakes` (`STOCKTAKE_MANAGE`) drafts a count of a branch: `{name, branchId, locationIds?, note?}`; each
+    location counts with the rooms below it, none means the whole branch. `PATCH /stocktakes/{id}` changes a draft.
+  - `POST /stocktakes/{id}/start` `{version}` lists the assets expected there (not those away or disposed of), one
+    line each, PENDING. One open count per branch (409 `STOCKTAKE_OPEN_IN_BRANCH`).
+  - `POST /stocktakes/{id}/scans` (`STOCKTAKE_COUNT`): up to 500 scans `{clientId, code}` or ticks `{clientId,
+    assetId}`, with the `locationId` where found. FOUND, WRONG_LOCATION (elsewhere, or in a room when it had none),
+    UNEXPECTED (not expected here; a line is added), REPEAT, UNKNOWN_CODE. A resent client id returns its first answer.
+  - `POST /stocktakes/{id}/finish-count` `{version}`: what is still pending becomes MISSING; reconciling starts.
+  - `POST /stocktakes/{id}/reconcile` `{lines: [{lineId, resolution, note?}]}`: MARK_MISSING (the asset becomes
+    missing), RELOCATE (it gets the location where it was found; a missing one is back in use), MARK_FOUND (a missing
+    asset found where expected), IGNORE (a reason is required). Another branch's unexpected asset is only ignored: it
+    moves by a movement. Each adjustment goes through the ledger (STOCKTAKE_MISSING, STOCKTAKE_RELOCATED, FOUND) and is
+    refused while a movement or exit holds the asset (409 `ASSET_HELD`).
+  - `POST /stocktakes/{id}/close` `{version}` needs every difference reconciled (409 `STOCKTAKE_UNRECONCILED`, the
+    count in `data`) and records STOCKTAKE_COUNTED on each asset seen: its last verification.
+  - `POST /stocktakes/{id}/cancel` `{version}`; adjustments already made stay.
+  - `GET /stocktakes?status=&branchId=`, `GET /stocktakes/{id}` (counts by result, how many to reconcile),
+    `GET /stocktakes/{id}/lines?result=&toReconcile=true` (each line lists the resolutions that fit it),
+    `GET /stocktakes/{id}/variance` (counts and cost by result, unknown codes, how differences were settled).
+  - While counting or reconciling the stock-take holds its assets against moves, exits, other adjustments and edits of
+    status or place; custody is not held.
+  - Starting, finishing, reconciling and closing need someone who reaches every sector (403 `SECTOR_OUT_OF_SCOPE`);
+    lines of other sectors are left out of the line list.
+- Done (from the UI session's review): media uploads are open to every role that sends evidence (`CUSTODY_MANAGE`,
+  `CONDITION_REPORT`, `EXIT_REQUEST`, `MOVEMENT_DISPATCH`, `MOVEMENT_RECEIVE`), and `/assets/search` leaves disposed
+  assets out unless asked for by status, as `GET /assets` does.
+- Tests: `StocktakeRulesTest`, `AssetSearchSqlTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the four
+  tables; `CrossTenantApiTest` has B's draft stock-take. Neither run.
+- Not yet: the variance report as PDF or Excel (with the reports work); a mobile offline count (later phases).

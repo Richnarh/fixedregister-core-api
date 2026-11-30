@@ -21,7 +21,8 @@ class RowLevelSecurityTest {
             "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
             "import_job", "import_row_error", "saved_view",
             "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
-            "third_party", "movement_route_setting", "movement", "movement_item", "movement_step");
+            "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
+            "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -94,6 +95,17 @@ class RowLevelSecurityTest {
                         + "requested_by_membership_id, request_event_id) SELECT '" + UUID.randomUUID() + "', '" + b[1]
                         + "', 'EX-2026-00001', '" + asset + "', 'SCRAPPED', 'Broken', current_date, id, '" + UUID.randomUUID()
                         + "' FROM membership WHERE organisation_id = '" + b[1] + "' LIMIT 1");
+                // a stock-take of the Head office counting the site, with the asset's line and a scan
+                UUID stocktake = UUID.randomUUID();
+                s.execute("INSERT INTO stocktake (id, organisation_id, number, name, branch_id, status) VALUES ('" + stocktake + "', '"
+                        + b[1] + "', 'ST-2026-00001', 'Year end', '" + b[0] + "', 'COUNTING')");
+                s.execute("INSERT INTO stocktake_scope (id, organisation_id, stocktake_id, branch_id, location_id) SELECT '"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + stocktake + "', '" + b[0] + "', id FROM location WHERE organisation_id = '"
+                        + b[1] + "' LIMIT 1");
+                s.execute("INSERT INTO stocktake_variance (id, organisation_id, stocktake_id, asset_id, expected) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + stocktake + "', '" + asset + "', true)");
+                s.execute("INSERT INTO stocktake_scan (id, organisation_id, stocktake_id, client_id, method, asset_id, outcome, scanned_at) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + stocktake + "', 'c1', 'TICK', '" + asset + "', 'FOUND', now())");
                 // its code, the code settings, a pattern and a counter
                 s.execute("INSERT INTO asset_code_alias (id, organisation_id, asset_id, code, scope_key, kind) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', 'DESK-00001', 'ORG', 'CURRENT')");

@@ -1,0 +1,677 @@
+package com.pointregister.stocktake.application;
+
+import com.pointregister.access.application.AccessService;
+import com.pointregister.access.application.BranchScope;
+import com.pointregister.asset.application.AssetHold;
+import com.pointregister.asset.application.AssetLedger;
+import com.pointregister.asset.application.AssetService;
+import com.pointregister.asset.domain.Asset;
+import com.pointregister.asset.domain.AssetEventType;
+import com.pointregister.exception.ApiError;
+import com.pointregister.factory.CrudService;
+import com.pointregister.factory.Pagination;
+import com.pointregister.factory.QueryBuilder;
+import com.pointregister.location.application.LocationService;
+import com.pointregister.organisation.application.BranchService;
+import com.pointregister.organisation.application.OrgCounters;
+import com.pointregister.organisation.domain.Branch;
+import com.pointregister.records.PagedResult;
+import com.pointregister.stocktake.domain.Stocktake;
+import com.pointregister.stocktake.domain.StocktakeLine;
+import com.pointregister.stocktake.domain.StocktakeScan;
+import com.pointregister.stocktake.domain.StocktakeScope;
+import com.pointregister.utils.AppTime;
+import com.pointregister.utils.CurrentUser;
+import com.pointregister.utils.JavaUtils;
+import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+/**
+ * Stock-take on the web.
+ * <ol>
+ *   <li>A draft names the branch and, optionally, the locations counted (each with the rooms below it).</li>
+ *   <li>{@code start} snapshots the assets expected there: one line each, PENDING. Assets away (in transit, with a third
+ *       party) or disposed of are not expected. One count runs per branch at a time.</li>
+ *   <li>Scans and ticks come in batches, each with a client id so a resent batch changes nothing. A scan finds the
+ *       asset's line (FOUND, or WRONG_LOCATION when scanned elsewhere) or adds an UNEXPECTED one; an unknown code is
+ *       kept as UNKNOWN_CODE.</li>
+ *   <li>{@code finish-count} turns what is still pending into MISSING.</li>
+ *   <li>Every difference is reconciled: MARK_MISSING (the asset becomes missing), RELOCATE (it gets the location where
+ *       it was found), MARK_FOUND (a missing asset is back in use) or IGNORE with a reason. Adjustments go through the
+ *       ledger (STOCKTAKE_MISSING, STOCKTAKE_RELOCATED, FOUND) and are refused while a movement or exit holds the
+ *       asset.</li>
+ *   <li>{@code close} needs every difference reconciled, and records STOCKTAKE_COUNTED on each asset seen: its last
+ *       verification.</li>
+ * </ol>
+ * While counting or reconciling, the stock-take holds its assets: no moves, exits or status edits elsewhere. Starting,
+ * reconciling and closing need someone who reaches every sector, since the count covers them all.
+ */
+@Service
+@Transactional(readOnly = true, noRollbackFor = ApiError.class)
+public class StocktakeService {
+    static final String COUNTER = "stocktake_number";
+    static final String HOLD_KIND = "STOCKTAKE";
+
+    private final CrudService cs;
+    private final AccessService access;
+    private final BranchService branches;
+    private final LocationService locations;
+    private final AssetLedger ledger;
+    private final AssetService assets;
+    private final OrgCounters counters;
+
+    public StocktakeService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
+                            AssetLedger ledger, AssetService assets, OrgCounters counters) {
+        this.cs = cs;
+        this.access = access;
+        this.branches = branches;
+        this.locations = locations;
+        this.ledger = ledger;
+        this.assets = assets;
+        this.counters = counters;
+    }
+
+    public record NewStocktake(String name, UUID branchId, List<UUID> locationIds, String note) {
+    }
+
+    /** Only the values sent change; {@code locationIds} replaces the scope (empty: the whole branch). */
+    public record StocktakeChange(Long version, String name, List<UUID> locationIds, String note) {
+    }
+
+    public record Step(Long version) {
+    }
+
+    public record ScanIn(String clientId, StocktakeScan.Method method, String code, UUID assetId, UUID locationId,
+                         OffsetDateTime scannedAt) {
+    }
+
+    public record ScanBatch(List<ScanIn> scans) {
+    }
+
+    public record ScanOut(String clientId, StocktakeScan.Outcome outcome, UUID assetId, String assetCode, String assetName,
+                          StocktakeLine.Result result) {
+    }
+
+    public record ScanResult(List<ScanOut> scans, Map<StocktakeLine.Result, Long> counts) {
+    }
+
+    public record Resolution(UUID lineId, StocktakeLine.Resolution resolution, String note) {
+    }
+
+    public record Resolutions(List<Resolution> lines) {
+    }
+
+    public record StocktakeView(UUID id, String number, String name, UUID branchId, String branchName, List<UUID> locationIds,
+                                Stocktake.Status status, String note, OffsetDateTime startedAt, OffsetDateTime countedAt,
+                                OffsetDateTime closedAt, Map<StocktakeLine.Result, Long> counts, long toReconcile,
+                                OffsetDateTime createdAt, String createdBy, long version) {
+    }
+
+    public record LineView(UUID id, UUID assetId, String assetCode, String assetName, String categoryName, boolean expected,
+                           UUID expectedLocationId, UUID foundLocationId, String expectedStatus, StocktakeLine.Result result,
+                           boolean needsReconciling, Set<StocktakeLine.Resolution> allowed, OffsetDateTime firstScannedAt,
+                           StocktakeLine.Resolution resolution, String resolutionNote, OffsetDateTime resolvedAt, long version) {
+    }
+
+    /** The variance report: per result, how many assets and their cost per currency; and the unknown codes scanned. */
+    public record Variance(UUID stocktakeId, String number, Stocktake.Status status, long expected,
+                           Map<StocktakeLine.Result, Long> counts, Map<StocktakeLine.Result, Map<String, BigDecimal>> cost,
+                           List<String> unknownCodes, Map<String, Long> resolutions) {
+    }
+
+    // ---- drafting
+
+    /**
+     * {@code POST /stocktakes} (a draft). 400 {@code NAME_REQUIRED}, {@code BRANCH_REQUIRED}, {@code NOTE_TOO_LONG},
+     * {@code TOO_MANY_LOCATIONS}, {@code LOCATION_BRANCH_MISMATCH}; 403 {@code SECTOR_OUT_OF_SCOPE}; 404
+     * {@code BRANCH_NOT_FOUND}, {@code LOCATION_NOT_FOUND}; 409 {@code BRANCH_CLOSED}, {@code LOCATION_CLOSED}.
+     */
+    @Transactional
+    public StocktakeView create(NewStocktake in) {
+        requireAllSectors();
+        String name = StocktakeRules.name(in.name());
+        String note = StocktakeRules.note(in.note());
+        if (in.branchId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch to count.", "BRANCH_REQUIRED");
+        Branch branch = branch(in.branchId());
+        if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
+        List<UUID> scope = scope(in.locationIds(), branch.getId());
+        Stocktake s = new Stocktake();
+        s.setId(JavaUtils.genId());
+        s.setOrganisationId(CurrentUser.organisationId());
+        s.setNumber(StocktakeRules.number(AppTime.today().getYear(), counters.next(CurrentUser.organisationId(), COUNTER)));
+        s.setName(name);
+        s.setBranchId(branch.getId());
+        s.setNote(note);
+        cs.save(s);
+        saveScope(s, scope);
+        cs.flush();
+        return view(s);
+    }
+
+    /** {@code PATCH /stocktakes/{id}}: a draft only (409 {@code STOCKTAKE_WRONG_STATUS}); as {@link #create}. */
+    @Transactional
+    public StocktakeView update(UUID id, StocktakeChange in) {
+        requireAllSectors();
+        Stocktake s = current(id, in.version());
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.DRAFT);
+        if (in.name() != null) s.setName(StocktakeRules.name(in.name()));
+        if (in.note() != null) s.setNote(StocktakeRules.note(in.note()));
+        if (in.locationIds() != null) {
+            List<UUID> scope = scope(in.locationIds(), s.getBranchId());
+            StocktakeScope.query(cs.getEm()).where(StocktakeScope._stocktakeId, s.getId()).list().forEach(cs::delete);
+            cs.flush();
+            saveScope(s, scope);
+        }
+        cs.save(s);
+        cs.flush();
+        return view(s);
+    }
+
+    // ---- counting
+
+    /**
+     * {@code POST /stocktakes/{id}/start}: snapshots the expected assets and opens the count. 409
+     * {@code STOCKTAKE_WRONG_STATUS}, {@code STOCKTAKE_OPEN_IN_BRANCH} (another count of the branch is open),
+     * {@code VERSION_CONFLICT}, {@code BRANCH_CLOSED}.
+     */
+    @Transactional
+    public StocktakeView start(UUID id, Step in) {
+        requireAllSectors();
+        Stocktake s = current(id, in.version());
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.DRAFT);
+        Branch branch = branch(s.getBranchId());
+        if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
+        // the branch row orders two starts of the same branch
+        cs.sql("SELECT 1 FROM branch WHERE id = :id FOR UPDATE").param("id", branch.getId()).scalar(Integer.class);
+        boolean open = Stocktake.query(cs.getEm()).where(Stocktake._branchId, branch.getId())
+                .andWhereIn(Stocktake._status, List.of(Stocktake.Status.COUNTING, Stocktake.Status.RECONCILING))
+                .andWhereIsNull(Stocktake._deletedAt).count() > 0;
+        if (open) {
+            throw new ApiError(HttpStatus.CONFLICT, "Another stock-take of this branch is open: close or cancel it first.",
+                    "STOCKTAKE_OPEN_IN_BRANCH");
+        }
+        List<Object[]> expected = cs.sql("""
+                        SELECT a.id, a.location_id, a.status FROM asset a
+                        WHERE a.branch_id = :branch AND a.deleted_at IS NULL
+                          AND a.status NOT IN ('DISPOSED', 'IN_TRANSIT', 'WITH_THIRD_PARTY')
+                          AND (NOT EXISTS (SELECT 1 FROM stocktake_scope s WHERE s.stocktake_id = :st)
+                               OR EXISTS (SELECT 1 FROM stocktake_scope s
+                                          JOIN location sl ON sl.id = s.location_id
+                                          JOIN location al ON al.id = a.location_id
+                                          WHERE s.stocktake_id = :st AND al.path <@ sl.path))""")
+                .param("branch", branch.getId())
+                .param("st", s.getId())
+                .list(r -> new Object[]{r.get(0), r.get(1), r.get(2)});
+        for (Object[] row : expected) {
+            StocktakeLine l = new StocktakeLine();
+            l.setId(JavaUtils.genId());
+            l.setOrganisationId(s.getOrganisationId());
+            l.setStocktakeId(s.getId());
+            l.setAssetId((UUID) row[0]);
+            l.setExpected(true);
+            l.setExpectedLocationId((UUID) row[1]);
+            l.setExpectedStatus((String) row[2]);
+            cs.save(l);
+        }
+        s.setStatus(Stocktake.Status.COUNTING);
+        s.setStartedAt(AppTime.now());
+        s.setStartedByMembershipId(CurrentUser.membershipId());
+        cs.save(s);
+        cs.flush();
+        return view(s);
+    }
+
+    /**
+     * {@code POST /stocktakes/{id}/scans}: a batch of scans (a code) and ticks (an asset id), each with its client id and
+     * optionally where it was found. Resending a client id returns what it did the first time. 400
+     * {@code SCANS_REQUIRED}, {@code TOO_MANY_SCANS}, {@code CLIENT_ID_REQUIRED}, {@code CODE_OR_ASSET_REQUIRED},
+     * {@code LOCATION_BRANCH_MISMATCH}; 404 {@code LOCATION_NOT_FOUND}; 409 {@code STOCKTAKE_WRONG_STATUS}.
+     */
+    @Transactional
+    public ScanResult scan(UUID id, ScanBatch in) {
+        Stocktake s = stocktake(id);
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.COUNTING);
+        List<ScanIn> batch = in == null || in.scans() == null ? List.of() : in.scans();
+        if (batch.isEmpty()) throw new ApiError(HttpStatus.BAD_REQUEST, "Send at least one scan.", "SCANS_REQUIRED");
+        if (batch.size() > StocktakeRules.BATCH_MAX) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "At most " + StocktakeRules.BATCH_MAX + " scans at a time.", "TOO_MANY_SCANS");
+        }
+        // every check first, so a bad scan changes nothing of the batch
+        Set<UUID> places = new HashSet<>();
+        for (ScanIn x : batch) {
+            StocktakeRules.clientId(x.clientId());
+            if (x.assetId() == null && (x.code() == null || x.code().isBlank())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Each scan has a code or an asset.", "CODE_OR_ASSET_REQUIRED");
+            }
+            if (x.locationId() != null && places.add(x.locationId())) locations.requireUnderBranch(x.locationId(), s.getBranchId());
+        }
+        OffsetDateTime now = AppTime.now();
+        List<ScanOut> out = new ArrayList<>();
+        for (ScanIn x : batch) {
+            String clientId = StocktakeRules.clientId(x.clientId());
+            StocktakeScan earlier = StocktakeScan.query(cs.getEm()).where(StocktakeScan._stocktakeId, s.getId())
+                    .andWhere(StocktakeScan._clientId, clientId).execute();
+            if (earlier != null) {
+                out.add(scanOut(earlier, s.getId()));
+                continue;
+            }
+            UUID assetId = resolve(s, x);
+            StocktakeScan scan = new StocktakeScan();
+            scan.setId(JavaUtils.genId());
+            scan.setOrganisationId(s.getOrganisationId());
+            scan.setStocktakeId(s.getId());
+            scan.setClientId(clientId);
+            scan.setMethod(x.method() != null ? x.method() : x.assetId() != null ? StocktakeScan.Method.TICK : StocktakeScan.Method.SCAN);
+            scan.setCode(x.code() == null ? null : x.code().trim());
+            scan.setAssetId(assetId);
+            scan.setLocationId(x.locationId());
+            scan.setScannedAt(x.scannedAt() != null && !x.scannedAt().isAfter(now) ? x.scannedAt() : now);
+            scan.setScannedByMembershipId(CurrentUser.membershipId());
+            if (assetId == null) {
+                scan.setOutcome(StocktakeScan.Outcome.UNKNOWN_CODE);
+            } else {
+                StocktakeLine line = line(s.getId(), assetId);
+                StocktakeScan.Outcome outcome = StocktakeRules.outcome(line == null ? null : line.getResult(),
+                        line == null ? null : line.getExpectedLocationId(), x.locationId());
+                scan.setOutcome(outcome);
+                if (line == null) {
+                    AssetLedger.AssetRef a = ledger.find(assetId);
+                    line = new StocktakeLine();
+                    line.setId(JavaUtils.genId());
+                    line.setOrganisationId(s.getOrganisationId());
+                    line.setStocktakeId(s.getId());
+                    line.setAssetId(assetId);
+                    line.setExpected(false);
+                    line.setExpectedLocationId(a.locationId());
+                    line.setExpectedStatus(a.status().name());
+                }
+                if (outcome != StocktakeScan.Outcome.REPEAT) {
+                    line.setResult(StocktakeRules.resultOf(outcome, line.getResult()));
+                    line.setFoundLocationId(x.locationId());
+                    line.setFirstScannedAt(scan.getScannedAt());
+                    cs.save(line);
+                }
+            }
+            cs.save(scan);
+            cs.flush();
+            out.add(scanOut(scan, s.getId()));
+        }
+        return new ScanResult(out, counts(s.getId()));
+    }
+
+    /**
+     * {@code POST /stocktakes/{id}/finish-count}: counting ends; what was not found is MISSING and reconciling starts.
+     * 409 {@code STOCKTAKE_WRONG_STATUS}, {@code VERSION_CONFLICT}.
+     */
+    @Transactional
+    public StocktakeView finishCount(UUID id, Step in) {
+        requireAllSectors();
+        Stocktake s = current(id, in.version());
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.COUNTING);
+        cs.sql("""
+                        UPDATE stocktake_variance SET result = 'MISSING', version = version + 1, updated_at = now(), updated_by = :by
+                        WHERE stocktake_id = :st AND result = 'PENDING'""")
+                .param("st", s.getId())
+                .param("by", com.pointregister.config.Auditor.current())
+                .update();
+        s.setStatus(Stocktake.Status.RECONCILING);
+        s.setCountedAt(AppTime.now());
+        cs.save(s);
+        cs.flush();
+        cs.getEm().clear();
+        return view(stocktake(id));
+    }
+
+    // ---- reconciling
+
+    /**
+     * {@code POST /stocktakes/{id}/reconcile}: resolutions for lines, each applied on its own asset through the ledger.
+     * 400 {@code LINES_REQUIRED}, {@code RESOLUTION_NOT_ALLOWED}, {@code NOTE_REQUIRED}, {@code NOTE_TOO_LONG},
+     * {@code LOCATION_UNKNOWN} (relocating a line found without a place); 404 {@code LINE_NOT_FOUND}; 409
+     * {@code STOCKTAKE_WRONG_STATUS}, {@code LINE_RESOLVED}, {@code ASSET_HELD} (a movement or exit holds it),
+     * {@code STATUS_TRANSITION_NOT_ALLOWED}, {@code ASSET_DISPOSED}. Returns the reconciled lines.
+     */
+    @Transactional
+    public List<LineView> reconcile(UUID id, Resolutions in) {
+        requireAllSectors();
+        Stocktake s = stocktake(id);
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.RECONCILING);
+        List<Resolution> items = in == null || in.lines() == null ? List.of() : in.lines();
+        if (items.isEmpty()) throw new ApiError(HttpStatus.BAD_REQUEST, "Send at least one line.", "LINES_REQUIRED");
+        if (items.size() > StocktakeRules.BATCH_MAX) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "At most " + StocktakeRules.BATCH_MAX + " lines at a time.", "TOO_MANY_LINES");
+        }
+        List<StocktakeLine> done = new ArrayList<>();
+        OffsetDateTime now = AppTime.now();
+        for (Resolution r : items) {
+            StocktakeLine l = r.lineId() == null ? null : StocktakeLine.query(cs.getEm()).where(StocktakeLine._id, r.lineId())
+                    .andWhere(StocktakeLine._stocktakeId, s.getId()).execute();
+            if (l == null) throw new ApiError(HttpStatus.NOT_FOUND, "Line not found", "LINE_NOT_FOUND");
+            if (l.getResolution() != null) throw new ApiError(HttpStatus.CONFLICT, "This line is already reconciled.", "LINE_RESOLVED");
+            String note = StocktakeRules.note(r.note());
+            AssetLedger.AssetRef a = ledger.find(l.getAssetId());
+            boolean wasMissing = a.status() == Asset.Status.MISSING;
+            boolean sameBranch = s.getBranchId().equals(a.branchId());
+            StocktakeRules.requireResolution(l.getResult(), wasMissing, sameBranch, r.resolution(), note);
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("stocktakeId", s.getId().toString());
+            data.put("number", s.getNumber());
+            if (note != null) data.put("note", note);
+            UUID event = null;
+            switch (r.resolution()) {
+                case MARK_MISSING -> {
+                    ledger.requireFree(List.of(a.id()), AssetHold.Purpose.ADJUST, HOLD_KIND, s.getId());
+                    event = ledger.apply(a.id(), AssetEventType.STOCKTAKE_MISSING,
+                            AssetLedger.Change.none().withStatus(Asset.Status.MISSING), data);
+                }
+                case RELOCATE -> {
+                    if (l.getFoundLocationId() == null) {
+                        throw new ApiError(HttpStatus.BAD_REQUEST, "This asset was found without a location to move it to.",
+                                "LOCATION_UNKNOWN");
+                    }
+                    ledger.requireFree(List.of(a.id()), AssetHold.Purpose.ADJUST, HOLD_KIND, s.getId());
+                    AssetLedger.Change change = AssetLedger.Change.none().withPlace(null, l.getFoundLocationId());
+                    if (wasMissing) change = change.withStatus(Asset.Status.IN_USE);
+                    event = ledger.apply(a.id(), AssetEventType.STOCKTAKE_RELOCATED, change, data);
+                }
+                case MARK_FOUND -> {
+                    ledger.requireFree(List.of(a.id()), AssetHold.Purpose.ADJUST, HOLD_KIND, s.getId());
+                    event = ledger.apply(a.id(), AssetEventType.FOUND, AssetLedger.Change.none().withStatus(Asset.Status.IN_USE), data);
+                }
+                case IGNORE -> {
+                }
+            }
+            l.setResolution(r.resolution());
+            l.setResolutionNote(note);
+            l.setResolvedByMembershipId(CurrentUser.membershipId());
+            l.setResolvedAt(now);
+            l.setEventId(event);
+            cs.save(l);
+            done.add(l);
+        }
+        cs.flush();
+        return lineViews(done);
+    }
+
+    /**
+     * {@code POST /stocktakes/{id}/close}: every difference reconciled (409 {@code STOCKTAKE_UNRECONCILED}, how many in
+     * {@code data}); records STOCKTAKE_COUNTED on every asset seen. 409 {@code STOCKTAKE_WRONG_STATUS},
+     * {@code VERSION_CONFLICT}.
+     */
+    @Transactional
+    public StocktakeView close(UUID id, Step in) {
+        requireAllSectors();
+        Stocktake s = current(id, in.version());
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.RECONCILING);
+        List<StocktakeLine> lines = StocktakeLine.query(cs.getEm()).where(StocktakeLine._stocktakeId, s.getId()).list();
+        long open = lines.stream().filter(l -> l.getResolution() == null
+                && StocktakeRules.needsReconciling(l.getResult(), "MISSING".equals(l.getExpectedStatus()))).count();
+        if (open > 0) {
+            throw new ApiError(HttpStatus.CONFLICT, open + " differences are not reconciled yet.", "STOCKTAKE_UNRECONCILED",
+                    Map.of("toReconcile", open));
+        }
+        for (StocktakeLine l : lines) {
+            if (l.getResult() == StocktakeLine.Result.MISSING || l.getResult() == StocktakeLine.Result.PENDING) continue;
+            AssetLedger.AssetRef a = ledger.find(l.getAssetId());
+            if (a.status() == Asset.Status.DISPOSED) continue;
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("stocktakeId", s.getId().toString());
+            data.put("number", s.getNumber());
+            data.put("result", l.getResult().name());
+            if (l.getFoundLocationId() != null) data.put("locationId", l.getFoundLocationId().toString());
+            ledger.record(a.id(), AssetEventType.STOCKTAKE_COUNTED, data);
+        }
+        s.setStatus(Stocktake.Status.CLOSED);
+        s.setClosedAt(AppTime.now());
+        s.setClosedByMembershipId(CurrentUser.membershipId());
+        cs.save(s);
+        cs.flush();
+        return view(s);
+    }
+
+    /**
+     * {@code POST /stocktakes/{id}/cancel}: drops a draft or an open count; adjustments already reconciled stay. 409
+     * {@code STOCKTAKE_WRONG_STATUS}, {@code VERSION_CONFLICT}.
+     */
+    @Transactional
+    public StocktakeView cancel(UUID id, Step in) {
+        Stocktake s = current(id, in.version());
+        StocktakeRules.requireStatus(s.getStatus(), Stocktake.Status.DRAFT, Stocktake.Status.COUNTING, Stocktake.Status.RECONCILING);
+        s.setStatus(Stocktake.Status.CANCELLED);
+        s.setClosedAt(AppTime.now());
+        s.setClosedByMembershipId(CurrentUser.membershipId());
+        cs.save(s);
+        cs.flush();
+        return view(s);
+    }
+
+    // ---- reading
+
+    /** One stock-take with its counts. 404 {@code STOCKTAKE_NOT_FOUND} (also when its branch is out of reach). */
+    public StocktakeView get(UUID id) {
+        return view(stocktake(id));
+    }
+
+    /** Stock-takes of reachable branches, newest first. */
+    public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId) {
+        BranchScope scope = access.scope();
+        List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
+        if (branchId != null) branch(branchId);
+        Pagination<Stocktake> pagination = new Pagination<>(Stocktake.class, cs);
+        PagedResult<Stocktake> page = pagination.page(pageable, qb -> {
+            qb.whereIsNull(Stocktake._deletedAt);
+            if (reachable != null) qb.andWhereIn(Stocktake._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
+            if (branchId != null) qb.andWhere(Stocktake._branchId, branchId);
+            if (status != null) qb.andWhere(Stocktake._status, status);
+            qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
+        });
+        return pagination.map(page, this::view);
+    }
+
+    /**
+     * The lines of a stock-take, by result (and only those still to reconcile with {@code toReconcile}); assets of
+     * sectors the person does not reach are left out.
+     */
+    public PagedResult<LineView> lines(UUID id, Pageable pageable, StocktakeLine.Result result, boolean toReconcile) {
+        Stocktake s = stocktake(id);
+        StringBuilder sql = new StringBuilder("""
+                SELECT l.id FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id WHERE l.stocktake_id = :st""");
+        Map<String, Object> params = new HashMap<>();
+        params.put("st", s.getId());
+        if (result != null) {
+            sql.append(" AND l.result = :result");
+            params.put("result", result.name());
+        }
+        if (toReconcile) {
+            sql.append(" AND l.resolution IS NULL AND (l.result IN ('WRONG_LOCATION', 'UNEXPECTED', 'MISSING')"
+                    + " OR (l.result = 'FOUND' AND l.expected_status = 'MISSING'))");
+        }
+        var sectors = access.sectorScope();
+        if (!sectors.all()) {
+            sql.append(" AND a.sector_code IN (:sectors)");
+            params.put("sectors", sectors.codes().isEmpty() ? List.of("") : sectors.codes());
+        }
+        sql.append(" ORDER BY a.name, l.id");
+        QueryBuilder<?> q = cs.sql(sql.toString()).params(params);
+        PagedResult<UUID> ids = Pagination.nativePage(q, pageable, r -> (UUID) r.get("id"));
+        Map<UUID, StocktakeLine> byId = new HashMap<>();
+        if (!ids.pageResult().isEmpty()) {
+            StocktakeLine.query(cs.getEm()).whereIn(StocktakeLine._id, ids.pageResult()).list().forEach(l -> byId.put(l.getId(), l));
+        }
+        return Pagination.withContent(ids, lineViews(ids.pageResult().stream().map(byId::get).filter(Objects::nonNull).toList()));
+    }
+
+    /** {@code GET /stocktakes/{id}/variance}: counts and cost by result, unknown codes and how differences were settled. */
+    public Variance variance(UUID id) {
+        Stocktake s = stocktake(id);
+        Map<StocktakeLine.Result, Long> counts = counts(s.getId());
+        Map<StocktakeLine.Result, Map<String, BigDecimal>> cost = new EnumMap<>(StocktakeLine.Result.class);
+        cs.sql("""
+                        SELECT l.result, a.currency, coalesce(sum(a.acquisition_cost), 0) AS cost
+                        FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id
+                        WHERE l.stocktake_id = :st GROUP BY l.result, a.currency""")
+                .param("st", s.getId())
+                .list(r -> new Object[]{r.get(0), r.get(1), r.get(2)})
+                .forEach(r -> cost.computeIfAbsent(StocktakeLine.Result.valueOf((String) r[0]), k -> new TreeMap<>())
+                        .put((String) r[1], (BigDecimal) r[2]));
+        List<String> unknown = cs.sql("""
+                        SELECT DISTINCT code FROM stocktake_scan WHERE stocktake_id = :st AND outcome = 'UNKNOWN_CODE'
+                        AND code IS NOT NULL ORDER BY code""")
+                .param("st", s.getId())
+                .list(r -> (String) r.get(0));
+        Map<String, Long> resolutions = new TreeMap<>();
+        cs.sql("SELECT resolution, count(*) FROM stocktake_variance WHERE stocktake_id = :st AND resolution IS NOT NULL GROUP BY resolution")
+                .param("st", s.getId())
+                .list(r -> new Object[]{r.get(0), r.get(1)})
+                .forEach(r -> resolutions.put((String) r[0], ((Number) r[1]).longValue()));
+        long expected = StocktakeLine.query(cs.getEm()).where(StocktakeLine._stocktakeId, s.getId()).list().stream()
+                .filter(StocktakeLine::isExpected).count();
+        return new Variance(s.getId(), s.getNumber(), s.getStatus(), expected, counts, cost, unknown, resolutions);
+    }
+
+    // ---- helpers
+
+    private void requireAllSectors() {
+        if (!access.sectorScope().all()) {
+            throw new ApiError(HttpStatus.FORBIDDEN, "Only someone who reaches every sector runs a stock-take.", "SECTOR_OUT_OF_SCOPE");
+        }
+    }
+
+    private Branch branch(UUID id) {
+        try {
+            return branches.getReachable(id);
+        } catch (ApiError e) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+        }
+    }
+
+    private Stocktake stocktake(UUID id) {
+        Stocktake s = id == null ? null : Stocktake.query(cs.getEm()).where(Stocktake._id, id).andWhereIsNull(Stocktake._deletedAt).execute();
+        if (s == null) throw notFound();
+        try {
+            branches.getReachable(s.getBranchId());
+        } catch (ApiError e) {
+            throw notFound();
+        }
+        return s;
+    }
+
+    private Stocktake current(UUID id, Long version) {
+        Stocktake s = stocktake(id);
+        if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
+        if (version != s.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "This stock-take was changed by someone else. Reload it and try again.",
+                    "VERSION_CONFLICT");
+        }
+        return s;
+    }
+
+    private static ApiError notFound() {
+        return new ApiError(HttpStatus.NOT_FOUND, "Stock-take not found", "STOCKTAKE_NOT_FOUND");
+    }
+
+    private List<UUID> scope(List<UUID> locationIds, UUID branchId) {
+        List<UUID> ids = locationIds == null ? List.of() : locationIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.size() > StocktakeRules.SCOPE_MAX) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "At most " + StocktakeRules.SCOPE_MAX + " locations.", "TOO_MANY_LOCATIONS");
+        }
+        for (UUID l : ids) {
+            LocationService.LocationRef ref = locations.requireUnderBranch(l, branchId);
+            if (!ref.active()) throw new ApiError(HttpStatus.CONFLICT, "A chosen location is closed.", "LOCATION_CLOSED");
+        }
+        return ids;
+    }
+
+    private void saveScope(Stocktake s, List<UUID> locationIds) {
+        for (UUID l : locationIds) {
+            StocktakeScope sc = new StocktakeScope();
+            sc.setId(JavaUtils.genId());
+            sc.setOrganisationId(s.getOrganisationId());
+            sc.setStocktakeId(s.getId());
+            sc.setBranchId(s.getBranchId());
+            sc.setLocationId(l);
+            cs.save(sc);
+        }
+    }
+
+    /** The asset a scan stands for: the ticked asset, or the one its code names (its line here first); null when unknown. */
+    private UUID resolve(Stocktake s, ScanIn x) {
+        if (x.assetId() != null) {
+            try {
+                return ledger.find(x.assetId()).id();
+            } catch (ApiError e) {
+                return null;
+            }
+        }
+        List<AssetService.AssetView> found = assets.scan(x.code().trim());
+        if (found.isEmpty()) return null;
+        for (AssetService.AssetView v : found) {
+            if (line(s.getId(), v.id()) != null) return v.id();
+        }
+        return found.getFirst().id();
+    }
+
+    private StocktakeLine line(UUID stocktakeId, UUID assetId) {
+        return StocktakeLine.query(cs.getEm()).where(StocktakeLine._stocktakeId, stocktakeId).andWhere(StocktakeLine._assetId, assetId)
+                .execute();
+    }
+
+    private Map<StocktakeLine.Result, Long> counts(UUID stocktakeId) {
+        List<StocktakeLine.Result> results = cs.sql("SELECT result FROM stocktake_variance WHERE stocktake_id = :st")
+                .param("st", stocktakeId)
+                .list(r -> StocktakeLine.Result.valueOf((String) r.get(0)));
+        return StocktakeRules.counts(results);
+    }
+
+    private ScanOut scanOut(StocktakeScan scan, UUID stocktakeId) {
+        if (scan.getAssetId() == null) return new ScanOut(scan.getClientId(), scan.getOutcome(), null, null, null, null);
+        Asset a = cs.findById(Asset.class, scan.getAssetId()).orElse(null);
+        StocktakeLine l = line(stocktakeId, scan.getAssetId());
+        return new ScanOut(scan.getClientId(), scan.getOutcome(), scan.getAssetId(), a == null ? null : a.getCode(),
+                a == null ? null : a.getName(), l == null ? null : l.getResult());
+    }
+
+    private StocktakeView view(Stocktake s) {
+        Map<StocktakeLine.Result, Long> counts = counts(s.getId());
+        long toReconcile = s.getStatus() == Stocktake.Status.RECONCILING
+                ? StocktakeLine.query(cs.getEm()).where(StocktakeLine._stocktakeId, s.getId()).andWhereIsNull(StocktakeLine._resolution)
+                .list().stream().filter(l -> StocktakeRules.needsReconciling(l.getResult(), "MISSING".equals(l.getExpectedStatus())))
+                .count()
+                : 0;
+        Branch branch = cs.findById(Branch.class, s.getBranchId()).orElse(null);
+        List<UUID> scope = StocktakeScope.query(cs.getEm()).where(StocktakeScope._stocktakeId, s.getId()).list().stream()
+                .map(StocktakeScope::getLocationId).toList();
+        return new StocktakeView(s.getId(), s.getNumber(), s.getName(), s.getBranchId(), branch == null ? null : branch.getName(),
+                scope, s.getStatus(), s.getNote(), s.getStartedAt(), s.getCountedAt(), s.getClosedAt(), counts, toReconcile,
+                s.getCreatedAt(), s.getCreatedBy(), s.getVersion());
+    }
+
+    private List<LineView> lineViews(List<StocktakeLine> lines) {
+        if (lines.isEmpty()) return List.of();
+        List<UUID> assetIds = lines.stream().map(StocktakeLine::getAssetId).distinct().toList();
+        Map<UUID, Asset> byAsset = new HashMap<>();
+        Asset.query(cs.getEm()).whereIn(Asset._id, assetIds).list().forEach(a -> byAsset.put(a.getId(), a));
+        Map<UUID, String> categories = new HashMap<>();
+        assets.views(new ArrayList<>(byAsset.values())).forEach(v -> categories.put(v.id(), v.categoryName()));
+        Map<UUID, UUID> stocktakeBranch = new HashMap<>();
+        return lines.stream().map(l -> {
+            Asset a = byAsset.get(l.getAssetId());
+            UUID branch = stocktakeBranch.computeIfAbsent(l.getStocktakeId(), k -> cs.findById(Stocktake.class, k)
+                    .map(Stocktake::getBranchId).orElse(null));
+            boolean wasMissing = a != null && a.getStatus() == Asset.Status.MISSING;
+            boolean sameBranch = a != null && a.getBranchId().equals(branch);
+            boolean needs = StocktakeRules.needsReconciling(l.getResult(), "MISSING".equals(l.getExpectedStatus()));
+            return new LineView(l.getId(), l.getAssetId(), a == null ? null : a.getCode(), a == null ? null : a.getName(),
+                    categories.get(l.getAssetId()), l.isExpected(), l.getExpectedLocationId(), l.getFoundLocationId(),
+                    l.getExpectedStatus(), l.getResult(), needs && l.getResolution() == null,
+                    l.getResolution() == null && needs ? StocktakeRules.allowed(l.getResult(), wasMissing, sameBranch) : Set.of(),
+                    l.getFirstScannedAt(), l.getResolution(), l.getResolutionNote(), l.getResolvedAt(), l.getVersion());
+        }).toList();
+    }
+}

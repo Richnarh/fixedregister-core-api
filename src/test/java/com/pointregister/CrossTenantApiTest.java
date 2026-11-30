@@ -114,6 +114,9 @@ class CrossTenantApiTest {
         idsOfB.put("asset-exits/id", api.post("/asset-exits", tokenB, Map.of("assetId", chairB, "type", "SCRAPPED",
                 "version", api.get("/assets/" + chairB, tokenB).data().path("version").asLong(),
                 "reason", "Broken", "mediaIds", List.of(uploadPhoto(tokenB)))).data().path("id").asString());
+        // B's draft stock-take of its head office
+        idsOfB.put("stocktakes/id", api.post("/stocktakes", tokenB, Map.of("name", "Year end", "branchId", headB))
+                .data().path("id").asString());
         idsOfB.put("branches/id", branchB);
         idsOfB.put("locations/id", api.post("/locations", tokenB, Map.of("branchId", branchB, "type", "SITE", "name", "Bravo campus"))
                 .data().path("id").asString());
