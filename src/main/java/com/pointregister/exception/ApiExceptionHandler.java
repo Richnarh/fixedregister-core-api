@@ -84,8 +84,26 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiResponse<Object>> handleIllegalArgument(IllegalArgumentException ex) {
+        // JPA reports a broken query as an IllegalArgumentException: that is our fault, and its text (the query) must not
+        // reach the client
+        if (fromPersistence(ex)) {
+            logger.error("Query failed", ex);
+            return buildErrorResponse(ERROR_CONFIGS.get(Exception.class));
+        }
         logger.warn("Bad request: {}", ex.getMessage());
         return buildErrorResponse(ex.getMessage(), HttpStatus.BAD_REQUEST, null, null);
+    }
+
+    /** Whether the exception, or one of its causes, comes from Hibernate or JPA. */
+    static boolean fromPersistence(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            String name = t.getClass().getName();
+            if (name.startsWith("org.hibernate.") || name.startsWith("jakarta.persistence.")) return true;
+            for (StackTraceElement e : t.getStackTrace()) {
+                if (e.getClassName().startsWith("org.hibernate.")) return true;
+            }
+        }
+        return false;
     }
 
     /** A query or path value of the wrong shape, e.g. {@code ?from=garbage}. */

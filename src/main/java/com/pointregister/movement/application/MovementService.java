@@ -178,6 +178,23 @@ public class MovementService {
         return view(visible(id));
     }
 
+    /** A branch a movement may go to. */
+    public record Destination(UUID id, String name, UUID parentId) {
+    }
+
+    /**
+     * The organisation's open branches, for choosing where a movement goes: a sender limited to some branches may still
+     * send to any branch of the organisation (only names and the tree, nothing of what is in them). By name.
+     */
+    public List<Destination> destinations() {
+        return Branch.query(cs.getEm())
+                .where(Branch._organisationId, CurrentUser.organisationId())
+                .andWhere(Branch._status, Branch.Status.ACTIVE)
+                .andWhereIsNull(Branch._deletedAt)
+                .orderByAsc(Branch._name)
+                .list().stream().map(b -> new Destination(b.getId(), b.getName(), b.getParentId())).toList();
+    }
+
     /** Sort keys for {@link #list}. */
     public static Set<String> sorts() {
         return MovementListSql.SORTS.keySet();

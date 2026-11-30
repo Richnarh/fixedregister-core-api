@@ -270,7 +270,8 @@ public class QueryBuilder<T> {
     }
     public QueryBuilder<T> whereTrimIgnoreCase(String field, String value) {
         if (value == null) return whereIsNull(field);
-        return whereFunction("LOWER(TRIM", field, ")", value.trim().toLowerCase());
+        // renders LOWER(TRIM(e.field)) = :param: the function wraps the field once, the operator closes the second call
+        return whereFunction("LOWER(TRIM", field, ") = ", value.trim().toLowerCase());
     }
     public QueryBuilder<T> andWhereTrimIgnoreCase(String field, String value) {
         return and().whereTrimIgnoreCase(field, value);

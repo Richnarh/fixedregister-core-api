@@ -100,6 +100,13 @@ public class MovementController {
                 overview.overview(level, branchId, asAt)));
     }
 
+    @GetMapping("/destinations")
+    @PreAuthorize("@access.can('MOVEMENT_CREATE')")
+    @Operation(summary = "The organisation's open branches a movement may go to (any branch, not only those you reach)")
+    public ResponseEntity<ApiResponse<List<Destination>>> destinations() {
+        return ResponseEntity.ok(ApiResponse.success("Destinations retrieved successfully", HttpStatus.OK, movements.destinations()));
+    }
+
     @GetMapping("/exceptions")
     @PreAuthorize("@access.can('MOVEMENT_VIEW')")
     @Operation(summary = "Differences found on receipt (short or damaged) not yet resolved, oldest first (?branchId=)")
