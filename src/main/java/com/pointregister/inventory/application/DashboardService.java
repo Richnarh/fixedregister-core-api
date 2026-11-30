@@ -6,13 +6,10 @@ import com.pointregister.access.application.SectorScope;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.inventory.domain.InventoryRules;
-import com.pointregister.movement.application.MovementFilter;
 import com.pointregister.movement.application.MovementOverview;
-import com.pointregister.movement.application.MovementService;
 import com.pointregister.organisation.application.BranchService;
 import com.pointregister.utils.AppTime;
 import com.pointregister.utils.CurrentUser;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,23 +27,20 @@ import java.util.*;
 public class DashboardService {
     /** An asset not seen by a stock-take (or registered) within this many days is due for verification. */
     static final int DEFAULT_VERIFY_DAYS = 365;
-    static final int RECENT = 8;
 
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
     private final InventoryService inventory;
     private final MovementOverview movementOverview;
-    private final MovementService movements;
 
     public DashboardService(CrudService cs, AccessService access, BranchService branches, InventoryService inventory,
-                            MovementOverview movementOverview, MovementService movements) {
+                            MovementOverview movementOverview) {
         this.cs = cs;
         this.access = access;
         this.branches = branches;
         this.inventory = inventory;
         this.movementOverview = movementOverview;
-        this.movements = movements;
     }
 
     /** What needs attention: counts of reachable assets that are not disposed of. */
@@ -56,11 +50,11 @@ public class DashboardService {
 
     /**
      * {@code totals} and {@code branches}: the inventory now (organisation, or the branch and those below it).
-     * {@code movements} and {@code recentMovements} are null without {@code MOVEMENT_VIEW}.
+     * {@code movements} (what is away, overdue, expected today, open exceptions and the latest movements) is null
+     * without {@code MOVEMENT_VIEW}.
      */
     public record Dashboard(UUID branchId, OffsetDateTime at, InventoryRules.Counts totals, List<InventoryService.Line> branches,
-                            Attention attention, MovementOverview.Totals movements,
-                            List<MovementService.MovementSummaryView> recentMovements) {
+                            Attention attention, MovementOverview.DashboardTiles movements) {
     }
 
     /** {@code GET /dashboard?branchId=&verifyDays=}. 404 {@code BRANCH_NOT_FOUND}; 400 {@code VERIFY_DAYS_INVALID}. */
@@ -75,14 +69,8 @@ public class DashboardService {
         String branchPath = branchId == null ? null : branches.getReachable(branchId).getPath();
 
         Attention attention = attention(branchPath, inv.total(), days);
-        MovementOverview.Totals moving = null;
-        List<MovementService.MovementSummaryView> recent = null;
-        if (access.can("MOVEMENT_VIEW")) {
-            moving = movementOverview.overview(branchId == null ? "organisation" : "branch", branchId, null).totals();
-            MovementFilter f = new MovementFilter(null, null, true, branchId, null, null, null, null, null, null, null, null, null, null);
-            recent = movements.list(f, PageRequest.of(0, RECENT), "requestedAt", true).pageResult();
-        }
-        return new Dashboard(branchId, AppTime.now(), inv.total(), inv.lines(), attention, moving, recent);
+        MovementOverview.DashboardTiles moving = access.can("MOVEMENT_VIEW") ? movementOverview.dashboard(branchId) : null;
+        return new Dashboard(branchId, AppTime.now(), inv.total(), inv.lines(), attention, moving);
     }
 
     private Attention attention(String branchPath, InventoryRules.Counts total, int days) {

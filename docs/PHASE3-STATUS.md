@@ -288,8 +288,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Done: `GET /dashboard?branchId=&verifyDays=365` (`INVENTORY_VIEW`): the totals and the branch tree with counts (the
   inventory now); what needs attention: missing, under repair, broken, assets with open damage reports, and assets
   due for verification (not counted by a stock-take within `verifyDays`, and older than that); with `MOVEMENT_VIEW`,
-  the movement totals (away, in transit, with third parties, leaving, overdue, expected today, open exceptions) and the
-  eight latest movements.
+  the movement tiles from `MovementOverview.dashboard` (in transit, with third parties, leaving, overdue, expected
+  today, open exceptions, the latest movements).
 - Tests: `AssetFlowRulesTest` (each line, a mixed period that balances, an unbalanced one caught), `ModuleBoundaryTest`.
   The SQL runs only against the database (integration, not run).
 - Reports and exports (PDF and Excel, the asset passport, the full export with a media ZIP) are the other API
