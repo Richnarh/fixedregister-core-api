@@ -65,7 +65,8 @@ class SectorCatalogueTest {
         assertThat(list.status()).isEqualTo(200);
         assertThat(codes(list.data(), "code")).containsExactly("EDUCATION", "GENERAL_BUSINESS");
         JsonNode education = list.data().get(0);
-        assertThat(education.path("monthlyPrice").isNull()).isTrue();
+        // no price set yet: null values are left out of responses
+        assertThat(education.has("monthlyPrice")).isFalse();
         assertThat(education.path("currency").asString()).isEqualTo("GHS");
         assertThat(education.path("trialDays").asInt()).isEqualTo(30);
         assertThat(education.path("templateVersion").asInt()).isEqualTo(1);
