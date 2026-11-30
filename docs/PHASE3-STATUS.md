@@ -228,3 +228,45 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `StocktakeRulesTest`, `AssetSearchSqlTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the four
   tables; `CrossTenantApiTest` has B's draft stock-take. Neither run.
 - Not yet: the variance report as PDF or Excel (with the reports work); a mobile offline count (later phases).
+
+## Inventory and "as at" (V37)
+
+- Done: `GET /inventory?level=&id=&branchId=&sector=&asAt=` (`INVENTORY_VIEW`), within the person's branches and sectors.
+
+  | Level | Lines | `id` |
+  |---|---|---|
+  | `organisation` (default) | every reachable branch, as a tree | none |
+  | `branch` | the branch and the branches below it | the branch (required) |
+  | `location` | a branch's locations as a tree, and "No location" | a location (or `branchId` for the whole branch) |
+  | `custodian` | one per holder, and "Nobody" | none |
+  | `sector` | one per sector | none |
+  | `category` | the category tree (per sector) | a category |
+
+  - Each line has `own` and, in a tree, `rolledUp` (the line and everything below it): `assets`, `cost` per currency
+    (currencies are never added together) and `byStatus`; plus `total`. `branchId` narrows any level to that branch and
+    those below it; `sector` to one sector (404 `SECTOR_NOT_FOUND` out of reach; 400 `CATEGORY_SECTOR_MISMATCH`).
+  - Assets in transit or with a third party count where they belong; disposed assets do not. Removed branches,
+    locations and categories show only while they hold assets.
+- Done: "as at" a past day (`asAt`, 400 `DATE_INVALID` in the future): rebuilt from the asset ledger at the end of that
+  day (UTC). Every event records what it changed as `{field: [old, new]}` (under `changes`, or at the top of an
+  `UPDATED` event); a field's value then is the old value of its first change after that moment, else its value now.
+  Assets registered after the day are left out. Branch, location and category trees are drawn as they are now.
+- Done: `GET /inventory/assets` (`INVENTORY_VIEW`): the assets behind a number, paged, with the same `asAt`; filters
+  `branchId`, `locationId` (and below) or `noLocation`, `custodianMembershipId` or `noCustodian`, `sector`,
+  `categoryId` (and below), `status`. Each asset has its branch, location, holder, status, condition, cost and
+  `whereNow`: `{kind: LOCATION | IN_TRANSIT | WITH_THIRD_PARTY | LEAVING | MISSING, text, movementId, movementNumber}`
+  ("In transit to Tema Depot", "Held by Kofi Repairs", "Room 4, Accra"), from the movements at that moment.
+- Done: month-end snapshots (`inventory_snapshot_run`, `inventory_snapshot`; the app may only add them). A job takes
+  each active organisation's inventory just after midnight UTC on the 1st, and every hour after that for one missed
+  (`takenAt` says when). It runs with no signed-in person: `inventory_orgs_due(date)` (SECURITY DEFINER; owner-only read
+  policies on `organisation` and `inventory_snapshot_run`; EXECUTE for `asset_app` only) gives it the ids of the
+  organisations still without the month's snapshot, and each is taken in one statement with that organisation bound.
+  - `GET /inventory/snapshots` and `GET /inventory/snapshots/{period}/check` (`INVENTORY_VIEW`, members who reach every
+    branch and sector, else 403 `WHOLE_ORGANISATION_ONLY`). The check rebuilds the inventory as at the month's end and
+    compares it with the snapshot asset by asset: `matches`, `unexplained`, and up to 200 differences with the fields
+    that differ; one marked `changedAfterMonthEnd` is explained by a change made between the month's end and the
+    snapshot. 404 `SNAPSHOT_NOT_FOUND`, 400 `PERIOD_INVALID` (not a month's last day).
+- Tests: `InventorySqlTest` (the rebuild SQL, reach, roll-up, currencies, periods, "where now"), `ModuleBoundaryTest`.
+  `RowLevelSecurityTest` lists the two tables; `CrossTenantApiTest` covers the check. Neither run, nor a database test
+  of the rebuild against a snapshot (integration tests are off).
+- Not yet: the asset flow report, dashboard, reports and exports; inventory export (Excel, PDF).

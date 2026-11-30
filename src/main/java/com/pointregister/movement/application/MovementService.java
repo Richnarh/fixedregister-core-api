@@ -675,6 +675,41 @@ public class MovementService {
 
     // ---- for other modules
 
+    /** Where an away asset is: the movement it is on, its kind, and where it is going (a branch or a third party). */
+    public record Away(UUID movementId, String number, Movement.Type type, Movement.Status status, String destination) {
+    }
+
+    /**
+     * The movements these assets were on (dispatched, not yet received, resolved or completed) at that moment, or now
+     * ({@code at} null). For the inventory's "Where now"; no reach check (the caller lists assets it reached).
+     */
+    public Map<UUID, Away> awayAt(Collection<UUID> assetIds, OffsetDateTime at) {
+        Map<UUID, Away> out = new HashMap<>();
+        if (assetIds == null || assetIds.isEmpty()) return out;
+        OffsetDateTime moment = at == null ? AppTime.now() : at;
+        List<Object[]> rows = cs.sql("""
+                        SELECT i.asset_id, m.id FROM movement_item i JOIN movement m ON m.organisation_id = i.organisation_id AND m.id = i.movement_id
+                        WHERE i.asset_id IN (:assets) AND i.deleted_at IS NULL AND m.deleted_at IS NULL
+                          AND i.dispatched_at <= :at AND (i.received_at IS NULL OR i.received_at > :at)
+                          AND (i.resolved_at IS NULL OR i.resolved_at > :at) AND (m.completed_at IS NULL OR m.completed_at > :at)""")
+                .param("assets", List.copyOf(assetIds))
+                .param("at", moment)
+                .list(r -> new Object[]{r.get(0), r.get(1)});
+        if (rows.isEmpty()) return out;
+        Map<UUID, Movement> movements = new HashMap<>();
+        Movement.query(cs.getEm()).whereIn(Movement._id, rows.stream().map(r -> (UUID) r[1]).distinct().toList()).list()
+                .forEach(m -> movements.put(m.getId(), m));
+        Names names = names(List.copyOf(movements.values()));
+        for (Object[] r : rows) {
+            Movement m = movements.get((UUID) r[1]);
+            if (m == null) continue;
+            String destination = m.getThirdPartyId() != null ? names.thirdParties().get(m.getThirdPartyId())
+                    : names.branches().get(m.getToBranchId());
+            out.put((UUID) r[0], new Away(m.getId(), m.getNumber(), m.getType(), m.getStatus(), destination));
+        }
+        return out;
+    }
+
     /** Whether the signed-in person can see the movement (404 otherwise); for media attached to it. */
     public boolean canSee(UUID id) {
         try {

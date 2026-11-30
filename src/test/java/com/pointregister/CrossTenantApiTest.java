@@ -129,6 +129,8 @@ class CrossTenantApiTest {
                 "assetIds", List.of(idsOfB.get("assets/id")))).data();
         idsOfB.put("movements/id", movementB.path("movement").path("id").asString());
         idsOfB.put("movements/itemId", movementB.path("items").get(0).path("id").asString());
+        // a month's last day, not an id, from before any organisation existed: A finds no snapshot of its own (404)
+        idsOfB.put("inventory/period", "2000-01-31");
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);

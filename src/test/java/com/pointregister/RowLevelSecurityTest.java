@@ -22,7 +22,8 @@ class RowLevelSecurityTest {
             "import_job", "import_row_error", "saved_view",
             "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
             "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
-            "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan");
+            "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan",
+            "inventory_snapshot_run", "inventory_snapshot");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -136,6 +137,13 @@ class RowLevelSecurityTest {
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + movement + "', '" + asset + "', 'IN_USE')");
                 s.execute("INSERT INTO movement_step (id, organisation_id, movement_id, step) VALUES ('" + UUID.randomUUID()
                         + "', '" + b[1] + "', '" + movement + "', 'REQUESTED')");
+                // October's inventory snapshot, holding the desk
+                UUID run = UUID.randomUUID();
+                s.execute("INSERT INTO inventory_snapshot_run (id, organisation_id, period, taken_at, assets) VALUES ('" + run + "', '"
+                        + b[1] + "', '2026-10-31', '2026-11-01T00:05:00Z', 1)");
+                s.execute("INSERT INTO inventory_snapshot (id, organisation_id, run_id, asset_id, branch_id, status, sector_code, category_id) "
+                        + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + run + "', '" + asset + "', '" + b[0] + "', 'IN_USE', "
+                        + "'EDUCATION', '" + category + "')");
                 // an import with one problem in its report
                 UUID job = UUID.randomUUID();
                 s.execute("INSERT INTO import_job (id, organisation_id, sector_code, file_key, status) VALUES ('" + job + "', '"

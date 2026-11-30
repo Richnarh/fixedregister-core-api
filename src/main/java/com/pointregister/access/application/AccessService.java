@@ -73,6 +73,24 @@ public class AccessService {
                 .list(r -> new Recipient((UUID) r.get(0), r.getString(1), r.getString(2)));
     }
 
+    /**
+     * The names of these members of the current organisation (full name, else email), for lists that show a holder;
+     * members of other organisations are left out. No reach check: the caller shows names of what it already reached.
+     */
+    public java.util.Map<UUID, String> memberNames(Collection<UUID> membershipIds) {
+        List<UUID> ids = membershipIds == null ? List.of() : membershipIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Map<UUID, String> out = new java.util.HashMap<>();
+        if (ids.isEmpty()) return out;
+        cs.sql("""
+                        SELECT m.id, COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text) AS name
+                        FROM membership m JOIN app_user u ON u.id = m.user_id
+                        WHERE m.organisation_id = :org AND m.id IN (:ids)""")
+                .param("org", com.pointregister.utils.CurrentUser.organisationId())
+                .param("ids", ids)
+                .list(r -> out.put((UUID) r.get(0), r.getString(1)));
+        return out;
+    }
+
     /** The signed-in role has the permission. */
     public boolean can(String permission) {
         return RequestContext.find().map(ctx -> catalog.has(ctx.role(), permission)).orElse(false);
