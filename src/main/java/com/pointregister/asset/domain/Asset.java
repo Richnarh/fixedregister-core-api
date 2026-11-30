@@ -17,10 +17,14 @@ import java.util.UUID;
 @Table(name = "asset")
 public class Asset extends OrganisationRecord {
     /**
-     * DISPOSED is set by the exit workflow only; IN_TRANSIT and WITH_THIRD_PARTY by movements only. Moves between
-     * statuses follow {@code AssetRules.TRANSITIONS}.
+     * DISPOSED is set by the exit workflow only, TRANSFERRED_OUT by a completed transfer to another organisation (both
+     * final: the asset has left); IN_TRANSIT and WITH_THIRD_PARTY by movements only. Moves between statuses follow
+     * {@code AssetRules.TRANSITIONS}.
      */
-    public enum Status { IN_USE, IN_STORE, UNDER_REPAIR, MISSING, IN_TRANSIT, WITH_THIRD_PARTY, DISPOSED }
+    public enum Status { IN_USE, IN_STORE, UNDER_REPAIR, MISSING, IN_TRANSIT, WITH_THIRD_PARTY, DISPOSED, TRANSFERRED_OUT }
+
+    /** How the organisation came by the asset; null when not recorded. */
+    public enum AcquisitionType { PURCHASE, DONATION, LEASE, TRANSFER_IN, CONSTRUCTED, OTHER }
 
     public enum Condition { NEW, GOOD, FAIR, POOR, BROKEN }
 
@@ -90,6 +94,19 @@ public class Asset extends OrganisationRecord {
     public static final String _supplier = "supplier";
     @Column(name = "supplier")
     private String supplier;
+
+    public static final String _acquisitionType = "acquisitionType";
+    @Enumerated(EnumType.STRING)
+    @Column(name = "acquisition_type")
+    private AcquisitionType acquisitionType;
+
+    public AcquisitionType getAcquisitionType() {
+        return acquisitionType;
+    }
+
+    public void setAcquisitionType(AcquisitionType acquisitionType) {
+        this.acquisitionType = acquisitionType;
+    }
 
     /** When the asset went into service (the age band counts from it, else from the acquisition date). */
     @Column(name = "in_service_date")

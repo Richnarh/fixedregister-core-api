@@ -199,7 +199,7 @@ public class StocktakeService {
         List<Object[]> expected = cs.sql("""
                         SELECT a.id, a.location_id, a.status FROM asset a
                         WHERE a.branch_id = :branch AND a.deleted_at IS NULL
-                          AND a.status NOT IN ('DISPOSED', 'IN_TRANSIT', 'WITH_THIRD_PARTY')
+                          AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT', 'IN_TRANSIT', 'WITH_THIRD_PARTY')
                           AND (NOT EXISTS (SELECT 1 FROM stocktake_scope s WHERE s.stocktake_id = :st)
                                OR EXISTS (SELECT 1 FROM stocktake_scope s
                                           JOIN location sl ON sl.id = s.location_id
@@ -419,7 +419,7 @@ public class StocktakeService {
         for (StocktakeLine l : lines) {
             if (l.getResult() == StocktakeLine.Result.MISSING || l.getResult() == StocktakeLine.Result.PENDING) continue;
             AssetLedger.AssetRef a = ledger.find(l.getAssetId());
-            if (a.status() == Asset.Status.DISPOSED) continue;
+            if (com.pointregister.asset.application.AssetRules.gone(a.status())) continue;
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("stocktakeId", s.getId().toString());
             data.put("number", s.getNumber());
@@ -488,7 +488,7 @@ public class StocktakeService {
                           EXISTS (SELECT 1 FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id
                                   WHERE l.stocktake_id = s.id AND a.sector_code = :sector)
                           OR (s.status = 'DRAFT' AND EXISTS (SELECT 1 FROM asset a WHERE a.branch_id = s.branch_id
-                                  AND a.sector_code = :sector AND a.deleted_at IS NULL AND a.status <> 'DISPOSED')))""")
+                                  AND a.sector_code = :sector AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT'))))""")
                 .param("org", CurrentUser.organisationId())
                 .param("sector", code)
                 .list(r -> (UUID) r.get(0));

@@ -175,8 +175,8 @@ public class AssetLedger {
         Asset a = cs.getEm().find(Asset.class, assetId, LockModeType.PESSIMISTIC_WRITE);
         if (a == null || a.getDeletedAt() != null) throw notFound();
         Change c = change == null ? Change.none() : change;
-        if (a.getStatus() == Asset.Status.DISPOSED) {
-            throw new ApiError(HttpStatus.CONFLICT, "A disposed asset can no longer be changed.", "ASSET_DISPOSED");
+        if (AssetRules.gone(a.getStatus())) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset has left the organisation and can no longer be changed.", "ASSET_DISPOSED");
         }
         Map<String, Object> before = AssetService.snapshot(a);
 
@@ -207,7 +207,7 @@ public class AssetLedger {
             AssetRules.requireTransition(a.getStatus(), c.status());
             a.setStatus(c.status());
             // a disposed asset's code is retired, never handed out again
-            if (c.status() == Asset.Status.DISPOSED) codes.retire(a.getId());
+            if (AssetRules.gone(c.status())) codes.retire(a.getId());
         }
         if (c.condition() != null) a.setCurrentCondition(c.condition());
 
@@ -225,8 +225,8 @@ public class AssetLedger {
     /** Appends an event that changes nothing on the asset itself (e.g. a damage report). 409 {@code ASSET_DISPOSED}. */
     public UUID record(UUID assetId, AssetEventType type, Map<String, ?> data) {
         Asset a = entity(assetId);
-        if (a.getStatus() == Asset.Status.DISPOSED && type != AssetEventType.DISPOSED) {
-            throw new ApiError(HttpStatus.CONFLICT, "A disposed asset can no longer be changed.", "ASSET_DISPOSED");
+        if (AssetRules.gone(a.getStatus()) && type != AssetEventType.DISPOSED && type != AssetEventType.TRANSFERRED_OUT) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset has left the organisation and can no longer be changed.", "ASSET_DISPOSED");
         }
         return append(a, type.name(), data == null ? Map.of() : data);
     }

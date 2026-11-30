@@ -76,7 +76,8 @@ public class AssetService {
                             String description, Asset.Status status, Asset.Condition acquiredCondition,
                             Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost,
                             String currency, String supplier, String invoiceNumber, LocalDate inServiceDate,
-                            Integer usefulLifeMonths, AssetRules.AgeBand ageBand, JsonNode attributes,
+                            Integer usefulLifeMonths, AssetRules.AgeBand ageBand, Asset.AcquisitionType acquisitionType,
+                            JsonNode attributes,
                             OffsetDateTime createdAt, OffsetDateTime updatedAt,
                             long version) {
     }
@@ -135,7 +136,7 @@ public class AssetService {
             if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
             // disposed assets are archived: listed only when asked for by status
             if (status != null) qb.andWhere(Asset._status, status);
-            else qb.andWhere(Asset._status, "<>", Asset.Status.DISPOSED);
+            else qb.andWhereNotIn(Asset._status, AssetRules.GONE);
             String q = JavaUtils.trimToNull(search);
             if (q != null) {
                 qb.and().begin().whereLikeIgnoreCase(Asset._name, q).orWhereLikeIgnoreCase(Asset._code, q)
@@ -723,6 +724,7 @@ public class AssetService {
                 a.getUsefulLifeMonths(), AssetRules.ageBand(a.getInServiceDate() != null ? a.getInServiceDate() : a.getAcquisitionDate(),
                         a.getUsefulLifeMonths() != null ? a.getUsefulLifeMonths() : names.lives().get(a.getCategoryId()),
                         com.pointregister.utils.AppTime.today()),
+                a.getAcquisitionType(),
                 JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes()), a.getCreatedAt(), a.getUpdatedAt(), a.getVersion());
     }
 }

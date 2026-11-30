@@ -23,7 +23,8 @@ class RowLevelSecurityTest {
             "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
             "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
             "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan",
-            "inventory_snapshot_run", "inventory_snapshot", "data_export");
+            "inventory_snapshot_run", "inventory_snapshot", "data_export",
+            "organisation_transfer_settings", "asset_lineage");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -91,6 +92,11 @@ class RowLevelSecurityTest {
                 s.execute("INSERT INTO damage_report (id, organisation_id, asset_id, event_id, occurred_on, cause, severity, description) "
                         + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + asset + "', '" + UUID.randomUUID()
                         + "', current_date, 'ACCIDENT', 'MINOR', 'Scratched top')");
+                // its transfer settings, and the asset's lineage
+                s.execute("INSERT INTO organisation_transfer_settings (id, organisation_id) VALUES ('" + UUID.randomUUID() + "', '"
+                        + b[1] + "')");
+                s.execute("INSERT INTO asset_lineage (id, organisation_id, lineage_id, asset_id, sequence) VALUES ('" + UUID.randomUUID()
+                        + "', '" + b[1] + "', '" + UUID.randomUUID() + "', '" + asset + "', 1)");
                 // a pending exit of it
                 s.execute("INSERT INTO asset_exit (id, organisation_id, number, asset_id, exit_type, reason, exit_date, "
                         + "requested_by_membership_id, request_event_id) SELECT '" + UUID.randomUUID() + "', '" + b[1]

@@ -40,7 +40,7 @@ class AssetSearchSqlTest {
     void anEmptyFilterIsTheOrganisationsLiveAssetsNewestFirst() {
         AssetSearchSql.Query q = AssetSearchSql.build(AssetFilter.none(), all(), null, false);
         assertThat(q.sql()).isEqualTo("SELECT a.id FROM asset a WHERE a.organisation_id = :org AND a.deleted_at IS NULL"
-                + " AND a.status <> 'DISPOSED' ORDER BY a.created_at DESC, a.id DESC");
+                + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') ORDER BY a.created_at DESC, a.id DESC");
         assertThat(q.params()).containsExactly(Map.entry("org", org));
     }
 
@@ -176,9 +176,9 @@ class AssetSearchSqlTest {
         onlyNull.add(null);
         assertThat(AssetSearchSql.build(filter(null, onlyNull, null), all(), null, false).sql()).doesNotContain("a.status IN");
         // with no status asked for, disposed assets stay archived; asked for, they are found
-        assertThat(AssetSearchSql.build(filter(null, null, null), all(), null, false).sql()).contains("a.status <> 'DISPOSED'");
+        assertThat(AssetSearchSql.build(filter(null, null, null), all(), null, false).sql()).contains("a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')");
         assertThat(AssetSearchSql.build(filter(null, List.of(Asset.Status.DISPOSED), null), all(), null, false).sql())
-                .doesNotContain("<> 'DISPOSED'").contains("a.status IN");
+                .doesNotContain("NOT IN ('DISPOSED'").contains("a.status IN");
     }
 
     private void assertShape(String key, String value) {

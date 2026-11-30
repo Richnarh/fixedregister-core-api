@@ -35,6 +35,8 @@ public final class AssetFlowRules {
         LOST(Direction.OUT),
         STOLEN(Direction.OUT),
         RETURNED_TO_LESSOR(Direction.OUT),
+        /** Transferred to another organisation on the platform (Phase 4). */
+        TRANSFERRED_OUT(Direction.OUT),
         REMOVED(Direction.OUT),
         VALUE_CHANGE(Direction.VALUE),
         CLOSING(Direction.CLOSING);

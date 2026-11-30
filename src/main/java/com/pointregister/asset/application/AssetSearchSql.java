@@ -96,7 +96,7 @@ final class AssetSearchSql {
             p.put("statuses", f.statuses().stream().filter(Objects::nonNull).map(Enum::name).distinct().toList());
         } else {
             // disposed assets are archived: found only when asked for by status
-            sql.append(" AND a.status <> 'DISPOSED'");
+            sql.append(" AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')");
         }
         if (f.conditions() != null && f.conditions().stream().anyMatch(Objects::nonNull)) {
             sql.append(" AND a.current_condition IN (:conditions)");

@@ -93,14 +93,14 @@ public class DashboardService {
             p.put("activeSector", sector);
         }
         long broken = count("SELECT count(*) FROM asset a WHERE a.organisation_id = :org AND a.deleted_at IS NULL"
-                + " AND a.status <> 'DISPOSED' AND a.current_condition = 'BROKEN'" + where, p);
+                + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND a.current_condition = 'BROKEN'" + where, p);
         long damaged = count("SELECT count(DISTINCT d.asset_id) FROM damage_report d JOIN asset a ON a.id = d.asset_id"
                 + " WHERE a.organisation_id = :org AND d.status = 'OPEN' AND d.deleted_at IS NULL AND a.deleted_at IS NULL"
-                + " AND a.status <> 'DISPOSED'" + where, p);
+                + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')" + where, p);
         p.put("since", AppTime.now().minusDays(days));
         // last seen: a stock-take that counted it, else its registration
         long due = count("SELECT count(*) FROM asset a WHERE a.organisation_id = :org AND a.deleted_at IS NULL"
-                + " AND a.status NOT IN ('DISPOSED', 'IN_TRANSIT', 'WITH_THIRD_PARTY') AND a.created_at < :since"
+                + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT', 'IN_TRANSIT', 'WITH_THIRD_PARTY') AND a.created_at < :since"
                 + " AND NOT EXISTS (SELECT 1 FROM asset_event e WHERE e.organisation_id = a.organisation_id AND e.asset_id = a.id"
                 + " AND e.event_type = 'STOCKTAKE_COUNTED' AND e.occurred_at >= :since)" + where, p);
         return new Attention(missing, damaged, broken, underRepair, due, days);

@@ -219,8 +219,9 @@ public class AssetFlowService {
     /** The exit type of each asset disposed of between the two moments. */
     private Map<UUID, String> exitTypes(OffsetDateTime after, OffsetDateTime until) {
         StringBuilder sql = new StringBuilder("""
-                SELECT asset_id, data->>'type' FROM asset_event
-                WHERE organisation_id = :org AND event_type = 'DISPOSED' AND occurred_at > :after""");
+                SELECT asset_id, CASE WHEN event_type = 'TRANSFERRED_OUT' THEN 'TRANSFERRED_OUT' ELSE data->>'type' END
+                FROM asset_event
+                WHERE organisation_id = :org AND event_type IN ('DISPOSED', 'TRANSFERRED_OUT') AND occurred_at > :after""");
         Map<String, Object> p = new HashMap<>();
         p.put("org", CurrentUser.organisationId());
         p.put("after", after);

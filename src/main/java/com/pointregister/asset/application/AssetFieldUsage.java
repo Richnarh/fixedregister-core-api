@@ -24,11 +24,11 @@ class AssetFieldUsage implements FieldUsage {
                 SELECT o.v, count(*) FROM asset a,
                      jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.attributes -> :key) = 'array'
                                                     THEN a.attributes -> :key ELSE '[]'::jsonb END) AS o(v)
-                WHERE a.sector_code = :sector AND a.deleted_at IS NULL AND a.status <> 'DISPOSED' AND o.v IN (:options)
+                WHERE a.sector_code = :sector AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND o.v IN (:options)
                 GROUP BY o.v"""
                 : """
                 SELECT a.attributes ->> :key, count(*) FROM asset a
-                WHERE a.sector_code = :sector AND a.deleted_at IS NULL AND a.status <> 'DISPOSED'
+                WHERE a.sector_code = :sector AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')
                   AND a.attributes ->> :key IN (:options)
                 GROUP BY 1""";
         Map<String, Long> out = new TreeMap<>();

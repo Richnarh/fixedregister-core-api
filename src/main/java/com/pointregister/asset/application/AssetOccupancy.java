@@ -20,7 +20,7 @@ class AssetOccupancy implements LocationOccupancy {
     public long countIn(UUID locationId) {
         return Asset.query(cs.getEm())
                 .where(Asset._locationId, locationId)
-                .andWhere(Asset._status, "<>", Asset.Status.DISPOSED)
+                .andWhereNotIn(Asset._status, AssetRules.GONE)
                 .andWhereIsNull(Asset._deletedAt)
                 .count();
     }

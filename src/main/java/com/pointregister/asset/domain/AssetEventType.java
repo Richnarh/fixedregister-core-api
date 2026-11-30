@@ -46,7 +46,13 @@ public enum AssetEventType {
     EXIT_REQUESTED,
     EXIT_REJECTED,
     EXIT_CANCELLED,
-    DISPOSED;
+    DISPOSED,
+
+    // transfers between organisations (the transfer module)
+    TRANSFER_REQUESTED,
+    TRANSFER_CLOSED,
+    TRANSFERRED_OUT,
+    TRANSFERRED_IN;
 
     /** The type named, or null when the name is not one of the ledger's types. */
     public static AssetEventType of(String name) {

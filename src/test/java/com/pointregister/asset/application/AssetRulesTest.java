@@ -48,6 +48,20 @@ class AssetRulesTest {
     }
 
     @Test
+    void anAssetTransferredOutHasLeftLikeADisposedOne() {
+        assertThat(AssetRules.gone(Asset.Status.TRANSFERRED_OUT)).isTrue();
+        assertThat(AssetRules.gone(Asset.Status.DISPOSED)).isTrue();
+        assertThat(AssetRules.gone(Asset.Status.IN_TRANSIT)).isFalse();
+        assertThat(AssetRules.allowed(Asset.Status.IN_TRANSIT, Asset.Status.TRANSFERRED_OUT)).isTrue();
+        assertThat(AssetRules.allowed(Asset.Status.IN_USE, Asset.Status.TRANSFERRED_OUT)).isTrue();
+        assertThat(AssetRules.allowed(Asset.Status.TRANSFERRED_OUT, Asset.Status.IN_USE)).isFalse();
+        assertThat(code(() -> AssetRules.settableStatus(Asset.Status.TRANSFERRED_OUT))).isEqualTo("STATUS_NOT_ALLOWED");
+        Asset gone = new Asset();
+        gone.setStatus(Asset.Status.TRANSFERRED_OUT);
+        assertThat(code(() -> AssetRules.requireEditable(gone))).isEqualTo("ASSET_DISPOSED");
+    }
+
+    @Test
     void onlyAllowedTransitions() {
         for (Asset.Status s : Asset.Status.values()) {
             assertThat(AssetRules.allowed(s, s)).as(s.name()).isTrue();

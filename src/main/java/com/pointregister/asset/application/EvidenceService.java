@@ -169,7 +169,7 @@ public class EvidenceService {
     /** Event by event (REGISTERED and UPDATED), what the covering active rules need and the event's locked files. */
     public AssetEvidence status(UUID assetId) {
         AssetService.AssetView asset = assets.get(assetId);
-        boolean closed = asset.status() == Asset.Status.DISPOSED;
+        boolean closed = AssetRules.gone(asset.status());
         String categoryPath = categoryPath(asset.categoryId());
         Map<UUID, String> paths = new HashMap<>();
         List<EvidenceRules.Rule> rules = new ArrayList<>();
@@ -272,7 +272,7 @@ public class EvidenceService {
             i++;
         }
         if (parts.isEmpty()) return new com.pointregister.records.PagedResult<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
-        StringBuilder sql = new StringBuilder("SELECT a.id FROM asset a WHERE a.deleted_at IS NULL AND a.status <> 'DISPOSED' AND a.id IN (")
+        StringBuilder sql = new StringBuilder("SELECT a.id FROM asset a WHERE a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND a.id IN (")
                 .append(String.join(" UNION ", parts)).append(")");
         com.pointregister.access.application.BranchScope scope = access.scope();
         if (!scope.all()) {

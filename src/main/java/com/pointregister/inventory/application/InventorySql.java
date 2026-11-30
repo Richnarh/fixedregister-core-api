@@ -65,7 +65,7 @@ final class InventorySql {
         if (at == null) {
             sql.append("(SELECT a.id, a.branch_id, a.location_id, a.custodian_membership_id, a.status, a.current_condition,"
                     + " a.sector_code, a.category_id, a.acquisition_cost AS cost, a.currency FROM asset a"
-                    + " WHERE a.organisation_id = :org AND a.deleted_at IS NULL AND a.status <> 'DISPOSED') inv");
+                    + " WHERE a.organisation_id = :org AND a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')) inv");
         } else {
             p.put("at", at);
             sql.append("(SELECT * FROM (SELECT a.id");
@@ -88,7 +88,7 @@ final class InventorySql {
                     + " CASE WHEN e.event_type = 'UPDATED' THEN e.data END) AS ch) c"
                     + " WHERE e.organisation_id = a.organisation_id AND e.asset_id = a.id AND e.occurred_at > :at) x ON true"
                     + " WHERE a.organisation_id = :org AND a.created_at <= :at AND (a.deleted_at IS NULL OR a.deleted_at > :at))"
-                    + " rebuilt WHERE rebuilt.status <> 'DISPOSED') inv");
+                    + " rebuilt WHERE rebuilt.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')) inv");
         }
         StringBuilder where = new StringBuilder();
         if (reach.branches() != null) {

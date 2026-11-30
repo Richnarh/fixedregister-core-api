@@ -28,9 +28,23 @@ public final class AssetRules {
         throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch the asset belongs to.", "BRANCH_REQUIRED");
     }
 
-    /** Statuses only a workflow sets: DISPOSED (exits), IN_TRANSIT and WITH_THIRD_PARTY (movements). */
-    public static final Set<Asset.Status> WORKFLOW_ONLY = EnumSet.of(Asset.Status.DISPOSED, Asset.Status.IN_TRANSIT,
-            Asset.Status.WITH_THIRD_PARTY);
+    /**
+     * Statuses only a workflow sets: DISPOSED (exits), TRANSFERRED_OUT (transfers between organisations), IN_TRANSIT and
+     * WITH_THIRD_PARTY (movements).
+     */
+    public static final Set<Asset.Status> WORKFLOW_ONLY = EnumSet.of(Asset.Status.DISPOSED, Asset.Status.TRANSFERRED_OUT,
+            Asset.Status.IN_TRANSIT, Asset.Status.WITH_THIRD_PARTY);
+
+    /** Statuses of an asset that has left the organisation: final, read only, out of the inventory and the lists. */
+    public static final Set<Asset.Status> GONE = EnumSet.of(Asset.Status.DISPOSED, Asset.Status.TRANSFERRED_OUT);
+
+    /** The gone statuses as SQL, for {@code status NOT IN (...)}. */
+    public static final String GONE_SQL = "('DISPOSED', 'TRANSFERRED_OUT')";
+
+    /** Whether the asset has left the organisation (disposed of, or transferred to another one). */
+    public static boolean gone(Asset.Status status) {
+        return status != null && GONE.contains(status);
+    }
 
     /**
      * The statuses an asset may go to from each status. DISPOSED is final. An asset in transit is received (in use,
@@ -41,18 +55,22 @@ public final class AssetRules {
 
     static {
         Map<Asset.Status, Set<Asset.Status>> t = new EnumMap<>(Asset.Status.class);
+        // an asset on site may also leave by a transfer whose hand-over is immediate (TRANSFERRED_OUT)
         Set<Asset.Status> onSite = EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
-                Asset.Status.MISSING, Asset.Status.IN_TRANSIT, Asset.Status.WITH_THIRD_PARTY, Asset.Status.DISPOSED);
+                Asset.Status.MISSING, Asset.Status.IN_TRANSIT, Asset.Status.WITH_THIRD_PARTY, Asset.Status.DISPOSED,
+                Asset.Status.TRANSFERRED_OUT);
         t.put(Asset.Status.IN_USE, onSite);
         t.put(Asset.Status.IN_STORE, onSite);
         t.put(Asset.Status.UNDER_REPAIR, onSite);
         t.put(Asset.Status.MISSING, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
                 Asset.Status.DISPOSED));
+        // in transit: received (also by the other organisation of a transfer: TRANSFERRED_OUT), or missing
         t.put(Asset.Status.IN_TRANSIT, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
-                Asset.Status.MISSING));
+                Asset.Status.MISSING, Asset.Status.TRANSFERRED_OUT));
         t.put(Asset.Status.WITH_THIRD_PARTY, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
                 Asset.Status.MISSING, Asset.Status.DISPOSED));
         t.put(Asset.Status.DISPOSED, EnumSet.noneOf(Asset.Status.class));
+        t.put(Asset.Status.TRANSFERRED_OUT, EnumSet.noneOf(Asset.Status.class));
         for (Asset.Status s : Asset.Status.values()) {
             if (!t.containsKey(s)) throw new IllegalStateException("No transitions for " + s);
         }
@@ -85,6 +103,10 @@ public final class AssetRules {
             throw new ApiError(HttpStatus.BAD_REQUEST, "An asset is disposed of through the exit workflow, not an edit.",
                     "STATUS_NOT_ALLOWED");
         }
+        if (status == Asset.Status.TRANSFERRED_OUT) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "An asset is transferred out by a transfer to another organisation, not an edit.",
+                    "STATUS_NOT_ALLOWED");
+        }
         if (WORKFLOW_ONLY.contains(status)) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "This status is set by a movement, not an edit.", "STATUS_NOT_ALLOWED");
         }
@@ -108,8 +130,8 @@ public final class AssetRules {
 
     /** A disposed asset is read only. */
     public static void requireEditable(Asset asset) {
-        if (asset.getStatus() == Asset.Status.DISPOSED) {
-            throw new ApiError(HttpStatus.CONFLICT, "A disposed asset can no longer be changed.", "ASSET_DISPOSED");
+        if (gone(asset.getStatus())) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset has left the organisation and can no longer be changed.", "ASSET_DISPOSED");
         }
     }
 

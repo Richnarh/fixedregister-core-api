@@ -29,8 +29,8 @@ public final class ExitRules {
      * {@code EXIT_TYPE_NOT_ALLOWED}).
      */
     public static void requireExitable(Asset.Status status, AssetExit.Type type) {
-        if (status == Asset.Status.DISPOSED) {
-            throw new ApiError(HttpStatus.CONFLICT, "This asset is already disposed of.", "ASSET_DISPOSED");
+        if (AssetRules.gone(status)) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset has already left the organisation.", "ASSET_DISPOSED");
         }
         if (status == Asset.Status.IN_TRANSIT || status == Asset.Status.WITH_THIRD_PARTY) {
             throw new ApiError(HttpStatus.CONFLICT, "This asset is away; close its movement first.", "ASSET_AWAY");
