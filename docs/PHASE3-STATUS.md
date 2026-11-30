@@ -345,8 +345,8 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `ReportWriterTest` (Excel cells, sheet names, PDF paging and the left-out note, photos, CSV, report names,
   paging, the passport's change text), `ModuleBoundaryTest`. `RowLevelSecurityTest` lists `data_export`;
   `CrossTenantApiTest` covers the export and the passport (`/reports/{type}` is a name, skipped). Neither run.
-- Not yet: the audit pack's exits, damage and stock-take sheets read every page of those lists and filter the period
-  in memory, and do not narrow by branch or sector (their list services take no period or branch). A ZIP is stored in
+- The audit pack's exits, damage and stock-take sheets narrow by `branchId` (and below). Not yet: they read every page
+  of those lists and filter the period in memory, and do not narrow by sector (their list services take neither). A ZIP is stored in
   one piece, hence the 200 MB limit.
 
 ## The PDFs: JasperReports designs, watermark and preview
