@@ -27,9 +27,18 @@ import java.util.UUID;
  *                       person has none yet
  * @param issuedAt       when the access token was issued (tokens from before a password reset are refused)
  * @param support        set for a support session (a platform admin under a support grant), else null
+ * @param sessionId      the sign-in session (refresh-token family) the token belongs to (token {@code sid}); null for
+ *                       tokens without one (support, enrol-only, or issued before sessions were named)
  */
 public record RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role,
-                             List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt, Support support) {
+                             List<String> amr, Instant authTime, boolean enrolOnly, Instant issuedAt, Support support,
+                             UUID sessionId) {
+
+    /** A context without a named session. */
+    public RequestContext(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr, Instant authTime,
+                          boolean enrolOnly, Instant issuedAt, Support support) {
+        this(userId, organisationId, membershipId, role, amr, authTime, enrolOnly, issuedAt, support, null);
+    }
 
     /**
      * A platform admin working in the organisation through a support grant: {@code userId} is then the admin's id

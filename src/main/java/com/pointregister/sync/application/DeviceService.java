@@ -8,6 +8,7 @@ import com.pointregister.config.Auditor;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
+import com.pointregister.identity.application.TokenService;
 import com.pointregister.records.PagedResult;
 import com.pointregister.sync.domain.Device;
 import com.pointregister.sync.domain.DeviceCodeBlock;
@@ -38,8 +39,10 @@ public class DeviceService {
     private final AccessService access;
     private final AssetService assets;
     private final AuditService audit;
+    private final TokenService tokens;
 
-    public DeviceService(CrudService cs, AccessService access, AssetService assets, AuditService audit) {
+    public DeviceService(CrudService cs, AccessService access, AssetService assets, AuditService audit, TokenService tokens) {
+        this.tokens = tokens;
         this.cs = cs;
         this.access = access;
         this.assets = assets;
@@ -85,8 +88,10 @@ public class DeviceService {
         d.setName(name);
         d.setPlatform(in.platform());
         d.setAppVersion(appVersion(in.appVersion()));
+        d.setSessionId(RequestContext.current().sessionId());
         cs.save(d);
         cs.flush();
+        takeSession(d, d.getSessionId());
         return view(d, names(List.of(d)));
     }
 
@@ -105,7 +110,11 @@ public class DeviceService {
         return pagination.map(page, d -> view(d, names));
     }
 
-    /** Revokes a device (own, or any with {@code DEVICE_MANAGE}); its open code blocks are closed. Revoking again changes nothing. */
+    /**
+     * Revokes a device (own, or any with {@code DEVICE_MANAGE}): its sign-in session ends (refresh tokens revoked, access
+     * tokens refused from now on, see {@link #sessionRevoked}) and its open code blocks are closed. Revoking again
+     * changes nothing.
+     */
     @Transactional
     public DeviceView revoke(UUID id) {
         Device d = manageable(id);
@@ -120,9 +129,23 @@ public class DeviceService {
                 cs.save(b);
             }
             cs.flush();
+            int ended = 0;
+            if (d.getSessionId() != null) {
+                // checked on every request, in whatever organisation the session is now
+                cs.sql("""
+                                INSERT INTO revoked_session (session_id, organisation_id, device_id, revoked_at, revoked_by)
+                                VALUES (:session, :org, :device, now(), :by) ON CONFLICT (session_id) DO NOTHING""")
+                        .param("session", d.getSessionId())
+                        .param("org", d.getOrganisationId())
+                        .param("device", d.getId())
+                        .param("by", Auditor.current())
+                        .update();
+                ended = tokens.revokeFamily(d.getSessionId());
+            }
             Map<String, Object> details = new LinkedHashMap<>();
             details.put("name", d.getName());
             details.put("membershipId", d.getMembershipId().toString());
+            details.put("sessionEnded", ended > 0);
             audit.record(CurrentUser.organisationId(), CurrentUser.id(), "DEVICE_REVOKED", "device", d.getId(), details);
         }
         return view(d, names(List.of(d)));
@@ -152,13 +175,48 @@ public class DeviceService {
         return d;
     }
 
-    /** Records the app version the device now runs (sent with each request). */
+    /**
+     * Records the app version the device now runs (sent with each request) and, once its session has ended (it signed
+     * in again), the session it is on now, so revoking it ends the session it is really on. A device never leaves a
+     * live session for another: a second sign-in naming the device cannot pull it away from revocation.
+     */
     @Transactional
     public void seen(Device d, String appVersion) {
         if (appVersion != null && SyncRules.validVersion(appVersion) && !appVersion.trim().equals(d.getAppVersion())) {
             d.setAppVersion(appVersion.trim());
             cs.save(d);
         }
+        UUID session = RequestContext.find().map(RequestContext::sessionId).orElse(null);
+        if (session != null && !session.equals(d.getSessionId()) && !tokens.familyActive(d.getSessionId())) {
+            takeSession(d, session);
+        }
+    }
+
+    /**
+     * Puts the device on the session; any other device of the organisation on it gives it up (one device per session,
+     * so revoking a stale entry never signs out the phone in use). SQL only: bookkeeping, no version, no audit row.
+     */
+    private void takeSession(Device d, UUID session) {
+        if (session == null) return;
+        cs.sql("UPDATE device SET session_id = NULL WHERE session_id = :session AND id <> :device AND revoked_at IS NULL")
+                .param("session", session)
+                .param("device", d.getId())
+                .update();
+        cs.sql("UPDATE device SET session_id = :session WHERE id = :device")
+                .param("session", session)
+                .param("device", d.getId())
+                .update();
+        d.setSessionId(session);
+    }
+
+    /**
+     * Whether this sign-in session belonged to a revoked device: its access tokens are refused at once (its refresh
+     * tokens were revoked with the device), in any organisation, whether or not the request names the device.
+     */
+    public boolean sessionRevoked(UUID sessionId) {
+        if (sessionId == null) return false;
+        return cs.sql("SELECT count(*) FROM revoked_session WHERE session_id = :session").param("session", sessionId)
+                .scalar(Long.class) > 0;
     }
 
     public static ApiError deviceDenied(String code) {

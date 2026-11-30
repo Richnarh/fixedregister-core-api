@@ -136,7 +136,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static RequestContext toContext(JwtService.AccessClaims claims) {
         return new RequestContext(claims.userId(), claims.organisationId(), claims.membershipId(), claims.role(),
-                claims.amr(), claims.authTime(), claims.enrolOnly(), claims.issuedAt(), claims.support());
+                claims.amr(), claims.authTime(), claims.enrolOnly(), claims.issuedAt(), claims.support(), claims.sessionId());
     }
 
     private void authenticate(RequestContext ctx) {

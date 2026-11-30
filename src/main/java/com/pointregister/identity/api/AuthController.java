@@ -220,7 +220,7 @@ public class AuthController {
         RequestContext ctx = RequestContext.current();
         String refresh = cookies.readRefresh(http);
         AuthService.SignedIn signedIn = SystemContext.run(() -> authService.switchOrganisation(
-                ctx.userId(), request.organisationId(), ctx.amr(), ctx.authTime(), refresh, http));
+                ctx.userId(), request.organisationId(), ctx.amr(), ctx.authTime(), ctx.sessionId(), refresh, http));
         cookies.setRefresh(response, signedIn.refreshToken());
         return ResponseEntity.ok(ApiResponse.success("Organisation switched", HttpStatus.OK, signedIn.response()));
     }

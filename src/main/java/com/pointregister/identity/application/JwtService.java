@@ -55,7 +55,7 @@ public class JwtService {
     /** {@code enrolOnly}: the token may only set up two-factor authentication (the organisation requires it). */
     public record AccessClaims(UUID userId, UUID organisationId, UUID membershipId, String role,
                                List<String> amr, Instant authTime, String jti, boolean enrolOnly, Instant issuedAt,
-                               com.pointregister.utils.RequestContext.Support support) {
+                               com.pointregister.utils.RequestContext.Support support, UUID sessionId) {
     }
 
     public static final String SUPPORT_READ = "SUPPORT_READ";
@@ -97,9 +97,19 @@ public class JwtService {
     /** An access token; with {@code enrolOnly} it reaches only the two-factor setup endpoints. */
     public String issue(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr,
                         Instant authTime, boolean enrolOnly) {
+        return issue(userId, organisationId, membershipId, role, amr, authTime, enrolOnly, null);
+    }
+
+    /**
+     * As above, naming the sign-in session it belongs to ({@code sid}: the refresh-token family), so ending that session
+     * (a revoked device) also ends its access tokens before they expire.
+     */
+    public String issue(UUID userId, UUID organisationId, UUID membershipId, String role, List<String> amr,
+                        Instant authTime, boolean enrolOnly, UUID sessionId) {
         Instant now = AppTime.now().toInstant();
         var builder = Jwts.builder();
         if (enrolOnly) builder.claim("enrol", true);
+        if (sessionId != null) builder.claim("sid", sessionId.toString());
         // milliseconds: a reset ends tokens issued before it, even within the same second
         builder.claim("iat_ms", now.toEpochMilli());
         return builder
@@ -136,7 +146,8 @@ public class JwtService {
                 Boolean.TRUE.equals(claims.get("enrol", Boolean.class)),
                 claims.get("iat_ms", Number.class) != null ? Instant.ofEpochMilli(claims.get("iat_ms", Number.class).longValue())
                         : claims.getIssuedAt() == null ? null : claims.getIssuedAt().toInstant(),
-                support(claims));
+                support(claims),
+                claims.get("sid", String.class) == null ? null : UUID.fromString(claims.get("sid", String.class)));
     }
 
     @SuppressWarnings("unchecked")

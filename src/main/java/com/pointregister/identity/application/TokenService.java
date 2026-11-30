@@ -66,7 +66,7 @@ public class TokenService {
         }
         cs.save(token);
         String access = jwt.issue(membership.getUserId(), membership.getOrganisationId(), membership.getId(),
-                membership.getRoleCode(), amr, authTime);
+                membership.getRoleCode(), amr, authTime, false, familyId);
         return new Issued(access, jwt.accessTokenTtl().toSeconds(), raw, token);
     }
 
@@ -107,10 +107,13 @@ public class TokenService {
         return next;
     }
 
-    /** An access token for the membership, without rotating anything (a refresh retry inside the grace window). */
-    public String accessOnly(Membership membership, List<String> amr, Instant authTime) {
+    /**
+     * An access token for the membership, without rotating anything (a refresh retry inside the grace window, a
+     * re-authentication), of the session {@code familyId}.
+     */
+    public String accessOnly(Membership membership, List<String> amr, Instant authTime, UUID familyId) {
         return jwt.issue(membership.getUserId(), membership.getOrganisationId(), membership.getId(),
-                membership.getRoleCode(), amr, authTime);
+                membership.getRoleCode(), amr, authTime, false, familyId);
     }
 
     /** The family's newest token that is still active (locked for rotation), or null. */
@@ -124,6 +127,15 @@ public class TokenService {
                 .limit(1)
                 .forUpdate()
                 .execute();
+    }
+
+    /** Whether the session (family) still has a token that can refresh. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public boolean familyActive(UUID familyId) {
+        return familyId != null && cs.sql("SELECT count(*) FROM refresh_token WHERE family_id = :family AND revoked_at IS NULL "
+                        + "AND expires_at > now()")
+                .param("family", familyId)
+                .scalar(Long.class) > 0;
     }
 
     /** Revokes every still-active token of the family; returns how many. */

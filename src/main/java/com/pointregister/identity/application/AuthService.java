@@ -281,7 +281,7 @@ public class AuthService implements MfaService.FailureCounter {
         }
         Membership membership = cs.getById(Membership.class, ctx.membershipId());
         Instant authTime = now.toInstant();
-        String access = tokens.accessOnly(membership, amr, authTime);
+        String access = tokens.accessOnly(membership, amr, authTime, session.getFamilyId());
         session.setAuthTime(now);
         session.setAmr(String.join(",", amr));
         cs.save(session);
@@ -326,7 +326,7 @@ public class AuthService implements MfaService.FailureCounter {
             if (head != null && sameBrowser(token, http)) {
                 Refreshable r = refreshable(head);
                 audit.record(head.getOrganisationId(), head.getUserId(), "REFRESH_RETRY", "app_user", head.getUserId(), null);
-                String access = tokens.accessOnly(r.membership(), amrOf(head), head.getAuthTime().toInstant());
+                String access = tokens.accessOnly(r.membership(), amrOf(head), head.getAuthTime().toInstant(), head.getFamilyId());
                 cs.flush();
                 return new SignedIn(AuthResponse.signedIn(access, tokens.accessTokenSeconds(), sessions.build(r.user(), r.membership())), null);
             }
@@ -393,7 +393,7 @@ public class AuthService implements MfaService.FailureCounter {
      * along, is rotated into the new organisation so the sign-in stays one session.
      */
     @Transactional
-    public SignedIn switchOrganisation(UUID userId, UUID organisationId, List<String> amr, Instant authTime,
+    public SignedIn switchOrganisation(UUID userId, UUID organisationId, List<String> amr, Instant authTime, UUID sessionId,
                                        String rawRefreshToken, HttpServletRequest http) {
         TenantSession.bind(cs.getEm(), organisationId, userId);
         Organisation organisation = cs.findById(Organisation.class, organisationId).orElse(null);
@@ -430,6 +430,15 @@ public class AuthService implements MfaService.FailureCounter {
             if (current != null && current.getUserId().equals(userId) && current.isActive(AppTime.now())) {
                 issued = tokens.rotate(current, membership, http);
             }
+        }
+        // a token that names its session moves that session, never starts another: a session ended (a revoked
+        // device) cannot be continued under a new one by switching without the cookie
+        if (issued == null && sessionId != null) {
+            RefreshToken head = tokens.activeHead(sessionId);
+            if (head == null || !head.getUserId().equals(userId)) {
+                throw new ApiError(HttpStatus.UNAUTHORIZED, "Your session has ended. Sign in again.", "SESSION_ENDED");
+            }
+            issued = tokens.rotate(head, membership, http);
         }
         if (issued == null) issued = tokens.start(membership, amr, authTime == null ? AppTime.now().toInstant() : authTime, http);
         audit.record(organisationId, userId, "ORGANISATION_SWITCHED", "organisation", organisationId, null);

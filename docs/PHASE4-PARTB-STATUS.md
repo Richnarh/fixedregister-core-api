@@ -88,6 +88,17 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
   code is claimed in the registry. A clash is rejected `CODE_IN_USE` and held for review.
 - Done: files. Records sync first; files upload through the Phase 2 tickets and link with `EVIDENCE_ATTACH`.
 - Done: a revoked device gets 401 `DEVICE_REVOKED` (`DEVICE_UNKNOWN` for a device not the member's).
+- Done (V43): revoking a device ends its sign-in session.
+  - Access tokens name their session (`sid`, the refresh-token family): sign-in, refresh, the refresh retry,
+    re-authentication and switching organisation all carry it; enrol-only and support tokens have none.
+  - A device holds the session it registered on, one device per session. It moves to a new session only once its old
+    one has ended (it signed in again), so a second sign-in naming the device cannot pull it away from revocation.
+  - Revoking records the session in `revoked_session` (not a tenant table, like `refresh_token`: a session can move
+    to another organisation) and revokes its refresh tokens. Any request with an access token of that session, in
+    any organisation, answers 401 `DEVICE_REVOKED` at once, with or without `X-Device-Id`.
+  - Switching organisation with a token that names its session continues that session (rotates its newest token),
+    never starts a new one; an ended session answers 401 `SESSION_ENDED`.
+  - Tokens issued before this change carry no `sid` and end at their expiry (15 minutes).
 - Partial: `X-App-Version` below the minimum answers 426 `UPGRADE_REQUIRED` (sign-in included). The minimum is a
   server setting (`pointregister.mobile.min-app-version`, env `MOBILE_MIN_APP_VERSION`), not yet editable in the
   platform console.
@@ -98,9 +109,9 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
 
 ### Limits
 
-- A revoked device is refused only on requests that carry its `X-Device-Id`. Access tokens do not name the session's
-  device, so the person's tokens themselves stay valid until they expire (15 minutes) or are refreshed. Binding a
-  device to its sign-in session needs a session claim in the access token: a sign-in change, left for Phase 5.
+- A device that signs in again moves to its new session on its next sync; revoked before that, it ends the old
+  session only. The app syncs right after signing in.
+- Every signed-in request now checks its session against `revoked_session` (one key lookup).
 - A long transaction anywhere on the database holds the feed back (never loses rows) until it ends.
 - Files attached to a movement (`target_type = movement`) are not synced; `sync_tombstone` has no clean-up yet.
 - A hard delete of a syncable row needs the tenant bound (the tombstone is a tenant row); no such delete runs
@@ -115,7 +126,8 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
 
 - Done: an independent review of the diff; its findings were fixed (sector filter on movements, branch moves,
   the device's own edits, reach on held actions, no audit row per sync page, event time) or are listed under limits.
-- Done (unit): `SyncRulesTest` (cursors, app versions, device times, offline edits, scope changes, block codes) and
+- Done (unit): `DeviceSessionTest` (the `sid` claim, the device following its session, revoking ends it, the filter
+  refuses a revoked session without the header, 426 for an old app), `SyncRulesTest` (cursors, app versions, device times, offline edits, scope changes, block codes) and
   `SyncPushServiceTest` (results per action and in order, duplicates, held codes, bad data). `ModuleBoundaryTest`
   knows the `sync` module.
 - Not started (by instruction, after Phase 4): the fake-device integration suite (first sync then changes, a push

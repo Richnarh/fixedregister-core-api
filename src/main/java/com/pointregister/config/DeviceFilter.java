@@ -24,6 +24,7 @@ import java.util.UUID;
  *   {@code UPGRADE_REQUIRED}, before anything else, sign-in included; not a version: 400 {@code APP_VERSION_INVALID}.</li>
  *   <li>{@code X-Device-Id} of a signed-in request: the device must be one of the member's and not revoked (401
  *   {@code DEVICE_REVOKED}, {@code DEVICE_UNKNOWN}).</li>
+ *   <li>Any signed-in request whose session ({@code sid}) belonged to a revoked device: 401 {@code DEVICE_REVOKED}.</li>
  * </ul>
  */
 public class DeviceFilter extends OncePerRequestFilter {
@@ -53,6 +54,13 @@ public class DeviceFilter extends OncePerRequestFilter {
                         "UPGRADE_REQUIRED", Map.of("minimumVersion", minimumVersion));
                 return;
             }
+        }
+        // the session of a revoked device ends at once, even on requests that do not name the device
+        RequestContext ctx = RequestContext.find().orElse(null);
+        if (ctx != null && ctx.sessionId() != null && devices.sessionRevoked(ctx.sessionId())) {
+            write(response, HttpStatus.UNAUTHORIZED, DeviceService.deviceDenied(DeviceService.DEVICE_REVOKED).getMessage(),
+                    DeviceService.DEVICE_REVOKED, null);
+            return;
         }
         String device = request.getHeader(DEVICE_HEADER);
         // registering is how a device gets an id: a phone whose old registration was revoked registers again

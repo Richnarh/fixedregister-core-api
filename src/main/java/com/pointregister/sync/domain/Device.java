@@ -40,6 +40,23 @@ public class Device extends OrganisationRecord {
     @ColumnTransformer(write = "?::jsonb")
     private String syncedScope;
 
+    /**
+     * The sign-in session (refresh-token family) the device is on. Set when registered; later moved by
+     * {@code DeviceService} with SQL only (never written by an update of the entity, so it bumps no version).
+     */
+    public static final String _sessionId = "sessionId";
+    @com.pointregister.audit.AuditIgnore
+    @Column(name = "session_id", updatable = false)
+    private UUID sessionId;
+
+    public UUID getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(UUID sessionId) {
+        this.sessionId = sessionId;
+    }
+
     public static final String _revokedAt = "revokedAt";
     @Column(name = "revoked_at")
     private OffsetDateTime revokedAt;
