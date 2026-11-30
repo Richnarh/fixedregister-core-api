@@ -71,8 +71,9 @@ public class TransferReceiving {
     // ---- requests and views
 
     /** One item's mapping; {@code generateCode: true} (or no code) has the code generated at completion. */
+    /** A null leaves the value as it is; {@code clearLocation} / {@code clearCost} empty it. */
     public record ItemMapping(UUID itemId, UUID categoryId, UUID locationId, String code, Boolean generateCode,
-                              BigDecimal acquisitionCost) {
+                              BigDecimal acquisitionCost, Boolean clearLocation, Boolean clearCost) {
     }
 
     public record Mapping(Long version, UUID branchId, List<ItemMapping> items) {
@@ -220,6 +221,7 @@ public class TransferReceiving {
             OrgTransferItem i = items.get(m.itemId());
             if (m.categoryId() != null) i.setTargetCategoryId(m.categoryId());
             if (m.locationId() != null) i.setTargetLocationId(m.locationId());
+            else if (Boolean.TRUE.equals(m.clearLocation())) i.setTargetLocationId(null);
             if (Boolean.TRUE.equals(m.generateCode())) {
                 i.setTargetCode(null);
                 i.setTargetCodeGenerated(true);
@@ -228,6 +230,7 @@ public class TransferReceiving {
                 i.setTargetCodeGenerated(m.code().isBlank());
             }
             if (m.acquisitionCost() != null) i.setAcquisitionCost(m.acquisitionCost());
+            else if (Boolean.TRUE.equals(m.clearCost())) i.setAcquisitionCost(null);
         }
         items.values().forEach(cs::save);
         cs.save(t);

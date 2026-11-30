@@ -218,8 +218,12 @@ public class TransferService {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Describe the reason.", "NOTE_REQUIRED");
         }
         if (in.handoverMode() != null) t.setHandoverMode(in.handoverMode());
+        BigDecimal before = t.getPrice();
         if (in.price() != null) t.setPrice(TransferRules.money(in.price()));
         if (Boolean.TRUE.equals(in.clearPrice())) t.setPrice(null);
+        if (!Objects.equals(before == null ? null : before.stripTrailingZeros(), t.getPrice() == null ? null : t.getPrice().stripTrailingZeros())) {
+            resplit(t);
+        }
         if (in.currency() != null) t.setCurrency(currency(in.currency()));
         if (in.terms() != null) t.setTerms(TransferRules.note(in.terms(), 4000));
         if (in.noteToReceiver() != null) t.setNoteToReceiver(TransferRules.note(in.noteToReceiver(), TransferRules.NOTE_MAX));
@@ -315,6 +319,22 @@ public class TransferService {
         cs.save(t);
         cs.flush();
         return view(t);
+    }
+
+    /** A new price (or none) replaces the items' shares: split by the assets' cost, as when no share is given. */
+    private void resplit(OrgTransfer t) {
+        List<OrgTransferItem> items = items(t.getId());
+        if (items.isEmpty()) return;
+        Map<UUID, BigDecimal> costs = new HashMap<>();
+        cs.sql("SELECT a.id, a.acquisition_cost FROM asset a WHERE a.id IN (:ids)")
+                .param("ids", items.stream().map(OrgTransferItem::getSourceAssetId).toList())
+                .list(r -> r)
+                .forEach(r -> costs.put((UUID) r.get(0), (BigDecimal) r.get(1)));
+        List<BigDecimal> split = TransferRules.splitPrice(t.getPrice(), items.stream().map(i -> costs.get(i.getSourceAssetId())).toList());
+        for (int n = 0; n < items.size(); n++) {
+            items.get(n).setPriceShare(split.get(n));
+            cs.save(items.get(n));
+        }
     }
 
     private static Map<String, Object> shareOf(ItemIn in) {
@@ -521,8 +541,9 @@ public class TransferService {
             }
         }
         if (branchId != null) {
-            sql.append(" AND ").append(branchColumn).append(" IN (SELECT b.id FROM branch b WHERE b.organisation_id = :me"
-                    + " AND b.path <@ CAST(:branchPath AS ltree))");
+            // incoming transfers get their branch when mapped: those without one yet show under every branch
+            sql.append(" AND (").append(inbox ? "t.receiver_branch_id IS NULL OR " : "").append(branchColumn)
+                    .append(" IN (SELECT b.id FROM branch b WHERE b.organisation_id = :me AND b.path <@ CAST(:branchPath AS ltree)))");
             p.put("branchPath", branches.getReachable(branchId).getPath());
         }
         if (status == OrgTransfer.Status.EXPIRED) {

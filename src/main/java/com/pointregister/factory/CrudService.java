@@ -84,12 +84,15 @@ public class CrudService {
 
     /**
      * Finds an entity by id. On a signed-in request a record ({@link OrganisationRecord}) of another organisation is
-     * treated as not found, so other organisations' ids always answer 404, never 403.
+     * treated as not found, so other organisations' ids always answer 404, never 403. Not in the system context,
+     * whose work binds the organisation it acts on itself.
      */
     public <T, ID> Optional<T> findById(Class<T> entityClass, ID id) {
         if (id == null) return Optional.empty();
         T entity = em.find(entityClass, id);
-        if (entity instanceof OrganisationRecord record) {
+        // the system context (switching organisation) acts on the organisation it bound itself, not the token's:
+        // row-level security still limits it to that one
+        if (entity instanceof OrganisationRecord record && !com.pointregister.config.SystemContext.active()) {
             Optional<UUID> org = RequestContext.find().map(RequestContext::organisationId);
             // a record saved in this transaction gets its organisation (the tenant id) only when it is flushed
             if (org.isPresent() && record.getOrganisationId() != null && !org.get().equals(record.getOrganisationId())) {

@@ -187,6 +187,9 @@ class MembersAndInvitationsTest {
         Response switched = api.post("/auth/switch-organisation", inLake, Map.of("organisationId", volta));
         assertThat(switched.status()).isEqualTo(200);
         assertThat(switched.data().path("session").path("membership").path("role").asString()).isEqualTo("VIEWER");
+        // the session is the new organisation's: its branches and home branch, not the old token's view
+        assertThat(switched.data().path("session").path("accessibleBranches").size()).isPositive();
+        assertThat(switched.data().path("session").path("homeBranch").path("id").asString()).isNotBlank();
         viewer = switched.data().path("accessToken").asString();
     }
 
