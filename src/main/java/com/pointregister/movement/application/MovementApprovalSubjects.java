@@ -41,7 +41,7 @@ class MovementApprovalSubjects implements ApprovalSubjects {
         Map<UUID, Set<String>> out = new HashMap<>();
         if (subjectIds.isEmpty()) return out;
         cs.sql("SELECT DISTINCT i.movement_id, a.sector_code FROM movement_item i JOIN asset a ON a.id = i.asset_id"
-                        + " WHERE i.movement_id IN (:ids)")
+                        + " WHERE i.movement_id IN (:ids) AND i.deleted_at IS NULL")
                 .param("ids", List.copyOf(subjectIds))
                 .list(r -> new Object[]{r.get(0), r.get(1)})
                 .forEach(r -> out.computeIfAbsent((UUID) r[0], k -> new HashSet<>()).add((String) r[1]));
