@@ -78,6 +78,11 @@ public class AccessService {
      * members of other organisations are left out. No reach check: the caller shows names of what it already reached.
      */
     public java.util.Map<UUID, String> memberNames(Collection<UUID> membershipIds) {
+        return memberNamesIn(com.pointregister.utils.CurrentUser.organisationId(), membershipIds);
+    }
+
+    /** As {@link #memberNames}, for an organisation named explicitly (jobs that run with no signed-in person). */
+    public java.util.Map<UUID, String> memberNamesIn(UUID organisationId, Collection<UUID> membershipIds) {
         List<UUID> ids = membershipIds == null ? List.of() : membershipIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
         java.util.Map<UUID, String> out = new java.util.HashMap<>();
         if (ids.isEmpty()) return out;
@@ -85,7 +90,7 @@ public class AccessService {
                         SELECT m.id, COALESCE(NULLIF(btrim(u.full_name), ''), u.email::text) AS name
                         FROM membership m JOIN app_user u ON u.id = m.user_id
                         WHERE m.organisation_id = :org AND m.id IN (:ids)""")
-                .param("org", com.pointregister.utils.CurrentUser.organisationId())
+                .param("org", organisationId)
                 .param("ids", ids)
                 .list(r -> out.put((UUID) r.get(0), r.getString(1)));
         return out;

@@ -161,7 +161,9 @@ public class ExitService {
         if (in.approve() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Approve or reject.", "DECISION_REQUIRED");
         AssetExit e = exit(id);
         requirePending(e);
-        ApprovalService.State state = approvals.decide(ApprovalRule.Subject.EXIT, e.getId(), in.approve(), in.note());
+        AssetLedger.AssetRef asset = ledger.find(e.getAssetId());
+        ApprovalService.State state = approvals.decide(ApprovalRule.Subject.EXIT, e.getId(), in.approve(), in.note(),
+                List.of(asset.branchId()), List.of(asset.sectorCode()));
         if (state.outcome() == ApprovalRules.Outcome.APPROVED) {
             complete(e, ApprovalRules.note(in.note()));
         } else if (state.outcome() == ApprovalRules.Outcome.REJECTED) {

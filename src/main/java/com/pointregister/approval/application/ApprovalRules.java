@@ -64,7 +64,15 @@ public final class ApprovalRules {
      * only that role or the Owner (403 {@code APPROVER_ROLE_REQUIRED}).
      */
     public static void requireApprover(String approverRole, UUID requestedBy, UUID membershipId, String role) {
-        if (requestedBy != null && requestedBy.equals(membershipId)) {
+        requireApprover(approverRole, requestedBy, membershipId, role, false);
+    }
+
+    /**
+     * As above, except that a requester who is the only member able to decide the step ({@code nobodyElse}: e.g. the
+     * Owner of a one-person organisation) may approve their own request, so it is never stuck.
+     */
+    public static void requireApprover(String approverRole, UUID requestedBy, UUID membershipId, String role, boolean nobodyElse) {
+        if (requestedBy != null && requestedBy.equals(membershipId) && !nobodyElse) {
             throw new ApiError(HttpStatus.CONFLICT, "Someone else must approve your own request.", "SELF_APPROVAL");
         }
         if (approverRole != null && !approverRole.equals(role) && !"OWNER".equals(role)) {

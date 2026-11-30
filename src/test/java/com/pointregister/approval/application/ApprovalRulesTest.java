@@ -71,6 +71,11 @@ class ApprovalRulesTest {
         ApprovalRules.requireApprover("FINANCE", UUID.randomUUID(), me, "FINANCE");
         ApprovalRules.requireApprover("FINANCE", UUID.randomUUID(), me, "OWNER");
         ApprovalRules.requireApprover(null, UUID.randomUUID(), me, "ASSET_MANAGER");
+        // the only one who can decide may approve their own request; the step's role still holds
+        ApprovalRules.requireApprover(null, me, me, "OWNER", true);
+        ApprovalRules.requireApprover("FINANCE", me, me, "OWNER", true);
+        assertThatThrownBy(() -> ApprovalRules.requireApprover("FINANCE", me, me, "ADMIN", true))
+                .isInstanceOf(ApiError.class).extracting("details").isEqualTo("APPROVER_ROLE_REQUIRED");
     }
 
     @Test

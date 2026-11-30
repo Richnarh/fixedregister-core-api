@@ -94,8 +94,11 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `CustodyConditionRulesTest`, `EvidenceRulesTest`, `AssetRulesTest`. `RowLevelSecurityTest` lists
   `custody_assignment` and `damage_report`; `CrossTenantApiTest` has B's custody record, damage report and approval
   rule. Neither run.
-- Not yet: overdue check-out reminders (the list shows them; alerts come with the movements' overdue alerts);
-  `Idempotency-Key` on the damage report (its path has an id, which the filter's list cannot match).
+- Done (V38): overdue check-out reminders. An hourly job emails, once per check-out past its due date, the member
+  holding the asset and the members with `CUSTODY_MANAGE` who reach its branch and sector. Like the movements' job it
+  finds the organisations through a function that returns only their ids (`custody_orgs_with_overdue`), then works in
+  each with the organisation bound.
+- Not yet: `Idempotency-Key` on the damage report (its path has an id, which the filter's list cannot match).
 
 ## Exits (V33)
 
@@ -118,8 +121,10 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Done: archiving. `GET /assets` leaves disposed assets out unless `status=DISPOSED` is asked for.
 - Tests: `ExitRulesTest`, `AssetLedgerTest`. `RowLevelSecurityTest` lists `asset_exit`; `CrossTenantApiTest` has B's
   pending exit. Neither run.
-- Not yet: a single-owner
-  organisation with an exit rule cannot approve its own request (409 `SELF_APPROVAL`), so it cancels or removes the rule.
+- Done: a requester may approve their own exit when no other active member could decide the step (its role or the
+  Owner, or any role with `EXIT_APPROVE`, reaching the asset's branch and sector), so a one-person organisation is
+  never stuck; the step's note says "Approved by the requester: nobody else can approve this step."
+  `ApprovalService.decide(..., branchIds, sectorCodes)` offers the same to movements.
 
 ## Movements and third parties (V34)
 
@@ -269,7 +274,7 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Tests: `InventorySqlTest` (the rebuild SQL, reach, roll-up, currencies, periods, "where now"), `ModuleBoundaryTest`.
   `RowLevelSecurityTest` lists the two tables; `CrossTenantApiTest` covers the check. Neither run, nor a database test
   of the rebuild against a snapshot (integration tests are off).
-- Not yet: the asset flow report, dashboard, reports and exports; inventory export (Excel, PDF).
+- Not yet: inventory export (Excel, PDF), with the reports work. The asset flow report and the dashboard are below.
 
 ## Asset flow report and dashboard
 

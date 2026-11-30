@@ -152,4 +152,11 @@ class CustodyConditionRulesTest {
         assertThat(code(() -> AssetRules.usefulLife(0))).isEqualTo("USEFUL_LIFE_INVALID");
         assertThat(code(() -> AssetRules.usefulLife(1201))).isEqualTo("USEFUL_LIFE_INVALID");
     }
+
+    @Test
+    void theOverdueReminderNamesTheAssetHolderAndDate() {
+        assertThat(CustodyOverdueJob.describe("Laptop", "ICT-0042", "Ama Mensah", NOW))
+                .isEqualTo("Laptop (ICT-0042), checked out to Ama Mensah, due on 30 Nov 2026");
+        assertThat(CustodyOverdueJob.describe("Projector", null, "Kofi", NOW)).startsWith("Projector, checked out to Kofi");
+    }
 }

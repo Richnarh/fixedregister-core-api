@@ -180,13 +180,32 @@ public class ApprovalService {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public State decide(ApprovalRule.Subject subject, UUID subjectId, boolean approve, String note) {
+        return decide(subject, subjectId, approve, note, null, null);
+    }
+
+    /**
+     * As {@link #decide(ApprovalRule.Subject, UUID, boolean, String)}, knowing where the request is: the branches and
+     * sectors it concerns. A requester may then approve their own request when no other active member could decide the
+     * step (the step's role or the Owner, or any role with the approve permission; reaching those branches and every
+     * sector), so a one-person organisation is never stuck. Such a decision says so in its note.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public State decide(ApprovalRule.Subject subject, UUID subjectId, boolean approve, String note, Collection<UUID> branchIds,
+                        Collection<String> sectorCodes) {
         String n = ApprovalRules.note(note);
         if (!approve && n == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why the request is rejected.", "NOTE_REQUIRED");
         List<Approval> steps = steps(subject, subjectId);
         Approval current = steps.stream().filter(s -> s.getStatus() == Approval.Status.PENDING).findFirst()
                 .orElseThrow(() -> new ApiError(HttpStatus.CONFLICT, "There is nothing to approve.", "NOTHING_TO_APPROVE"));
         RequestContext ctx = RequestContext.current();
-        ApprovalRules.requireApprover(current.getApproverRole(), current.getRequestedByMembershipId(), ctx.membershipId(), ctx.role());
+        boolean own = ctx.membershipId() != null && ctx.membershipId().equals(current.getRequestedByMembershipId());
+        boolean nobodyElse = own && branchIds != null && !otherApprover(current, ctx.membershipId(), branchIds, sectorCodes);
+        ApprovalRules.requireApprover(current.getApproverRole(), current.getRequestedByMembershipId(), ctx.membershipId(), ctx.role(),
+                nobodyElse);
+        if (nobodyElse && approve) {
+            String self = "Approved by the requester: nobody else can approve this step.";
+            n = n == null ? self : ApprovalRules.note(self + " " + n);
+        }
         OffsetDateTime now = AppTime.now();
         current.setStatus(approve ? Approval.Status.APPROVED : Approval.Status.REJECTED);
         current.setDecidedByMembershipId(ctx.membershipId());
@@ -245,6 +264,22 @@ public class ApprovalService {
     }
 
     // ---- helpers
+
+    /** Whether an active member other than {@code me} could decide this step for these branches and sectors. */
+    private boolean otherApprover(Approval step, UUID me, Collection<UUID> branchIds, Collection<String> sectorCodes) {
+        List<UUID> others = access.recipients(step.getOrganisationId(), APPROVE_PERMISSION.get(step.getSubjectType()), branchIds,
+                sectorCodes, List.of()).stream().map(AccessService.Recipient::membershipId).filter(id -> !id.equals(me)).toList();
+        if (others.isEmpty()) return false;
+        if (step.getApproverRole() == null) return true;
+        Long n = cs.sql("""
+                        SELECT count(*) FROM membership WHERE organisation_id = :org AND id IN (:ids)
+                        AND role_code IN (:role, 'OWNER')""")
+                .param("org", step.getOrganisationId())
+                .param("ids", others)
+                .param("role", step.getApproverRole())
+                .scalar(Long.class);
+        return n != null && n > 0;
+    }
 
     private List<Approval> steps(ApprovalRule.Subject subject, UUID subjectId) {
         return Approval.query(cs.getEm()).where(Approval._subjectType, subject).andWhere(Approval._subjectId, subjectId)

@@ -141,6 +141,21 @@ public class Mailer {
                 .send());
     }
 
+    /**
+     * A check-out past its due date, to the member holding the asset and those who manage custody at its branch.
+     * {@code what} names the asset, e.g. "Laptop (ICT-0042), checked out to Ama Mensah, due on 2 Dec 2026".
+     */
+    public void sendCheckoutOverdue(String to, String fullName, String what, UUID assetId) {
+        String link = appUrl + "/assets/" + assetId;
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("Overdue: " + what.split(",")[0])
+                .textContent("Hello " + name + ",\n\nThis check-out is overdue: " + what + ".\n\n"
+                        + "Check the asset in, or agree a new date and check it out again: " + link)
+                .send());
+    }
+
     /** Sends on a small background pool: no request waits for the mail server. */
     private static final java.util.concurrent.ExecutorService SENDER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "mail-sender");

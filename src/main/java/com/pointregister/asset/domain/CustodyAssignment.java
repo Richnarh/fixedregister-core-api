@@ -70,6 +70,18 @@ public class CustodyAssignment extends OrganisationRecord {
     @Column(name = "returned_by_membership_id")
     private UUID returnedByMembershipId;
 
+    /** When the overdue reminder went out; at most one per check-out. */
+    @Column(name = "overdue_alerted_at")
+    private java.time.OffsetDateTime overdueAlertedAt;
+
+    public java.time.OffsetDateTime getOverdueAlertedAt() {
+        return overdueAlertedAt;
+    }
+
+    public void setOverdueAlertedAt(java.time.OffsetDateTime overdueAlertedAt) {
+        this.overdueAlertedAt = overdueAlertedAt;
+    }
+
     public UUID getAssetId() {
         return assetId;
     }
