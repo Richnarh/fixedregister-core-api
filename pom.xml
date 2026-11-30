@@ -101,6 +101,23 @@
 			<version>3.0.8</version>
 		</dependency>
 		<dependency>
+			<!-- The PDF reports: designs in src/main/resources/reports (*.jrxml, compiled to *.jasper by ReportDesignTool) -->
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports</artifactId>
+			<version>7.0.1</version>
+		</dependency>
+		<dependency>
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports-pdf</artifactId>
+			<version>7.0.1</version>
+		</dependency>
+		<dependency>
+			<!-- DejaVu fonts, embedded in the PDFs: the cedi sign and accented names print -->
+			<groupId>net.sf.jasperreports</groupId>
+			<artifactId>jasperreports-fonts</artifactId>
+			<version>7.0.1</version>
+		</dependency>
+		<dependency>
 			<groupId>com.google.zxing</groupId>
 			<artifactId>core</artifactId>
 			<version>3.5.3</version>

@@ -125,9 +125,7 @@ public class ReportService {
         List<InventoryService.InventoryAsset> assets = inventory.assetList(filter, p.asAt(), MAX_ASSETS);
         boolean missing = p.statuses() != null && p.statuses().equals(List.of("MISSING"));
         Map<UUID, OffsetDateTime> since = missing ? missingSince(assets.stream().map(InventoryService.InventoryAsset::id).toList()) : Map.of();
-        TableBuilder t = new TableBuilder("Assets").text("Code", 12).text("Name", 24).text("Sector", 10).text("Category", 16)
-                .text("Branch", 16).text("Location", 16).text("Custodian", 16).text("Status", 11).text("Condition", 9)
-                .text("Acquired", 10).number("Cost", 12).text("Cur.", 5).text(missing ? "Missing since" : "Where now", 20);
+        TableBuilder t = new TableBuilder("Assets", missing ? ReportLayouts.MISSING : ReportLayouts.REGISTER);
         for (InventoryService.InventoryAsset a : assets) {
             t.row(a.code(), a.name(), a.sectorCode(), a.categoryName(), a.branchName(), a.locationName(), a.custodianName(),
                     label(a.status()), label(a.condition()), a.acquisitionDate(), a.cost(), a.currency(),
@@ -172,8 +170,7 @@ public class ReportService {
     private static final List<String> STATUSES = List.of("IN_USE", "IN_STORE", "UNDER_REPAIR", "MISSING", "IN_TRANSIT", "WITH_THIRD_PARTY");
 
     static ReportDocument.Table linesTable(String header, InventoryService.Inventory inv) {
-        TableBuilder t = new TableBuilder("Inventory").text(header, 30).number("Own", 8).number("Total", 8).text("Cost (total)", 22);
-        for (String s : STATUSES) t.number(label(s), 9);
+        TableBuilder t = new TableBuilder("Inventory", ReportLayouts.LINES).header(0, header);
         for (InventoryService.Line line : inv.lines()) {
             List<Object> cells = new ArrayList<>();
             cells.add(line.name());
@@ -194,8 +191,7 @@ public class ReportService {
         // the location level counts that branch only: its assets list the same
         List<InventoryService.InventoryAsset> assets = inventory.assetList(new InventoryService.AssetFilter(p.branchId(), p.locationId(),
                 null, null, null, p.sector(), null, null, true), p.asAt(), MAX_ASSETS);
-        TableBuilder t = new TableBuilder("Assets").text("Location", 22).text("Code", 12).text("Name", 26).text("Category", 16)
-                .text("Custodian", 16).text("Status", 11).text("Condition", 9).number("Cost", 12).text("Cur.", 5);
+        TableBuilder t = new TableBuilder("Assets", ReportLayouts.LOCATION_ASSETS);
         assets.stream().sorted(Comparator.comparing((InventoryService.InventoryAsset a) -> Objects.requireNonNullElse(a.locationName(), "~"))
                 .thenComparing(a -> Objects.requireNonNullElse(a.code(), ""))).forEach(a -> t.row(
                 Objects.requireNonNullElse(a.locationName(), "No location"), a.code(), a.name(), a.categoryName(), a.custodianName(),
@@ -209,8 +205,7 @@ public class ReportService {
         InventoryService.Inventory inv = inventory.inventory(InventoryRules.Level.CUSTODIAN, null, p.branchId(), p.sector(), p.asAt());
         List<InventoryService.InventoryAsset> assets = inventory.assetList(new InventoryService.AssetFilter(p.branchId(), null, null,
                 null, null, p.sector(), null, null), p.asAt(), MAX_ASSETS).stream().filter(a -> a.custodianMembershipId() != null).toList();
-        TableBuilder t = new TableBuilder("Held assets").text("Custodian", 20).text("Code", 12).text("Name", 26).text("Category", 16)
-                .text("Branch", 16).text("Status", 11).text("Condition", 9).number("Cost", 12).text("Cur.", 5);
+        TableBuilder t = new TableBuilder("Held assets", ReportLayouts.CUSTODIAN_ASSETS);
         assets.stream().sorted(Comparator.comparing((InventoryService.InventoryAsset a) -> Objects.requireNonNullElse(a.custodianName(), ""))
                 .thenComparing(a -> Objects.requireNonNullElse(a.code(), ""))).forEach(a -> t.row(a.custodianName(), a.code(), a.name(),
                 a.categoryName(), a.branchName(), label(a.status()), label(a.condition()), a.cost(), a.currency()));
@@ -225,14 +220,13 @@ public class ReportService {
         if (p.id() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the stock-take.", "STOCKTAKE_REQUIRED");
         StocktakeService.StocktakeView s = stocktakes.get(p.id());
         StocktakeService.Variance v = stocktakes.variance(p.id());
-        TableBuilder summary = new TableBuilder("Result").text("Result", 20).number("Assets", 10).text("Cost", 30);
+        TableBuilder summary = new TableBuilder("Result", ReportLayouts.STOCKTAKE_RESULT);
         v.counts().forEach((result, n) -> summary.row(label(result.name()), n, money(v.cost().getOrDefault(result, Map.of()))));
-        TableBuilder lines = new TableBuilder("Lines").text("Code", 12).text("Name", 26).text("Category", 16).text("Result", 14)
-                .text("Expected", 8).text("First scanned", 14).text("Resolution", 14).text("Note", 26);
+        TableBuilder lines = new TableBuilder("Lines", ReportLayouts.STOCKTAKE_LINES);
         all(page -> stocktakes.lines(p.id(), page, null, false)).forEach(l -> lines.row(l.assetCode(), l.assetName(), l.categoryName(),
                 label(l.result().name()), l.expected(), l.firstScannedAt(), l.resolution() == null ? null : label(l.resolution().name()),
                 l.resolutionNote()));
-        TableBuilder unknown = new TableBuilder("Unknown codes").text("Code scanned", 30);
+        TableBuilder unknown = new TableBuilder("Unknown codes", ReportLayouts.STOCKTAKE_UNKNOWN);
         v.unknownCodes().forEach(unknown::row);
         List<Fact> facts = List.of(new Fact("Stock-take", s.number() + " " + Objects.requireNonNullElse(s.name(), "")),
                 new Fact("Branch", Objects.requireNonNullElse(s.branchName(), "")), new Fact("Status", label(s.status().name())),
@@ -254,9 +248,7 @@ public class ReportService {
         MovementFilter filter = new MovementFilter(null, statuses, true, p.branchId(), null, null, null, null, p.from(), p.to(),
                 null, null, null, null);
         List<MovementService.MovementSummaryView> rows = all(page -> movements.list(filter, page, null, true));
-        TableBuilder t = new TableBuilder("Movements").text("Number", 14).text("Type", 14).text("Status", 12).text("From", 16)
-                .text("To", 18).text("Requested", 12).text("Dispatched", 12).text("Expected", 10).number("Assets", 7)
-                .number("Exceptions", 8).number("Value", 12).text("Cur.", 5).text("Overdue", 7);
+        TableBuilder t = new TableBuilder("Movements", ReportLayouts.MOVEMENT_LIST);
         for (MovementService.MovementSummaryView m : rows) {
             t.row(m.number(), label(m.type().name()), label(m.status().name()), m.fromBranchName(),
                     m.thirdPartyName() != null ? m.thirdPartyName() : m.toBranchName(), m.requestedAt(), m.dispatchedAt(),
@@ -264,7 +256,7 @@ public class ReportService {
         }
         MovementOverview.Overview o = overview.overview(p.branchId() == null ? "organisation" : "branch", p.branchId(), p.asAt());
         MovementOverview.Totals tot = o.totals();
-        TableBuilder totals = new TableBuilder("Totals").text("Figure", 30).number("Assets", 10).number("Value", 14);
+        TableBuilder totals = new TableBuilder("Totals", ReportLayouts.MOVEMENT_TOTALS);
         totals.row("Away from their location", tot.away().assets(), tot.away().value());
         totals.row("In transit", tot.inTransit().assets(), tot.inTransit().value());
         totals.row("Held by third parties", tot.withThirdParties().assets(), tot.withThirdParties().value());
@@ -274,22 +266,19 @@ public class ReportService {
         totals.row("Expected today", tot.expectedToday(), null);
         totals.row("Short or damaged this month", tot.shortOrDamagedThisMonth(), null);
         totals.row("Open exceptions", tot.openExceptions(), null);
-        TableBuilder routes = new TableBuilder("Routes").text("From", 20).text("To", 20).number("Movements", 10).number("Assets", 10)
-                .number("Avg days in transit", 12);
+        TableBuilder routes = new TableBuilder("Routes", ReportLayouts.MOVEMENT_ROUTES);
         o.byRoute().forEach(r -> routes.row(r.fromBranchName(), r.toBranchName(), r.movements(), r.assets(), r.averageDaysInTransit()));
-        TableBuilder byBranch = new TableBuilder("By branch").text("Branch", 30).number("Away (own)", 10).number("Away (with below)", 12)
-                .number("Value (with below)", 14);
+        TableBuilder byBranch = new TableBuilder("By branch", ReportLayouts.MOVEMENT_BRANCHES);
         o.byBranch().forEach(b -> byBranch.rowAt(Math.max(0, b.depth() - 1), b.name(), b.own().assets(), b.rolledUp().assets(),
                 b.rolledUp().value()));
-        TableBuilder byAge = new TableBuilder("By age").text("Days away", 14).number("Movements", 10);
+        TableBuilder byAge = new TableBuilder("By age", ReportLayouts.MOVEMENT_AGE);
         o.byAge().forEach(a -> byAge.row(a.band(), a.movements()));
-        TableBuilder overdue = new TableBuilder("Top overdue").text("Number", 14).text("Type", 14).text("From", 18).text("To", 18)
-                .text("Expected", 10).number("Days away", 8).number("Value", 12);
+        TableBuilder overdue = new TableBuilder("Top overdue", ReportLayouts.MOVEMENT_OVERDUE);
         o.topOverdue().forEach(m -> overdue.row(m.number(), label(m.type().name()), m.fromBranchName(),
                 m.thirdPartyName() != null ? m.thirdPartyName() : m.toBranchName(), m.expectedOn(), m.daysAway(), m.totalValue()));
-        TableBuilder parties = new TableBuilder("Third parties").text("Third party", 30).number("Assets", 10).number("Value", 14);
+        TableBuilder parties = new TableBuilder("Third parties", ReportLayouts.MOVEMENT_PARTIES);
         o.topThirdParties().forEach(tp -> parties.row(tp.name(), tp.assets(), tp.value()));
-        TableBuilder trend = new TableBuilder("Weekly trend").text("Week from", 12).number("Started", 10).number("Completed", 10);
+        TableBuilder trend = new TableBuilder("Weekly trend", ReportLayouts.MOVEMENT_TREND);
         o.trend().forEach(w -> trend.row(w.weekStarting(), w.started(), w.completed()));
         // movements are not narrowed by sector (a movement carries assets of several): the report does not claim one
         List<Fact> facts = new ArrayList<>(scopeFacts(new Params(p.asAt(), p.from(), p.to(), p.branchId(), null, null, null, null, null)));
@@ -341,8 +330,7 @@ public class ReportService {
     }
 
     private ReportDocument exitsReport(LocalDate from, LocalDate to) {
-        TableBuilder t = new TableBuilder("Exits").text("Number", 12).text("Code", 12).text("Asset", 22).text("Type", 14)
-                .text("Status", 14).text("Date", 10).number("Proceeds", 12).number("Book value", 12).text("Cur.", 5).text("Reason", 24);
+        TableBuilder t = new TableBuilder("Exits", ReportLayouts.EXITS);
         all(page -> exits.list(page, null, null)).stream()
                 .filter(x -> within(x.exitDate() != null ? x.exitDate() : x.createdAt().toLocalDate(), from, to))
                 .forEach(x -> t.row(x.number(), x.assetCode(), x.assetName(), label(x.type().name()), label(x.status().name()),
@@ -351,8 +339,7 @@ public class ReportService {
     }
 
     private ReportDocument damageReport(LocalDate from, LocalDate to) {
-        TableBuilder t = new TableBuilder("Damage").text("Code", 12).text("Asset", 22).text("Occurred", 10).text("Cause", 14)
-                .text("Severity", 12).text("Status", 10).number("Estimate", 12).text("Cur.", 5).text("Resolution", 14).text("Description", 28);
+        TableBuilder t = new TableBuilder("Damage", ReportLayouts.DAMAGE);
         all(page -> condition.list(page, null, true, null)).stream()
                 .filter(d -> within(d.occurredOn() != null ? d.occurredOn() : d.createdAt().toLocalDate(), from, to))
                 .forEach(d -> t.row(d.assetCode(), d.assetName(), d.occurredOn(), label(d.cause().name()), label(d.severity().name()),
@@ -362,9 +349,7 @@ public class ReportService {
     }
 
     private ReportDocument stocktakesReport(LocalDate from, LocalDate to) {
-        TableBuilder t = new TableBuilder("Stock-takes").text("Number", 12).text("Name", 22).text("Branch", 18).text("Status", 12)
-                .text("Started", 14).text("Closed", 14).number("Found", 8).number("Wrong location", 8).number("Unexpected", 8)
-                .number("Missing", 8);
+        TableBuilder t = new TableBuilder("Stock-takes", ReportLayouts.STOCKTAKES);
         all(page -> stocktakes.list(page, null, null)).stream()
                 .filter(s -> s.startedAt() != null && within(s.startedAt().toLocalDate(), from, to))
                 .forEach(s -> t.row(s.number(), s.name(), s.branchName(), label(s.status().name()), s.startedAt(), s.closedAt(),

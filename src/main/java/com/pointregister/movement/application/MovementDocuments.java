@@ -8,6 +8,9 @@ import com.pointregister.movement.domain.Movement;
 import com.pointregister.movement.domain.MovementRules;
 import com.pointregister.organisation.api.OrganisationDTO;
 import com.pointregister.organisation.application.OrganisationService;
+import com.pointregister.report.application.JasperPdf;
+import com.pointregister.report.application.ReportDocument;
+import com.pointregister.report.application.ReportLayouts;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -74,18 +77,19 @@ public class MovementDocuments {
         }
         MovementView v = movements.view(m);
         OrganisationDTO org = organisations.current();
-        List<String[]> facts = facts(v);
-        List<String[]> rows = new ArrayList<>();
+        ReportDocument.TableBuilder rows = new ReportDocument.TableBuilder("Assets leaving", ReportLayouts.GATE_PASS);
         int n = 1;
         for (ItemView i : v.items()) {
             if (i.status() == com.pointregister.movement.domain.MovementItem.Status.RECEIVED) continue;
-            rows.add(new String[]{String.valueOf(n++), nz(i.code()), nz(i.name()), nz(i.categoryName()), nz(i.conditionAtDispatch())});
+            rows.row(n++, i.code(), i.name(), i.categoryName(), label(i.conditionAtDispatch()));
         }
-        MovementPdf.Document d = new MovementPdf.Document("Gate pass", org.getName(), m.getNumber(), facts,
-                new String[]{"#", "Code", "Asset", "Category", "Condition"}, new float[]{4, 14, 40, 26, 14}, rows,
-                webUrl + "/movements/" + m.getId() + "/gate?o=" + org.getCode(),
-                List.of("Released by", "Security"), "Scan the code to check the assets against movement " + m.getNumber());
-        return new Pdf("gate-pass-" + m.getNumber() + ".pdf", MovementPdf.render(d));
+        List<ReportDocument.Fact> facts = new ArrayList<>();
+        facts.add(new ReportDocument.Fact("Movement", m.getNumber()));
+        facts.addAll(facts(v));
+        facts.add(new ReportDocument.Fact("Check", "Scan the QR code to check the assets against this movement."));
+        ReportDocument d = new ReportDocument("Gate pass " + m.getNumber(), org.getName(), facts, List.of(rows.build()), null,
+                webUrl + "/movements/" + m.getId() + "/gate?o=" + org.getCode(), true, List.of("Released by", "Security"));
+        return new Pdf("gate-pass-" + m.getNumber() + ".pdf", JasperPdf.render(d));
     }
 
     /** The transfer note: the movement, its assets with value and condition out and in, and signature lines. */
@@ -93,46 +97,56 @@ public class MovementDocuments {
         Movement m = movements.visible(id);
         MovementView v = movements.view(m);
         OrganisationDTO org = organisations.current();
-        List<String[]> rows = new ArrayList<>();
+        ReportDocument.TableBuilder rows = new ReportDocument.TableBuilder("Assets", ReportLayouts.TRANSFER_NOTE);
         int n = 1;
         for (ItemView i : v.items()) {
             String state = i.difference() != null ? i.difference().name().toLowerCase()
                     + (i.resolution() != null ? ", " + i.resolution().name().toLowerCase().replace('_', ' ') : "")
                     : i.status().name().toLowerCase();
-            rows.add(new String[]{String.valueOf(n++), nz(i.code()), nz(i.name()), money(i.value(), v.movement().currency()),
-                    nz(i.conditionAtDispatch()), nz(i.conditionAtReceipt()), state});
+            rows.row(n++, i.code(), i.name(), i.value(), label(i.conditionAtDispatch()), label(i.conditionAtReceipt()), label(state));
         }
         String title = m.getType() == Movement.Type.THIRD_PARTY ? "Hand-over note" : m.getType() == Movement.Type.DISPOSAL
                 ? "Disposal note" : "Transfer note";
         List<String> signatures = m.getType() == Movement.Type.THIRD_PARTY
                 ? List.of("Handed over by", "Received by (third party)", "Returned to")
                 : List.of("Dispatched by", "Carrier / driver", "Received by");
-        MovementPdf.Document d = new MovementPdf.Document(title, org.getName(), m.getNumber(), facts(v),
-                new String[]{"#", "Code", "Asset", "Value", "Out", "In", "Status"}, new float[]{4, 14, 32, 14, 10, 10, 16}, rows,
-                null, signatures, title + " " + m.getNumber() + " · " + org.getName());
-        return new Pdf(title.toLowerCase().replace(' ', '-') + "-" + m.getNumber() + ".pdf", MovementPdf.render(d));
+        List<ReportDocument.Fact> facts = new ArrayList<>();
+        facts.add(new ReportDocument.Fact("Movement", m.getNumber()));
+        facts.addAll(facts(v));
+        ReportDocument d = new ReportDocument(title + " " + m.getNumber(), org.getName(), facts, List.of(rows.build()), null, null,
+                true, signatures);
+        return new Pdf(title.toLowerCase().replace(' ', '-') + "-" + m.getNumber() + ".pdf", JasperPdf.render(d));
     }
 
-    private static List<String[]> facts(MovementView v) {
+    private static List<ReportDocument.Fact> facts(MovementView v) {
         var s = v.movement();
-        List<String[]> f = new ArrayList<>();
-        f.add(new String[]{"TYPE", s.type().name().replace('_', ' ').toLowerCase()});
-        f.add(new String[]{"STATUS", MovementRules.label(s.status())});
-        f.add(new String[]{"FROM", nz(s.fromBranchName())});
+        List<ReportDocument.Fact> f = new ArrayList<>();
+        f.add(new ReportDocument.Fact("Type", label(s.type().name())));
+        f.add(new ReportDocument.Fact("Status", label(s.status().name())));
+        f.add(new ReportDocument.Fact("From", nz(s.fromBranchName())));
         String to = s.type() == Movement.Type.THIRD_PARTY || s.type() == Movement.Type.DISPOSAL
                 ? nz(s.thirdPartyName()) : nz(s.toBranchName());
-        f.add(new String[]{"TO", to});
-        if (s.purpose() != null) f.add(new String[]{"PURPOSE", s.purpose().name().replace('_', ' ').toLowerCase()});
-        if (s.reference() != null) f.add(new String[]{"REFERENCE", s.reference()});
-        f.add(new String[]{"REQUESTED", s.requestedAt() == null ? "" : DATE.format(s.requestedAt()) + " by " + nz(v.requestedBy())});
-        if (s.dispatchedAt() != null) f.add(new String[]{"DISPATCHED", DATE.format(s.dispatchedAt())});
-        if (s.expectedOn() != null) f.add(new String[]{s.type() == Movement.Type.THIRD_PARTY ? "RETURN BY" : "EXPECTED", DATE.format(s.expectedOn())});
-        if (v.carrier() != null) f.add(new String[]{"CARRIER", v.carrier()});
-        if (v.vehicleRegistration() != null) f.add(new String[]{"VEHICLE", v.vehicleRegistration()});
-        if (v.waybillNumber() != null) f.add(new String[]{"WAYBILL", v.waybillNumber()});
-        f.add(new String[]{"TOTAL VALUE", money(s.totalValue(), s.currency())});
-        if (v.agreedCharges() != null) f.add(new String[]{"AGREED CHARGES", money(v.agreedCharges(), s.currency())});
+        f.add(new ReportDocument.Fact("To", to));
+        if (s.purpose() != null) f.add(new ReportDocument.Fact("Purpose", label(s.purpose().name())));
+        if (s.reference() != null) f.add(new ReportDocument.Fact("Reference", s.reference()));
+        f.add(new ReportDocument.Fact("Requested", s.requestedAt() == null ? "" : DATE.format(s.requestedAt()) + " by " + nz(v.requestedBy())));
+        if (s.dispatchedAt() != null) f.add(new ReportDocument.Fact("Dispatched", DATE.format(s.dispatchedAt())
+                + (v.dispatchedBy() == null ? "" : " by " + v.dispatchedBy())));
+        if (s.expectedOn() != null) f.add(new ReportDocument.Fact(s.type() == Movement.Type.THIRD_PARTY ? "Return by" : "Expected",
+                DATE.format(s.expectedOn())));
+        if (v.carrier() != null) f.add(new ReportDocument.Fact("Carrier", v.carrier()));
+        if (v.vehicleRegistration() != null) f.add(new ReportDocument.Fact("Vehicle", v.vehicleRegistration()));
+        if (v.waybillNumber() != null) f.add(new ReportDocument.Fact("Waybill", v.waybillNumber()));
+        f.add(new ReportDocument.Fact("Total value", money(s.totalValue(), s.currency())));
+        if (v.agreedCharges() != null) f.add(new ReportDocument.Fact("Agreed charges", money(v.agreedCharges(), s.currency())));
         return f;
+    }
+
+    /** IN_TRANSIT and in_transit both read "In transit". */
+    private static String label(String code) {
+        if (code == null || code.isEmpty()) return code;
+        String s = code.replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
+        return Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
     private static String money(BigDecimal value, String currency) {

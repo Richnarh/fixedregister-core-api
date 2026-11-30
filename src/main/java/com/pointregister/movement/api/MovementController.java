@@ -221,22 +221,23 @@ public class MovementController {
     @GetMapping(value = "/{id}/gate-pass", produces = MediaType.APPLICATION_PDF_VALUE)
     @PreAuthorize("@access.can('MOVEMENT_VIEW')")
     @Operation(summary = "The gate pass (PDF): the assets leaving and a QR code security scans to check the movement")
-    public ResponseEntity<byte[]> gatePass(@PathVariable UUID id) {
-        MovementDocuments.Pdf pdf = documents.gatePass(id);
-        return pdf(pdf);
+    public ResponseEntity<byte[]> gatePass(@PathVariable UUID id, @RequestParam(required = false) @Nullable String disposition) {
+        return pdf(documents.gatePass(id), disposition);
     }
 
     @GetMapping(value = "/{id}/transfer-note", produces = MediaType.APPLICATION_PDF_VALUE)
     @PreAuthorize("@access.can('MOVEMENT_VIEW')")
     @Operation(summary = "The transfer note (PDF): the movement, its assets with condition out and in, and signature lines")
-    public ResponseEntity<byte[]> transferNote(@PathVariable UUID id) {
-        return pdf(documents.transferNote(id));
+    public ResponseEntity<byte[]> transferNote(@PathVariable UUID id, @RequestParam(required = false) @Nullable String disposition) {
+        return pdf(documents.transferNote(id), disposition);
     }
 
-    private static ResponseEntity<byte[]> pdf(MovementDocuments.Pdf pdf) {
+    /** Downloaded by default; {@code disposition=inline} shows it in a preview pane. */
+    private static ResponseEntity<byte[]> pdf(MovementDocuments.Pdf pdf, @Nullable String disposition) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_PDF);
-        headers.setContentDisposition(ContentDisposition.inline().filename(pdf.fileName()).build());
+        headers.setContentDisposition(("inline".equalsIgnoreCase(disposition) ? ContentDisposition.inline() : ContentDisposition.attachment())
+                .filename(pdf.fileName()).build());
         headers.setCacheControl("no-store");
         return new ResponseEntity<>(pdf.bytes(), headers, HttpStatus.OK);
     }

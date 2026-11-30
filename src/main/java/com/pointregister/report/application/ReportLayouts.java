@@ -1,0 +1,123 @@
+package com.pointregister.report.application;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Every table a report prints, defined once: its columns (header, relative width, numbers aligned right) and the page
+ * it sits on. The reports build their tables from these ({@link ReportDocument.TableBuilder}), and
+ * {@link ReportDesigns} turns each into a JasperReports section design in the house style, so the PDF and the Excel
+ * workbook always have the same columns. Change a layout, then run {@code ReportDesignTool} to rebuild the designs.
+ */
+public final class ReportLayouts {
+
+    /** A column: its default header (a report may name it differently), its relative width, numbers aligned right. */
+    public record Col(String header, float width, boolean numeric) {
+    }
+
+    /** A table layout: its design's name ({@code section_<id>}), its columns, and whether it sits on a portrait page. */
+    public record Layout(String id, boolean portrait, List<Col> columns) {
+        public String design() {
+            return "section_" + id;
+        }
+    }
+
+    private static final Map<String, Layout> ALL = new LinkedHashMap<>();
+
+    private static Layout landscape(String id, Col... cols) {
+        Layout l = new Layout(id, false, List.of(cols));
+        if (ALL.put(id, l) != null) throw new IllegalStateException("Two layouts called " + id);
+        return l;
+    }
+
+    private static Layout portrait(String id, Col... cols) {
+        Layout l = new Layout(id, true, List.of(cols));
+        if (ALL.put(id, l) != null) throw new IllegalStateException("Two layouts called " + id);
+        return l;
+    }
+
+    private static Col t(String header, float width) {
+        return new Col(header, width, false);
+    }
+
+    private static Col n(String header, float width) {
+        return new Col(header, width, true);
+    }
+
+    // ---- registers
+
+    public static final Layout REGISTER = landscape("register", t("Code", 15), t("Name", 21), t("Sector", 13), t("Category", 15),
+            t("Branch", 13), t("Location", 13), t("Custodian", 13), t("Status", 11), t("Condition", 11), t("Acquired", 13),
+            n("Cost", 13), t("Cur.", 6), t("Where now", 19));
+    public static final Layout MISSING = landscape("missing", t("Code", 15), t("Name", 21), t("Sector", 13), t("Category", 15),
+            t("Branch", 13), t("Location", 13), t("Custodian", 13), t("Status", 11), t("Condition", 11), t("Acquired", 13),
+            n("Cost", 13), t("Cur.", 6), t("Missing since", 19));
+
+    // ---- inventory lines (the first header names the level: Branch, Location, Custodian ...)
+
+    public static final Layout LINES = landscape("lines", t("Line", 30), n("Own", 8), n("Total", 8), t("Cost (total)", 22),
+            n("In use", 9), n("In store", 9), n("Under repair", 9), n("Missing", 9), n("In transit", 9), n("With third party", 9));
+    public static final Layout LOCATION_ASSETS = landscape("location_assets", t("Location", 20), t("Code", 15), t("Name", 24),
+            t("Category", 15), t("Custodian", 15), t("Status", 11), t("Condition", 11), n("Cost", 13), t("Cur.", 6));
+    public static final Layout CUSTODIAN_ASSETS = landscape("custodian_assets", t("Custodian", 18), t("Code", 15), t("Name", 24),
+            t("Category", 15), t("Branch", 15), t("Status", 11), t("Condition", 11), n("Cost", 13), t("Cur.", 6));
+
+    // ---- stock-take
+
+    public static final Layout STOCKTAKE_RESULT = landscape("stocktake_result", t("Result", 20), n("Assets", 10), t("Cost", 30));
+    public static final Layout STOCKTAKE_LINES = landscape("stocktake_lines", t("Code", 15), t("Name", 24), t("Category", 15),
+            t("Result", 14), t("Expected", 9), t("First scanned", 15), t("Resolution", 14), t("Note", 24));
+    public static final Layout STOCKTAKE_UNKNOWN = landscape("stocktake_unknown", t("Code scanned", 30));
+
+    // ---- movements (the overview's export)
+
+    public static final Layout MOVEMENT_TOTALS = landscape("movement_totals", t("Figure", 30), n("Assets", 10), n("Value", 14));
+    public static final Layout MOVEMENT_LIST = landscape("movement_list", t("Number", 15), t("Type", 14), t("Status", 13),
+            t("From", 16), t("To", 18), t("Requested", 15), t("Dispatched", 15), t("Expected", 13), n("Assets", 8),
+            n("Exceptions", 11), n("Value", 13), t("Cur.", 6), t("Overdue", 9));
+    public static final Layout MOVEMENT_BRANCHES = landscape("movement_branches", t("Branch", 30), n("Away (own)", 10),
+            n("Away (with below)", 12), n("Value (with below)", 14));
+    public static final Layout MOVEMENT_ROUTES = landscape("movement_routes", t("From", 20), t("To", 20), n("Movements", 10),
+            n("Assets", 10), n("Avg days in transit", 12));
+    public static final Layout MOVEMENT_AGE = landscape("movement_age", t("Days away", 14), n("Movements", 10));
+    public static final Layout MOVEMENT_OVERDUE = landscape("movement_overdue", t("Number", 15), t("Type", 14), t("From", 18),
+            t("To", 18), t("Expected", 11), n("Days away", 10), n("Value", 13));
+    public static final Layout MOVEMENT_PARTIES = landscape("movement_parties", t("Third party", 30), n("Assets", 10), n("Value", 14));
+    public static final Layout MOVEMENT_TREND = landscape("movement_trend", t("Week from", 12), n("Started", 10), n("Completed", 10));
+
+    // ---- the audit pack's own sheets (Excel only, but kept here so they can be printed too)
+
+    public static final Layout EXITS = landscape("exits", t("Number", 14), t("Code", 15), t("Asset", 20), t("Type", 14),
+            t("Status", 15), t("Date", 11), n("Proceeds", 12), n("Book value", 12), t("Cur.", 6), t("Reason", 22));
+    public static final Layout DAMAGE = landscape("damage", t("Code", 15), t("Asset", 20), t("Occurred", 11), t("Cause", 14),
+            t("Severity", 12), t("Status", 10), n("Estimate", 12), t("Cur.", 6), t("Resolution", 14), t("Description", 26));
+    public static final Layout STOCKTAKES = landscape("stocktakes", t("Number", 14), t("Name", 22), t("Branch", 18), t("Status", 12),
+            t("Started", 15), t("Closed", 15), n("Found", 9), n("Wrong location", 11), n("Unexpected", 11), n("Missing", 9));
+
+    // ---- the asset passport
+
+    public static final Layout PASSPORT_HISTORY = portrait("passport_history", t("#", 4), t("When", 16), t("Event", 20), t("By", 22),
+            t("Changes", 56));
+    public static final Layout PASSPORT_CUSTODY = portrait("passport_custody", t("Kind", 12), t("Out", 14), t("Due", 14),
+            t("Returned", 14), t("Condition out", 12), t("Condition back", 12), t("Acknowledged", 14));
+    public static final Layout PASSPORT_MOVEMENTS = portrait("passport_movements", t("Number", 14), t("Type", 14), t("Status", 12),
+            t("From", 18), t("To", 18), t("Requested", 14), t("Dispatched", 14));
+    public static final Layout PASSPORT_DAMAGE = portrait("passport_damage", t("Occurred", 10), t("Cause", 14), t("Severity", 12),
+            t("Status", 10), n("Estimate", 12), t("Resolution", 14), t("Description", 40));
+
+    // ---- movement documents
+
+    public static final Layout GATE_PASS = portrait("gate_pass", t("#", 4), t("Code", 14), t("Asset", 40), t("Category", 26),
+            t("Condition", 14));
+    public static final Layout TRANSFER_NOTE = portrait("transfer_note", t("#", 4), t("Code", 14), t("Asset", 32), n("Value", 14),
+            t("Out", 10), t("In", 10), t("Status", 16));
+
+    private ReportLayouts() {
+    }
+
+    /** Every layout, in the order defined. */
+    public static List<Layout> all() {
+        return List.copyOf(ALL.values());
+    }
+}

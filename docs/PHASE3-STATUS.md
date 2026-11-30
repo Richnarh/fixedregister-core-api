@@ -344,3 +344,28 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
 - Not yet: the audit pack's exits, damage and stock-take sheets read every page of those lists and filter the period
   in memory, and do not narrow by branch or sector (their list services take no period or branch). A ZIP is stored in
   one piece, hence the 200 MB limit.
+
+## The PDFs: JasperReports designs, watermark and preview
+
+- Done (at the user's request): every PDF the API prints is a JasperReports 7 design in one house style: the reports
+  (`/reports/{type}`), the asset passport, the gate pass and the transfer note.
+  - First page: a navy brand band, the organisation, the title, when it was made, the facts (as at, branch, sector
+    ...) and, where it applies, the asset's photo and a QR code. Later pages: a running header.
+  - Tables: navy headers repeated on every page, striped rows, numbers right-aligned; at most 5,000 rows a table in
+    the PDF, with a note saying how many were left out (the Excel workbook has them all).
+  - Every page: the organisation's name as a faint diagonal watermark; the footer "Point Register · organisation ·
+    made ..." and "Page x of y". Signature lines on the gate pass and transfer note.
+  - DejaVu fonts (jasperreports-fonts), embedded: accented names and the cedi sign print.
+- Done: `disposition=inline` on every PDF endpoint (`/reports/{type}`, `/assets/{id}/passport`,
+  `/movements/{id}/gate-pass`, `/movements/{id}/transfer-note`) shows it in a preview pane; without it the file
+  downloads (the gate pass and transfer note used to open inline by default). Excel stays `format=xlsx`.
+- How the designs are made: each table is defined once (`ReportLayouts`) and feeds both the Excel sheet and the PDF;
+  `ReportDesigns` turns the layouts into JasperReports designs; the developer tool `ReportDesignTool`
+  (`./mvnw test -Dtest=ReportDesignTool -Dpointregister.designReports=true`) writes them to
+  `src/main/resources/reports` as `.jrxml` (open them in Jaspersoft Studio) and compiles the `.jasper` the app loads.
+  The app never compiles a design (the JDK compiler cannot see Jasper's classes inside the Spring Boot jar).
+  `JasperPdfTest` fails while the committed designs are out of date.
+- Not in Jasper: label sheets (`/labels`), printed on exact label stock with PDFBox.
+- Tests: `JasperPdfTest` (designs current, every layout prints, a long register branded, watermarked, numbered, cut
+  short with its note, accents and the cedi sign, the gate pass's QR code and signatures, the watermark), plus the
+  report tests.

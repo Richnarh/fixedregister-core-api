@@ -68,23 +68,19 @@ public class PassportService {
                     : e.getValue().toString()));
         }
 
-        TableBuilder history = new TableBuilder("History").text("#", 4).text("When", 14).text("Event", 22).text("By", 22)
-                .text("Changes", 60);
+        TableBuilder history = new TableBuilder("History", ReportLayouts.PASSPORT_HISTORY);
         for (AssetService.EventView e : assets.events(assetId)) {
             history.row(e.seq(), e.occurredAt(), ReportService.label(e.type()), e.actorEmail(), changes(e));
         }
-        TableBuilder held = new TableBuilder("Custody").text("Kind", 12).text("Out", 14).text("Due", 14).text("Returned", 14)
-                .text("Condition out", 12).text("Condition back", 12).text("Acknowledged", 14);
+        TableBuilder held = new TableBuilder("Custody", ReportLayouts.PASSPORT_CUSTODY);
         custody.history(assetId).forEach(c -> held.row(ReportService.label(c.kind().name()), c.outAt(), c.dueAt(), c.returnedAt(),
                 c.outCondition() == null ? null : ReportService.label(c.outCondition().name()),
                 c.returnCondition() == null ? null : ReportService.label(c.returnCondition().name()), c.acknowledgedAt()));
-        TableBuilder moved = new TableBuilder("Movements").text("Number", 14).text("Type", 14).text("Status", 12).text("From", 18)
-                .text("To", 18).text("Requested", 14).text("Dispatched", 14);
+        TableBuilder moved = new TableBuilder("Movements", ReportLayouts.PASSPORT_MOVEMENTS);
         movements.forAsset(assetId).forEach(m -> moved.row(m.number(), ReportService.label(m.type().name()),
                 ReportService.label(m.status().name()), m.fromBranchName(), m.thirdPartyName() != null ? m.thirdPartyName() : m.toBranchName(),
                 m.requestedAt(), m.dispatchedAt()));
-        TableBuilder damage = new TableBuilder("Damage").text("Occurred", 10).text("Cause", 14).text("Severity", 12).text("Status", 10)
-                .number("Estimate", 12).text("Resolution", 14).text("Description", 40);
+        TableBuilder damage = new TableBuilder("Damage", ReportLayouts.PASSPORT_DAMAGE);
         condition.damageReports(assetId).forEach(d -> damage.row(d.occurredOn(), ReportService.label(d.cause().name()),
                 ReportService.label(d.severity().name()), ReportService.label(d.status().name()), d.costEstimate(),
                 d.resolution() == null ? null : ReportService.label(d.resolution().name()), d.description()));

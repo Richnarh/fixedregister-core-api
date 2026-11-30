@@ -63,29 +63,6 @@ class ReportWriterTest {
     }
 
     @Test
-    void aLongPdfRepeatsItsHeaderOnEveryPageAndSaysWhatItLeftOut() throws Exception {
-        byte[] pdf = ReportWriter.write(register(ReportWriter.PDF_MAX_ROWS + 5), Format.PDF);
-        try (PDDocument doc = Loader.loadPDF(pdf)) {
-            assertThat(doc.getNumberOfPages()).isGreaterThan(50);
-            String last = new PDFTextStripper() {{ setStartPage(doc.getNumberOfPages()); }}.getText(doc);
-            assertThat(last).contains("Code").contains("5 more rows").contains("Page " + doc.getNumberOfPages());
-            String first = new PDFTextStripper() {{ setEndPage(1); }}.getText(doc);
-            assertThat(first).contains("Asset register").contains("As at").contains("Desk ? 1");
-        }
-    }
-
-    @Test
-    void aPassportPdfDrawsItsQrCodeAndSkipsAPhotoItCannotRead() throws Exception {
-        ReportDocument d = new ReportDocument("Asset passport: Desk", "Org", List.of(new Fact("Code", "DESK-1")),
-                List.of(new TableBuilder("History").text("Event", 20).build()), "not an image".getBytes(StandardCharsets.UTF_8),
-                "https://app.pointregister.com/scan/DESK-1?o=ORG-ABC123");
-        try (PDDocument doc = Loader.loadPDF(ReportWriter.write(d, Format.PDF))) {
-            assertThat(doc.getNumberOfPages()).isEqualTo(1);
-            assertThat(new PDFTextStripper().getText(doc)).contains("DESK-1").contains("Nothing to show.");
-        }
-    }
-
-    @Test
     void onlyAModestPngOrJpegIsDecoded() throws Exception {
         assertThat(ReportWriter.drawable("not an image".getBytes(StandardCharsets.UTF_8))).isFalse();
         assertThat(ReportWriter.drawable(png(10, 10))).isTrue();

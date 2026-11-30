@@ -14,11 +14,16 @@ import java.util.Objects;
  * JPEG bytes) and a QR code at the top right of its first page (an asset's passport).
  */
 public record ReportDocument(String title, String organisation, List<Fact> facts, List<Table> tables, byte[] photo,
-                             String qrPayload) {
+                             String qrPayload, boolean portrait, List<String> signatures) {
 
-    /** A report without a photo or QR code. */
+    /** A landscape report without a photo, QR code or signatures. */
     public ReportDocument(String title, String organisation, List<Fact> facts, List<Table> tables) {
-        this(title, organisation, facts, tables, null, null);
+        this(title, organisation, facts, tables, null, null, false, List.of());
+    }
+
+    /** A portrait document with a photo and a QR code (the asset passport). */
+    public ReportDocument(String title, String organisation, List<Fact> facts, List<Table> tables, byte[] photo, String qrPayload) {
+        this(title, organisation, facts, tables, photo, qrPayload, true, List.of());
     }
 
     public record Fact(String label, String value) {
@@ -35,8 +40,12 @@ public record ReportDocument(String title, String organisation, List<Fact> facts
         }
     }
 
-    /** A table; {@code indent} per row (tree levels) indents its first cell, empty for none. */
-    public record Table(String name, List<Column> columns, List<List<Object>> rows, List<Integer> indent) {
+    /**
+     * A table; {@code indent} per row (tree levels) indents its first cell, empty for none. {@code layout} is the
+     * design it prints with in a PDF ({@link ReportLayouts}); null for a table only ever written to Excel.
+     */
+    public record Table(String name, List<Column> columns, List<List<Object>> rows, List<Integer> indent,
+                        ReportLayouts.Layout layout) {
         public Table {
             Objects.requireNonNull(name);
             columns = List.copyOf(columns);
@@ -57,6 +66,7 @@ public record ReportDocument(String title, String organisation, List<Fact> facts
     public ReportDocument {
         facts = List.copyOf(facts);
         tables = List.copyOf(tables);
+        signatures = signatures == null ? List.of() : List.copyOf(signatures);
     }
 
     /** Builds a table row by row. */
@@ -65,17 +75,35 @@ public record ReportDocument(String title, String organisation, List<Fact> facts
         private final List<Column> columns = new ArrayList<>();
         private final List<List<Object>> rows = new ArrayList<>();
         private final List<Integer> indent = new ArrayList<>();
+        private final ReportLayouts.Layout layout;
 
         public TableBuilder(String name) {
             this.name = name;
+            this.layout = null;
+        }
+
+        /** A table with the layout's columns and headers (rename a header with {@link #header}). */
+        public TableBuilder(String name, ReportLayouts.Layout layout) {
+            this.name = name;
+            this.layout = layout;
+            for (ReportLayouts.Col c : layout.columns()) columns.add(new Column(c.header(), c.width(), c.numeric()));
+        }
+
+        /** Renames column {@code index} (e.g. the first column of an inventory table: Branch, Location, Custodian). */
+        public TableBuilder header(int index, String header) {
+            Column c = columns.get(index);
+            columns.set(index, new Column(header, c.width(), c.numeric()));
+            return this;
         }
 
         public TableBuilder text(String header, float width) {
+            if (layout != null) throw new IllegalStateException("A table with a layout takes its columns from it");
             columns.add(Column.text(header, width));
             return this;
         }
 
         public TableBuilder number(String header, float width) {
+            if (layout != null) throw new IllegalStateException("A table with a layout takes its columns from it");
             columns.add(Column.number(header, width));
             return this;
         }
@@ -97,7 +125,7 @@ public record ReportDocument(String title, String organisation, List<Fact> facts
         }
 
         public Table build() {
-            return new Table(name, columns, rows, indent);
+            return new Table(name, columns, rows, indent, layout);
         }
     }
 

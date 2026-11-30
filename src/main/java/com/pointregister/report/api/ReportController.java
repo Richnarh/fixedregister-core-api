@@ -43,9 +43,11 @@ public class ReportController {
     @PreAuthorize("@access.can('REPORT_VIEW')")
     @Operation(summary = "A report as PDF (format=pdf, default) or Excel (format=xlsx): register, by-branch, by-location "
             + "(branchId or locationId), by-custodian, missing, stocktake (id), movements (from, to, status), inventory (level, id), "
-            + "audit-pack (from, to: a ZIP). Narrowed by branchId and sector; asAt a past day where it applies")
+            + "audit-pack (from, to: a ZIP). Narrowed by branchId and sector; asAt a past day where it applies. "
+            + "disposition=inline shows a PDF in a preview pane instead of downloading it")
     public ResponseEntity<byte[]> report(@PathVariable String type,
                                          @RequestParam(required = false) @Nullable String format,
+                                         @RequestParam(required = false) @Nullable String disposition,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate asAt,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
@@ -56,14 +58,14 @@ public class ReportController {
                                          @RequestParam(required = false) @Nullable String level,
                                          @RequestParam(required = false) @Nullable List<String> status) {
         ReportService.Params p = new ReportService.Params(asAt, from, to, branchId, locationId, id, sector, level, status);
-        return file(reports.report(ReportService.Type.of(type), p, format));
+        return file(reports.report(ReportService.Type.of(type), p, format), disposition);
     }
 
     @GetMapping("/assets/{id}/passport")
     @PreAuthorize("@access.can('ASSET_VIEW')")
     @Operation(summary = "The asset's passport (PDF): details, photo, QR code, its whole history, custody, movements and damage")
-    public ResponseEntity<byte[]> passport(@PathVariable UUID id) {
-        return file(passports.passport(id));
+    public ResponseEntity<byte[]> passport(@PathVariable UUID id, @RequestParam(required = false) @Nullable String disposition) {
+        return file(passports.passport(id), disposition);
     }
 
     @PostMapping("/exports")
@@ -99,10 +101,15 @@ public class ReportController {
         return ResponseEntity.ok(ApiResponse.success("Download link created", HttpStatus.OK, exports.downloadUrl(id)));
     }
 
-    private static ResponseEntity<byte[]> file(ReportService.File f) {
+    /**
+     * The file, to download ({@code attachment}, the default) or to show in a preview pane ({@code disposition=inline},
+     * for a PDF; a workbook or ZIP is always a download).
+     */
+    private static ResponseEntity<byte[]> file(ReportService.File f, String disposition) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType(f.contentType()));
-        headers.setContentDisposition(ContentDisposition.attachment().filename(f.fileName()).build());
+        boolean inline = "inline".equalsIgnoreCase(disposition) && MediaType.APPLICATION_PDF_VALUE.equals(f.contentType());
+        headers.setContentDisposition((inline ? ContentDisposition.inline() : ContentDisposition.attachment()).filename(f.fileName()).build());
         headers.setCacheControl("no-store");
         return new ResponseEntity<>(f.bytes(), headers, HttpStatus.OK);
     }
