@@ -226,7 +226,9 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   - While counting or reconciling the stock-take holds its assets against moves, exits, other adjustments and edits of
     status or place; custody is not held.
   - Starting, finishing, reconciling and closing need someone who reaches every sector (403 `SECTOR_OUT_OF_SCOPE`);
-    lines of other sectors are left out of the line list.
+    lines of other sectors are left out of the line list, the counts, the number to reconcile and the variance
+    report. A counter limited to some sectors who scans or ticks an asset of another sector (or out of their
+    branches) gets UNKNOWN_CODE and no line is added.
 - Done (from the UI session's review): media uploads are open to every role that sends evidence (`CUSTODY_MANAGE`,
   `CONDITION_REPORT`, `EXIT_REQUEST`, `MOVEMENT_DISPATCH`, `MOVEMENT_RECEIVE`), and `/assets/search` leaves disposed
   assets out unless asked for by status, as `GET /assets` does.
