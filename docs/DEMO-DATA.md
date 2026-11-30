@@ -5,7 +5,9 @@ The `demo` profile fills a database with a complete, realistic organisation for 
 holds, approvals and evidence are exactly what the app writes when people use it. Nothing here depends on the
 machine it was made on: it needs only the repository, JDK 25 and PostgreSQL 16.
 
-Use a database of its own (`asset_demo` below), never a real organisation's database.
+It can go into your usual local database (`asset`, the local default): the demo is an organisation of its own and
+changes nothing else there. A database of its own (`asset_demo`, step 3) is easier to throw away and rebuild. Never
+use it on a database that holds real organisations.
 
 ## On a fresh machine
 
@@ -19,7 +21,7 @@ Use a database of its own (`asset_demo` below), never a real organisation's data
    It creates `asset_owner` (runs the migrations), `asset_app` (the API; no BYPASSRLS), `asset_platform` and
    `asset_readonly`, with the local passwords `asset_owner_local`, `asset_app_local`, `asset_platform_local` and
    `asset_readonly_local` (the defaults of the `local` profile), and the database `asset`.
-3. **Create the demo database**:
+3. **Optional: a separate demo database.** Skip this step to put the demo into `asset`. Otherwise:
 
    ```powershell
    psql -U postgres -f scripts/db/create-demo-database.sql
@@ -31,19 +33,20 @@ Use a database of its own (`asset_demo` below), never a real organisation's data
    ```powershell
    $env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.0.5.8-hotspot"   # wherever JDK 25 is
    $env:SPRING_PROFILES_ACTIVE = "local,demo"
-   $env:DB_NAME = "asset_demo"
+   $env:DB_NAME = "asset_demo"   # leave this out to use your usual "asset" database
    .\mvnw spring-boot:run
    ```
 
-   On Linux or macOS: `SPRING_PROFILES_ACTIVE=local,demo DB_NAME=asset_demo ./mvnw spring-boot:run`.
+   On Linux or macOS: `SPRING_PROFILES_ACTIVE=local,demo ./mvnw spring-boot:run` (add `DB_NAME=asset_demo` for the
+   separate database).
 
    The log ends with `Demo data ready in N s: Ridgeview Group (Demo) (… assets)`. The API is then on
    http://localhost:8080/api/v1 (Swagger UI: http://localhost:8080/api/v1/swagger-ui.html).
 
 ### The settings
 
-The `local` profile has a default for everything, so on a standard set-up only `SPRING_PROFILES_ACTIVE` and `DB_NAME`
-are needed. Set the others when your machine differs:
+The `local` profile has a default for everything, so on a standard set-up only `SPRING_PROFILES_ACTIVE` is needed
+(and `DB_NAME` for a separate demo database). Set the others when your machine differs:
 
 | Variable | Default (local profile) | What |
 |---|---|---|
@@ -111,7 +114,7 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 
 - A second start with the demo profile does nothing when `owner@ridgeview.test` exists (the log says so), so the
   data is never doubled. Start without `demo` to use the data without the check.
-- To rebuild it from scratch: stop the API, then
+- To rebuild it from scratch in a separate `asset_demo`: stop the API, then
 
   ```powershell
   psql -U postgres -c "DROP DATABASE asset_demo WITH (FORCE)"
@@ -121,7 +124,9 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   psql -U postgres -f scripts/db/create-demo-database.sql
   ```
 
-  and start the API with the demo profile again.
+  and start the API with the demo profile again. In your usual `asset` database the demo cannot be removed on its
+  own (the asset ledger and audit log are append-only), so to rebuild it there, recreate that database, or use
+  `asset_demo` instead.
 - If a start stops part way (the log says `Demo data failed`, with the reason), rebuild it the same way: a half-made
   demo is not completed on the next start.
 - Uploaded demo photos stay in the local storage folder after the database is dropped; delete them by hand if you
