@@ -168,12 +168,16 @@ public class AccessService {
         cs.save(membership);
     }
 
-    /** Remembers the branch the person works in (a view setting; the caller checked it is open and reachable). */
+    /**
+     * Remembers the branch the person works in (a view setting; the caller checked it is open and reachable), or All
+     * branches with {@code branchId} null.
+     */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY,
             noRollbackFor = com.pointregister.exception.ApiError.class)
     public void rememberActiveBranch(UUID membershipId, UUID branchId) {
         Membership membership = cs.getById(Membership.class, membershipId);
-        membership.setLastActiveBranchId(branchId);
+        membership.setActiveAllBranches(branchId == null);
+        if (branchId != null) membership.setLastActiveBranchId(branchId);
         cs.save(membership);
     }
 

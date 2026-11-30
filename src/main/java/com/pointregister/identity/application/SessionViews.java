@@ -54,6 +54,9 @@ public class SessionViews {
             active = reachable.stream().filter(b -> b.getId().equals(membership.getLastActiveBranchId())).findFirst().orElse(null);
         }
         if (active == null) active = home;
+        // All branches: no single branch is the view
+        boolean all = membership.isActiveAllBranches();
+        if (all) active = null;
 
         // the sector switcher: the enabled sectors this membership reaches, and the one chosen (if still reachable)
         com.pointregister.access.application.SectorScope sectors = access.computeSectorScope(membership.getId());
@@ -84,7 +87,7 @@ public class SessionViews {
                         sectors.all() ? "ALL" : "SELECTED"),
                 dto(home), dto(active),
                 reachable.stream().map(SessionViews::dto).toList(),
-                activeSector, accessibleSectors);
+                activeSector, accessibleSectors, all);
     }
 
     /** The open branches the scope reaches, by path (so the tree order is kept). */

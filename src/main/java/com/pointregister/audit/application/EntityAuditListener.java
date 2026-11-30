@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class EntityAuditListener implements PostInsertEventListener, PostUpdateEventListener, PostDeleteEventListener {
     /** Bookkeeping, and view settings that are not changes to the organisation's data (the branch someone works in). */
     private static final Set<String> SKIPPED = Set.of("createdAt", "createdBy", "updatedAt", "updatedBy", "version",
-            "lastActiveBranchId", "activeSectorCode");
+            "lastActiveBranchId", "activeSectorCode", "activeAllBranches");
     private static final String IGNORED = "changed";
     private static final JsonMapper JSON = JsonMapper.builder().build();
 

@@ -94,9 +94,17 @@ public class MeService {
         return choices;
     }
 
-    /** Saves the branch the person works in; it must be open and within their reach. A view setting only. */
+    /**
+     * Saves the branch the person works in; it must be open and within their reach. {@code branchId} null: All branches.
+     * A view setting only.
+     */
     @Transactional
     public SessionView setActiveBranch(ActiveBranchRequest request) {
+        if (request.branchId() == null) {
+            access.rememberActiveBranch(CurrentUser.membershipId(), null);
+            cs.flush();
+            return me();
+        }
         Branch branch = cs.getById(Branch.class, request.branchId());
         access.requireReachable(branch);
         if (!branch.isActive()) {

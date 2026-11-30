@@ -154,7 +154,7 @@ public class MeController {
     }
 
     @PutMapping("/active-branch")
-    @Operation(summary = "Set the branch the person works in")
+    @Operation(summary = "Set the branch the person works in; branchId null for All branches (everything in reach)")
     public ResponseEntity<ApiResponse<SessionView>> activeBranch(@Valid @RequestBody ActiveBranchRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Active branch saved", HttpStatus.OK, meService.setActiveBranch(request)));
     }

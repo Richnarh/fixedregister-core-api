@@ -5,6 +5,7 @@ import com.pointregister.organisation.api.BranchDTO;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import org.jspecify.annotations.Nullable;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -65,7 +66,8 @@ public final class AuthRecords {
     public record SectorRef(String code, String name) {
     }
 
-    public record ActiveBranchRequest(@NotNull UUID branchId) {
+    /** {@code branchId} null: All branches (everything the person reaches). */
+    public record ActiveBranchRequest(@Nullable UUID branchId) {
     }
 
     /**
@@ -109,11 +111,12 @@ public final class AuthRecords {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     /**
      * {@code activeSector}: the sector switcher's choice, null for All sectors; {@code accessibleSectors}: the enabled
-     * sectors the person reaches, in the catalogue's order.
+     * sectors the person reaches, in the catalogue's order. {@code allBranches}: the branch switcher is on All branches;
+     * {@code activeBranch} is then left out.
      */
     public record SessionView(UserView user, OrganisationView organisation, MembershipView membership,
                               BranchDTO homeBranch, BranchDTO activeBranch, List<BranchDTO> accessibleBranches,
-                              String activeSector, List<SectorRef> accessibleSectors) {
+                              String activeSector, List<SectorRef> accessibleSectors, boolean allBranches) {
     }
 
     /**

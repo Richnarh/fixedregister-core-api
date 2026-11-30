@@ -51,6 +51,18 @@ public class Membership extends OrganisationRecord {
     @Column(name = "sector_scope", nullable = false)
     private SectorScope sectorScope = SectorScope.ALL;
 
+    /** The branch switcher's "All branches": a view setting, not access. */
+    @Column(name = "active_all_branches", nullable = false)
+    private boolean activeAllBranches;
+
+    public boolean isActiveAllBranches() {
+        return activeAllBranches;
+    }
+
+    public void setActiveAllBranches(boolean activeAllBranches) {
+        this.activeAllBranches = activeAllBranches;
+    }
+
     /** The sector switcher's choice; null for All sectors. A view setting, not access. */
     @Column(name = "active_sector_code")
     private String activeSectorCode;
