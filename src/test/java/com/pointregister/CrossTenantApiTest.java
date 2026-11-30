@@ -37,6 +37,7 @@ class CrossTenantApiTest {
     @DynamicPropertySource
     static void config(DynamicPropertyRegistry registry) {
         String url = TestDatabases.create("asset_cross_tenant");
+        dbUrl = url;
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
         registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
@@ -59,6 +60,8 @@ class CrossTenantApiTest {
     String refreshB;
     /** Path parameter values of organisation B, by the path's first segment and parameter name. */
     final Map<String, String> idsOfB = new HashMap<>();
+    /** The test database, to verify both organisations (transfers need it). */
+    static String dbUrl;
 
     @BeforeAll
     void twoOrganisations() {
@@ -129,6 +132,11 @@ class CrossTenantApiTest {
                 "assetIds", List.of(idsOfB.get("assets/id")))).data();
         idsOfB.put("movements/id", movementB.path("movement").path("id").asString());
         idsOfB.put("movements/itemId", movementB.path("items").get(0).path("id").asString());
+        // both organisations verified; B's draft transfer to A: A must not see it (a draft is the sender's alone)
+        TestDatabases.exec(dbUrl, "UPDATE organisation SET verification_status = 'VERIFIED'");
+        String codeA = api.get("/organisation", tokenA).data().path("code").asString();
+        idsOfB.put("org-transfers/id", api.post("/org-transfers", tokenB, Map.of("receiverCode", codeA, "senderBranchId", headB,
+                "reason", "DONATION")).data().path("id").asString());
         // a month's last day, not an id, from before any organisation existed: A finds no snapshot of its own (404)
         idsOfB.put("inventory/period", "2000-01-31");
         idsOfB.put("exports/id", api.post("/exports", tokenB, Map.of("includeMedia", false)).data().path("id").asString());
