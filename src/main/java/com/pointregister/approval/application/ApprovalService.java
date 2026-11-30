@@ -69,9 +69,21 @@ public class ApprovalService {
                              String description, Boolean active) {
     }
 
+    /**
+     * One step. In the approvals inbox it also says where the request is: {@code branches} (an exit: its asset's
+     * branch; a movement: its origin and destination) and {@code sectorCodes} (its assets' sectors); elsewhere null.
+     */
     public record StepView(UUID id, ApprovalRule.Subject subjectType, UUID subjectId, int level, String approverRole,
                            Approval.Status status, UUID requestedByMembershipId, UUID decidedByMembershipId,
-                           OffsetDateTime decidedAt, String note, OffsetDateTime createdAt) {
+                           OffsetDateTime decidedAt, String note, OffsetDateTime createdAt, List<BranchRef> branches,
+                           List<String> sectorCodes) {
+        StepView where(List<BranchRef> b, List<String> s) {
+            return new StepView(id, subjectType, subjectId, level, approverRole, status, requestedByMembershipId,
+                    decidedByMembershipId, decidedAt, note, createdAt, b, s);
+        }
+    }
+
+    public record BranchRef(UUID id, String name) {
     }
 
     /** Where a request stands and its steps, lowest level first. */
@@ -282,19 +294,33 @@ public class ApprovalService {
             if (a.getApproverRole() != null && !a.getApproverRole().equals(ctx.role()) && !"OWNER".equals(ctx.role())) continue;
             out.add(view(a));
         }
-        if ((allowed == null && code == null) || out.isEmpty()) return out;
+        if (out.isEmpty()) return out;
         Map<UUID, Set<UUID>> where = new HashMap<>();
         Map<UUID, Set<String>> sectorsOf = new HashMap<>();
         for (ApprovalRule.Subject subject : ApprovalRule.Subject.values()) {
             List<UUID> ids = out.stream().filter(v -> v.subjectType() == subject).map(StepView::subjectId).toList();
             ApprovalSubjects owner = subjects.get(subject);
             if (ids.isEmpty() || owner == null) continue;
-            if (allowed != null) where.putAll(owner.branchesOf(ids));
-            if (code != null) sectorsOf.putAll(owner.sectorsOf(ids));
+            where.putAll(owner.branchesOf(ids));
+            sectorsOf.putAll(owner.sectorsOf(ids));
+        }
+        Set<UUID> branchIds = new HashSet<>();
+        where.values().forEach(branchIds::addAll);
+        Map<UUID, String> names = new HashMap<>();
+        if (!branchIds.isEmpty()) {
+            cs.sql("SELECT id, name FROM branch WHERE organisation_id = :org AND id IN (:ids)")
+                    .param("org", CurrentUser.organisationId())
+                    .param("ids", List.copyOf(branchIds))
+                    .list(r -> new Object[]{r.get(0), r.get(1)})
+                    .forEach(r -> names.put((UUID) r[0], (String) r[1]));
         }
         return out.stream()
                 .filter(v -> allowed == null || where.getOrDefault(v.subjectId(), Set.of()).stream().anyMatch(allowed::contains))
                 .filter(v -> code == null || sectorsOf.getOrDefault(v.subjectId(), Set.of()).contains(code))
+                .map(v -> v.where(
+                        where.getOrDefault(v.subjectId(), Set.of()).stream().map(b -> new BranchRef(b, names.get(b)))
+                                .sorted(Comparator.comparing(b -> Objects.toString(b.name(), ""))).toList(),
+                        sectorsOf.getOrDefault(v.subjectId(), Set.of()).stream().sorted().toList()))
                 .toList();
     }
 
@@ -377,6 +403,6 @@ public class ApprovalService {
 
     private static StepView view(Approval a) {
         return new StepView(a.getId(), a.getSubjectType(), a.getSubjectId(), a.getLevel(), a.getApproverRole(), a.getStatus(),
-                a.getRequestedByMembershipId(), a.getDecidedByMembershipId(), a.getDecidedAt(), a.getNote(), a.getCreatedAt());
+                a.getRequestedByMembershipId(), a.getDecidedByMembershipId(), a.getDecidedAt(), a.getNote(), a.getCreatedAt(), null, null);
     }
 }

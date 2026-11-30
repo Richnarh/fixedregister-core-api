@@ -54,9 +54,10 @@ public class StocktakeController {
 
     @GetMapping("/{id}")
     @PreAuthorize(READ)
-    @Operation(summary = "One stock-take with its counts by result")
-    public ResponseEntity<ApiResponse<StocktakeService.StocktakeView>> get(@PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success("Stock-take retrieved successfully", HttpStatus.OK, stocktakes.get(id)));
+    @Operation(summary = "One stock-take with its counts by result (?sector=: of that sector's assets only)")
+    public ResponseEntity<ApiResponse<StocktakeService.StocktakeView>> get(@PathVariable UUID id,
+                                                                          @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Stock-take retrieved successfully", HttpStatus.OK, stocktakes.get(id, sector)));
     }
 
     @PatchMapping("/{id}")
@@ -92,12 +93,13 @@ public class StocktakeController {
 
     @GetMapping("/{id}/lines")
     @PreAuthorize(READ)
-    @Operation(summary = "The lines (?result=FOUND|WRONG_LOCATION|UNEXPECTED|MISSING|PENDING&toReconcile=true&page=&size=)")
+    @Operation(summary = "The lines (?result=FOUND|WRONG_LOCATION|UNEXPECTED|MISSING|PENDING&toReconcile=true&sector=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<StocktakeService.LineView>>> lines(
             @PathVariable UUID id, @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
-            @RequestParam(required = false) StocktakeLine.@Nullable Result result, @RequestParam(defaultValue = "false") boolean toReconcile) {
+            @RequestParam(required = false) StocktakeLine.@Nullable Result result, @RequestParam(defaultValue = "false") boolean toReconcile,
+            @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Lines retrieved successfully", HttpStatus.OK,
-                stocktakes.lines(id, Pagination.pageRequest(page, size, MAX_PAGE_SIZE), result, toReconcile)));
+                stocktakes.lines(id, Pagination.pageRequest(page, size, MAX_PAGE_SIZE), result, toReconcile, sector)));
     }
 
     @PostMapping("/{id}/reconcile")
@@ -124,8 +126,10 @@ public class StocktakeController {
 
     @GetMapping("/{id}/variance")
     @PreAuthorize(READ)
-    @Operation(summary = "The variance report: counts and cost by result, unknown codes, how differences were settled")
-    public ResponseEntity<ApiResponse<StocktakeService.Variance>> variance(@PathVariable UUID id) {
-        return ResponseEntity.ok(ApiResponse.success("Variance retrieved successfully", HttpStatus.OK, stocktakes.variance(id)));
+    @Operation(summary = "The variance report: counts and cost by result, unknown codes, how differences were settled "
+            + "(?sector=: of that sector's assets only)")
+    public ResponseEntity<ApiResponse<StocktakeService.Variance>> variance(@PathVariable UUID id,
+                                                                          @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Variance retrieved successfully", HttpStatus.OK, stocktakes.variance(id, sector)));
     }
 }

@@ -455,7 +455,13 @@ public class StocktakeService {
 
     /** One stock-take with its counts. 404 {@code STOCKTAKE_NOT_FOUND} (also when its branch is out of reach). */
     public StocktakeView get(UUID id) {
-        return view(stocktake(id));
+        return get(id, null);
+    }
+
+    /** As above, its counts of the active {@code sector}'s assets only (404 {@code SECTOR_NOT_FOUND}). */
+    public StocktakeView get(UUID id, String sector) {
+        String code = activeSector(sector);
+        return view(stocktake(id), code);
     }
 
     /** Stock-takes of reachable branches, newest first. */
@@ -495,7 +501,7 @@ public class StocktakeService {
             if (status != null) qb.andWhere(Stocktake._status, status);
             qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
         });
-        return pagination.map(page, this::view);
+        return pagination.map(page, st -> view(st, code));
     }
 
     /**
@@ -503,6 +509,12 @@ public class StocktakeService {
      * sectors the person does not reach are left out.
      */
     public PagedResult<LineView> lines(UUID id, Pageable pageable, StocktakeLine.Result result, boolean toReconcile) {
+        return lines(id, pageable, result, toReconcile, null);
+    }
+
+    /** As above, of the active {@code sector}'s assets only (404 {@code SECTOR_NOT_FOUND}). */
+    public PagedResult<LineView> lines(UUID id, Pageable pageable, StocktakeLine.Result result, boolean toReconcile, String sector) {
+        String code = activeSector(sector);
         Stocktake s = stocktake(id);
         StringBuilder sql = new StringBuilder("""
                 SELECT l.id FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id WHERE l.stocktake_id = :st""");
@@ -516,11 +528,7 @@ public class StocktakeService {
             sql.append(" AND l.resolution IS NULL AND (l.result IN ('WRONG_LOCATION', 'UNEXPECTED', 'MISSING')"
                     + " OR (l.result = 'FOUND' AND l.expected_status = 'MISSING'))");
         }
-        var sectors = access.sectorScope();
-        if (!sectors.all()) {
-            sql.append(" AND a.sector_code IN (:sectors)");
-            params.put("sectors", sectors.codes().isEmpty() ? List.of("") : sectors.codes());
-        }
+        sql.append(sectorFilter(params, code));
         sql.append(" ORDER BY a.name, l.id");
         QueryBuilder<?> q = cs.sql(sql.toString()).params(params);
         PagedResult<UUID> ids = Pagination.nativePage(q, pageable, r -> (UUID) r.get("id"));
@@ -533,12 +541,18 @@ public class StocktakeService {
 
     /** {@code GET /stocktakes/{id}/variance}: counts and cost by result, unknown codes and how differences were settled. */
     public Variance variance(UUID id) {
+        return variance(id, null);
+    }
+
+    /** As above, of the active {@code sector}'s assets only (404 {@code SECTOR_NOT_FOUND}). */
+    public Variance variance(UUID id, String sector) {
+        String code = activeSector(sector);
         Stocktake s = stocktake(id);
-        Map<StocktakeLine.Result, Long> counts = counts(s.getId());
+        Map<StocktakeLine.Result, Long> counts = counts(s.getId(), code);
         Map<StocktakeLine.Result, Map<String, BigDecimal>> cost = new EnumMap<>(StocktakeLine.Result.class);
         Map<String, Object> p = new HashMap<>();
         p.put("st", s.getId());
-        String inSectors = sectorFilter(p);
+        String inSectors = sectorFilter(p, code);
         cs.sql("SELECT l.result, a.currency, coalesce(sum(a.acquisition_cost), 0) AS cost"
                         + " FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id"
                         + " WHERE l.stocktake_id = :st" + inSectors + " GROUP BY l.result, a.currency")
@@ -655,10 +669,14 @@ public class StocktakeService {
 
     /** The counts by result of the lines whose asset is in a sector the person reaches. */
     private Map<StocktakeLine.Result, Long> counts(UUID stocktakeId) {
+        return counts(stocktakeId, null);
+    }
+
+    private Map<StocktakeLine.Result, Long> counts(UUID stocktakeId, String activeSector) {
         Map<String, Object> p = new HashMap<>();
         p.put("st", stocktakeId);
         List<StocktakeLine.Result> results = cs.sql("SELECT l.result FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id"
-                        + " WHERE l.stocktake_id = :st" + sectorFilter(p))
+                        + " WHERE l.stocktake_id = :st" + sectorFilter(p, activeSector))
                 .params(p)
                 .list(r -> StocktakeLine.Result.valueOf((String) r.get(0)));
         return StocktakeRules.counts(results);
@@ -666,10 +684,30 @@ public class StocktakeService {
 
     /** {@code AND a.sector_code IN (...)} for a person limited to some sectors (parameters into {@code p}); else nothing. */
     private String sectorFilter(Map<String, Object> p) {
+        return sectorFilter(p, null);
+    }
+
+    /** The person's sectors, and the active sector when one is chosen (already checked by {@link #activeSector}). */
+    private String sectorFilter(Map<String, Object> p, String activeSector) {
         var sectors = access.sectorScope();
-        if (sectors.all()) return "";
-        p.put("sectors", sectors.codes().isEmpty() ? List.of("") : List.copyOf(sectors.codes()));
-        return " AND a.sector_code IN (:sectors)";
+        StringBuilder w = new StringBuilder();
+        if (!sectors.all()) {
+            p.put("sectors", sectors.codes().isEmpty() ? List.of("") : List.copyOf(sectors.codes()));
+            w.append(" AND a.sector_code IN (:sectors)");
+        }
+        if (activeSector != null) {
+            p.put("activeSector", activeSector);
+            w.append(" AND a.sector_code = :activeSector");
+        }
+        return w.toString();
+    }
+
+    /** A sector chosen in the switcher: upper-cased and reachable (404 {@code SECTOR_NOT_FOUND}); null for none. */
+    private String activeSector(String sector) {
+        if (sector == null || sector.isBlank()) return null;
+        String code = sector.strip().toUpperCase(java.util.Locale.ROOT);
+        access.requireSector(code);
+        return code;
     }
 
     private ScanOut scanOut(StocktakeScan scan, UUID stocktakeId) {
@@ -684,7 +722,12 @@ public class StocktakeService {
     }
 
     private StocktakeView view(Stocktake s) {
-        Map<StocktakeLine.Result, Long> counts = counts(s.getId());
+        return view(s, null);
+    }
+
+    /** The stock-take with its counts, of the active sector's assets when one is chosen. */
+    private StocktakeView view(Stocktake s, String activeSector) {
+        Map<StocktakeLine.Result, Long> counts = counts(s.getId(), activeSector);
         long toReconcile = 0;
         if (s.getStatus() == Stocktake.Status.RECONCILING) {
             Map<String, Object> p = new HashMap<>();
@@ -692,7 +735,7 @@ public class StocktakeService {
             Long n = cs.sql("SELECT count(*) FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id"
                             + " WHERE l.stocktake_id = :st AND l.resolution IS NULL"
                             + " AND (l.result IN ('WRONG_LOCATION', 'UNEXPECTED', 'MISSING')"
-                            + " OR (l.result = 'FOUND' AND l.expected_status = 'MISSING'))" + sectorFilter(p))
+                            + " OR (l.result = 'FOUND' AND l.expected_status = 'MISSING'))" + sectorFilter(p, activeSector))
                     .params(p)
                     .scalar(Long.class);
             toReconcile = n == null ? 0 : n;
