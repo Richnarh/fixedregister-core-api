@@ -40,6 +40,31 @@ public class Invitation extends OrganisationRecord {
     @Column(name = "branch_scope", nullable = false)
     private Membership.BranchScope branchScope = Membership.BranchScope.SELECTED;
 
+    /** ALL, or only the sectors in {@code sectorCodes}, as a member's own setting. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sector_scope", nullable = false)
+    private Membership.SectorScope sectorScope = Membership.SectorScope.ALL;
+
+    @JdbcTypeCode(SqlTypes.ARRAY)
+    @Column(name = "sector_codes", nullable = false, columnDefinition = "text[]")
+    private String[] sectorCodes = new String[0];
+
+    public Membership.SectorScope getSectorScope() {
+        return sectorScope;
+    }
+
+    public void setSectorScope(Membership.SectorScope sectorScope) {
+        this.sectorScope = sectorScope;
+    }
+
+    public String[] getSectorCodes() {
+        return sectorCodes;
+    }
+
+    public void setSectorCodes(String[] sectorCodes) {
+        this.sectorCodes = sectorCodes == null ? new String[0] : sectorCodes;
+    }
+
     public static final String _tokenHash = "tokenHash";
     @com.pointregister.audit.AuditIgnore
     @Column(name = "token_hash", nullable = false, unique = true)

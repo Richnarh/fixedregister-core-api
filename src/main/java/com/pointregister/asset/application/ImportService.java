@@ -56,9 +56,12 @@ public class ImportService {
     private final AssetCodeService codes;
     private final Uploads uploads;
     private final AuditService audit;
+    private final com.pointregister.access.application.MemberService members;
 
     public ImportService(CrudService cs, AccessService access, BranchService branches, CategoryService categories,
-                         AssetCodeService codes, Uploads uploads, AuditService audit) {
+                         AssetCodeService codes, Uploads uploads, AuditService audit,
+                         com.pointregister.access.application.MemberService members) {
+        this.members = members;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -93,6 +96,7 @@ public class ImportService {
         columns.add(new ImportSheet.Column("branch", "Branch", ctx.openBranches().size() > 1,
                 "The branch's code or name; may be left empty when there is only one", ctx.openBranches().stream().map(ImportCheck.Branch::code).toList()));
         columns.add(new ImportSheet.Column("location", "Location", false, "The location's code (site, building, floor or room of that branch)", null));
+        columns.add(new ImportSheet.Column("custodian", "Custodian", false, "The email of the active member who holds it", null));
         columns.add(new ImportSheet.Column("status", "Status", false, "IN_USE (default), IN_STORE, UNDER_REPAIR or MISSING",
                 List.of("IN_USE", "IN_STORE", "UNDER_REPAIR", "MISSING")));
         List<String> conditions = Arrays.stream(Asset.Condition.values()).map(Enum::name).toList();
@@ -247,6 +251,7 @@ public class ImportService {
         a.setCategoryId(p.category().id());
         a.setBranchId(p.branch().id());
         a.setLocationId(p.locationId());
+        a.setCustodianMembershipId(p.custodianMembershipId());
         a.setCode(code);
         a.setTagCode(p.tagCode());
         a.setName(p.name());
@@ -261,10 +266,10 @@ public class ImportService {
         a.setInvoiceNumber(p.invoiceNumber());
         a.setAttributes(JSON.writeValueAsString(p.attributes()));
         cs.sql("""
-                        INSERT INTO asset (id, organisation_id, sector_code, category_id, branch_id, location_id, code, tag_code, name,
+                        INSERT INTO asset (id, organisation_id, sector_code, category_id, branch_id, location_id, custodian_membership_id, code, tag_code, name,
                                            description, status, acquired_condition, current_condition, acquisition_date, acquisition_cost,
                                            currency, supplier, invoice_number, attributes, created_at, created_by, updated_at)
-                        VALUES (:id, :org, :sector, :category, :branch, :location, :code, :tag, :name, :description, :status,
+                        VALUES (:id, :org, :sector, :category, :branch, :location, :custodian, :code, :tag, :name, :description, :status,
                                 :acquired, :current, :date, :cost, :currency, :supplier, :invoice, CAST(:attributes AS jsonb), :now, :by, :now)""")
                 .param("id", id)
                 .param("org", org)
@@ -272,6 +277,7 @@ public class ImportService {
                 .param("category", a.getCategoryId())
                 .param("branch", a.getBranchId())
                 .param("location", a.getLocationId())
+                .param("custodian", a.getCustodianMembershipId())
                 .param("code", code)
                 .param("tag", a.getTagCode())
                 .param("name", a.getName())
@@ -358,7 +364,7 @@ public class ImportService {
             if (c != null && AssetCodes.valid(c)) typed.add(AssetCodes.normalise(c));
         }
         return new ImportCheck.Context(sector, byCode, fieldKeys, open, byName, locations, codes.registered(typed), usedTags(),
-                b -> plan.scopeKey(new AssetCodeService.Target(sector, b.id(), b.code(), null)));
+                b -> plan.scopeKey(new AssetCodeService.Target(sector, b.id(), b.code(), null)), members.activeByEmail());
     }
 
     private Set<String> usedTags() {

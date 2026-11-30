@@ -72,6 +72,10 @@ system:
   company-name: ${COMPANY_NAME:Point Register}
 
 pointregister:
+  # per member, a minute: upload tickets and confirmations together, and label PDFs
+  rate-limits:
+    uploads-per-minute: ${UPLOADS_PER_MINUTE:120}
+    labels-per-minute: ${LABELS_PER_MINUTE:10}
   mail:
     # smtp (default; Mailpit locally), resend or postmark
     provider: ${MAIL_PROVIDER:smtp}

@@ -20,7 +20,8 @@ import static org.mockito.Mockito.*;
 class EvidenceServiceTest {
     CrudService cs = mock(CrudService.class);
     AccessService access = mock(AccessService.class);
-    EvidenceService service = new EvidenceService(cs, access, mock(AssetService.class), mock(MediaService.class));
+    EvidenceService service = new EvidenceService(cs, access, mock(AssetService.class), mock(MediaService.class),
+            mock(com.pointregister.organisation.application.BranchService.class));
 
     @Test
     void aRuleIsCheckedBeforeAnythingIsReadOrWritten() {

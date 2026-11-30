@@ -62,9 +62,13 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   - For every reachable sector, even one with no assets yet: the assets, the count per status and the cost per
     currency, plus a `total`.
   - Limited to branches and sectors in reach.
+- Done (V36): sector scope on invitations. `POST /invitations` takes `sectorScope` (ALL or SELECTED) and
+  `sectorCodes`, checked as a member edit is (`SECTORS_REQUIRED`, `SECTOR_NOT_ENABLED`, `SECTOR_OUT_OF_SCOPE`). A
+  manager limited to some sectors invites into theirs by default, and sees and manages only invitations within them
+  (404 otherwise). Accepting gives the sectors still enabled (none left: 400 `INVITATION_INVALID`), and the inviter
+  must still reach them. The invitation view shows `sectorScope` and `sectorCodes`.
 - Not started: plans and billing (`plan` is `STANDARD` for now); trial expiry; disabling a sector; moving an
-  organisation to a newer template version; sector scope on invitations (an invited member starts with every
-  sector, and an Admin limits them afterwards).
+  organisation to a newer template version.
 
 ## Categories and fields
 
@@ -128,7 +132,8 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Tests: unit tests only (`LocationRulesTest`, `LocationServiceTest`, `ModuleBoundaryTest`). Integration tests are
   not written or run, by instruction; `CrossTenantApiTest` and `RowLevelSecurityTest` got their location entries
   but were not run.
-- Not yet: closing a location that still holds assets (the asset register adds that check); a map view.
+- Done: closing a location that still holds assets (not disposed of) is 409 `LOCATION_HAS_ASSETS` (`AssetOccupancy`).
+- Not yet: a map view.
 
 ## Asset register and event ledger
 
@@ -187,10 +192,11 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Tests: unit tests only (`AssetRulesTest`, `AssetControllerTest`, `ModuleBoundaryTest`, `LocationServiceTest`).
   Integration tests were neither written nor run, by instruction. `CrossTenantApiTest` (B's asset and its events) and
   `RowLevelSecurityTest` (asset, asset_event) got their entries but were not run.
-- Not yet:
-  - other event types (transfer, condition check, disposal);
-  - removing a field option that assets use;
-  - search beyond name and code, and saved views.
+- Done in Phase 3: the workflow event types (custody, moves, condition, damage, movements, stock-take, exits);
+  search and saved views (below).
+- Done: removing an option of a choice field that assets (not disposed of) still hold is 409 `OPTION_IN_USE`, with
+  how many assets hold each option in `data` (`PATCH /fields/{id}`). The asset module answers through the
+  catalogue's `FieldUsage` hook.
 
 ## Media
 
@@ -227,8 +233,10 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Not yet:
   - Confirming reads the whole file into memory: streaming, ranged sniffing and a server-side copy would allow
     longer videos.
-  - No rate limit on uploads.
-  - `POST /evidence` and required-evidence rules wait for the asset events they apply to.
+- Done: a rate limit on uploads, per member: upload tickets and confirmations together, 120 a minute by default
+  (`pointregister.rate-limits.uploads-per-minute`), 429 with `Retry-After`.
+- Done: uploading is open to every role that sends evidence (custody, condition, exits, movement dispatch and
+  receipt), not only asset creators and editors.
 
 ## Asset codes
 
@@ -268,7 +276,8 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   written nor run, by instruction. `RowLevelSecurityTest` got the four tables but was not run. The concurrency test in
   the spec ("code uniqueness under concurrency for each scope") needs the database and is left to the integration
   suite.
-- Not yet: re-claiming a code when an asset moves branch under BRANCH scope (there are no transfers yet).
+- Done in Phase 3 (the movements work): under BRANCH scope a received asset's code follows it to the new branch
+  (the old one stays its alias); a code taken there stops the receipt first.
 
 ## Labels and scan
 
@@ -304,9 +313,10 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
     refuses them in a path.
 - Tests: unit tests only (`LabelSheetTest`, `LabelServiceTest`, `LabelRulesTest`, `ModuleBoundaryTest`).
   `CrossTenantApiTest` gets B's asset code for `/scan/{code}`; it compiles but was not run.
+- Done: a rate limit on `POST /labels`, per member, 10 sheets a minute by default
+  (`pointregister.rate-limits.labels-per-minute`).
 - Not yet:
   - label templates per organisation (logo, which fields);
-  - a rate limit on `POST /labels`, which is CPU-heavy;
   - snapping barcode bars to whole thermal dots.
 
 ## Excel import
@@ -354,8 +364,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
   tests were neither written nor run, by instruction. `CrossTenantApiTest` gets B's import (a one-row workbook) and
   `RowLevelSecurityTest` the two tables, neither run. The spec's "10,000 rows in under 2 minutes" needs the database
   and is not measured yet.
-- Not yet: custodians in the sheet; updating existing assets from a sheet; Nginx's proxy timeout for the commit
-  request (a large import may take over a minute).
+- Done: a `custodian` column, the email of an active member (else "No active member has the email ...").
+- Not yet: updating existing assets from a sheet; Nginx's proxy timeout for the commit request (a large import may
+  take over a minute).
 
 ## Search and saved views
 
@@ -437,7 +448,9 @@ The Phase 0–1 carry-over items are tracked in [PHASE1-STATUS.md](PHASE1-STATUS
 - Tests: unit tests only (`EvidenceRulesTest`, `EvidenceServiceTest`, `ModuleBoundaryTest`). Integration tests were
   neither written nor run. `CrossTenantApiTest` does not cover `POST /evidence`, whose ids are in the body: B's event
   with A's token, and A's event with B's file, should both answer 404.
-- Not yet: a list or filter of assets with missing evidence; evidence rules on the workflow events of Phase 3.
+- Done: `GET /evidence/missing?sector=&branchId=` (ASSET_VIEW), a page of the reachable assets (not disposed of)
+  with an event whose required evidence falls short, by name. One query per active rule.
+- Done in Phase 3: evidence rules may name the workflow events (assigned, damage reported, disposed ...).
 ## Not started
 
 Nothing else of the spec's outline. What is left is in the "Not yet" lines of each section above.

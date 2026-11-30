@@ -52,6 +52,16 @@ public class EvidenceController {
         return ResponseEntity.ok(ApiResponse.success("Evidence rule updated", HttpStatus.OK, evidence.update(id, request)));
     }
 
+    @GetMapping("/evidence/missing")
+    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @Operation(summary = "Assets with an event whose required evidence is missing (?sector=&branchId=&page=&size=), by name")
+    public ResponseEntity<ApiResponse<com.pointregister.records.PagedResult<com.pointregister.asset.application.AssetService.AssetView>>> missing(
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) @Nullable String sector, @RequestParam(required = false) @Nullable UUID branchId) {
+        return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK,
+                evidence.missing(com.pointregister.factory.Pagination.pageRequest(page, size, 100), sector, branchId)));
+    }
+
     @GetMapping("/assets/{id}/evidence")
     @PreAuthorize("@access.can('ASSET_VIEW')")
     @Operation(summary = "Event by event, the evidence the rules ask for and whether it is there")

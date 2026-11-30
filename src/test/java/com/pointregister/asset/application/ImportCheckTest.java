@@ -16,6 +16,7 @@ class ImportCheckTest {
     static final ImportCheck.Branch HEAD = new ImportCheck.Branch(UUID.randomUUID(), "HQ", "Head office");
     static final ImportCheck.Branch EAST = new ImportCheck.Branch(UUID.randomUUID(), "B2", "East campus");
     static final UUID ROOM = UUID.randomUUID();
+    static final UUID MEMBER = UUID.randomUUID();
 
     static ImportCheck.Context context(List<ImportCheck.Branch> open) {
         List<FieldRules.Spec> fields = List.of(
@@ -32,7 +33,7 @@ class ImportCheckTest {
                 Map.of("r101", new ImportCheck.Location(ROOM, HEAD.id(), true),
                         "old", new ImportCheck.Location(UUID.randomUUID(), HEAD.id(), false),
                         "e1", new ImportCheck.Location(UUID.randomUUID(), EAST.id(), true)),
-                Set.of("ORG|DSK-1"), Set.of("tag-9"), b -> "ORG");
+                Set.of("ORG|DSK-1"), Set.of("tag-9"), b -> "ORG", Map.of("ama@school.test", MEMBER));
     }
 
     static ImportSheet.Parsed sheet(List<Map<String, Object>> rows) {
@@ -51,6 +52,7 @@ class ImportCheckTest {
         row.put("category", "desks");
         row.put("name", "Desk 1");
         row.put("location", "R101");
+        row.put("custodian", " Ama@School.test ");
         row.put("acquired_condition", "good");
         row.put("acquisition_date", LocalDate.of(2026, 9, 1));
         row.put("acquisition_cost", "450");
@@ -61,6 +63,7 @@ class ImportCheckTest {
         ImportCheck.Prepared p = r.rows().getFirst();
         assertThat(p.branch()).isEqualTo(HEAD);
         assertThat(p.locationId()).isEqualTo(ROOM);
+        assertThat(p.custodianMembershipId()).isEqualTo(MEMBER);
         assertThat(p.status()).isEqualTo(Asset.Status.IN_USE);
         assertThat(p.currentCondition()).isEqualTo(Asset.Condition.GOOD);
         assertThat(p.currency()).isEqualTo("GHS");
@@ -81,6 +84,7 @@ class ImportCheckTest {
         wrongBranch.put("name", "Desk 2");
         wrongBranch.put("branch", "HQ");
         wrongBranch.put("location", "E1");
+        wrongBranch.put("custodian", "nobody@school.test");
         wrongBranch.put("code", "dsk-1");
         wrongBranch.put("tag_code", "TAG-9");
         wrongBranch.put("f.seats", "two");
@@ -97,6 +101,7 @@ class ImportCheckTest {
         assertThat(problems(r, 3).get("branch")).isEqualTo("Branch is required");
         Map<String, String> second = problems(r, 4);
         assertThat(second.get("location")).contains("another branch");
+        assertThat(second.get("custodian")).contains("No active member").contains("nobody@school.test");
         assertThat(second.get("code")).contains("DSK-1").contains("used by another asset");
         assertThat(second.get("tag_code")).contains("Another asset has the tag");
         assertThat(second.get("f.seats")).contains("Seats is not a number");

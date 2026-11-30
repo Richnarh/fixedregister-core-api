@@ -40,8 +40,11 @@ public class EvidenceService {
     private final AccessService access;
     private final AssetService assets;
     private final MediaService media;
+    private final com.pointregister.organisation.application.BranchService branches;
 
-    public EvidenceService(CrudService cs, AccessService access, AssetService assets, MediaService media) {
+    public EvidenceService(CrudService cs, AccessService access, AssetService assets, MediaService media,
+                           com.pointregister.organisation.application.BranchService branches) {
+        this.branches = branches;
         this.cs = cs;
         this.access = access;
         this.assets = assets;
@@ -223,6 +226,82 @@ public class EvidenceService {
                     "EVENT_TYPE_INVALID");
         }
         return assets.attachMedia(assetId, eventId, mediaId, true);
+    }
+
+    // ---- assets missing evidence
+
+    /**
+     * {@code GET /evidence/missing}: a page of the reachable assets (not disposed of) with at least one event that an
+     * active rule covers and whose locked files fall short, by name; optionally of one sector or branch. Each rule is
+     * one query (rules are few): events of its type since its creation, on assets of its sector and category subtree,
+     * with fewer locked files (of its kind) than it asks.
+     */
+    public com.pointregister.records.PagedResult<AssetService.AssetView> missing(org.springframework.data.domain.Pageable pageable,
+                                                                                 String sector, UUID branchId) {
+        String sectorCode = sector == null || sector.isBlank() ? null : sector.trim().toUpperCase(Locale.ROOT);
+        if (sectorCode != null) access.requireSector(sectorCode);
+        List<String> parts = new ArrayList<>();
+        Map<String, Object> params = new HashMap<>();
+        int i = 0;
+        for (EvidenceRule r : EvidenceRule.query(cs.getEm()).where(EvidenceRule._active, true).andWhereIsNull(EvidenceRule._deletedAt).list()) {
+            String path = r.getCategoryId() == null ? null : categoryPath(r.getCategoryId());
+            if (r.getCategoryId() != null && path == null) continue;
+            StringBuilder q = new StringBuilder("""
+                    SELECT e.asset_id FROM asset_event e JOIN asset ra ON ra.id = e.asset_id""");
+            if (path != null) q.append(" JOIN asset_category rc ON rc.id = ra.category_id");
+            q.append(" WHERE e.event_type = :type").append(i).append(" AND e.occurred_at >= :since").append(i);
+            params.put("type" + i, r.getEventType());
+            params.put("since" + i, r.getCreatedAt());
+            if (r.getSectorCode() != null) {
+                q.append(" AND ra.sector_code = :sector").append(i);
+                params.put("sector" + i, r.getSectorCode());
+            }
+            if (path != null) {
+                q.append(" AND rc.path <@ CAST(:path").append(i).append(" AS ltree)");
+                params.put("path" + i, path);
+            }
+            q.append(" AND (SELECT count(*) FROM media m WHERE m.target_type = 'asset_event' AND m.target_id = e.id")
+                    .append(" AND m.locked AND m.deleted_at IS NULL");
+            if (r.getMediaKind() != null) {
+                q.append(" AND m.kind = :kind").append(i);
+                params.put("kind" + i, r.getMediaKind());
+            }
+            q.append(") < :min").append(i);
+            params.put("min" + i, r.getMinCount());
+            parts.add(q.toString());
+            i++;
+        }
+        if (parts.isEmpty()) return new com.pointregister.records.PagedResult<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        StringBuilder sql = new StringBuilder("SELECT a.id FROM asset a WHERE a.deleted_at IS NULL AND a.status <> 'DISPOSED' AND a.id IN (")
+                .append(String.join(" UNION ", parts)).append(")");
+        com.pointregister.access.application.BranchScope scope = access.scope();
+        if (!scope.all()) {
+            List<UUID> reachable = branches.reachableIds(scope);
+            sql.append(" AND a.branch_id IN (:branches)");
+            params.put("branches", reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
+        }
+        SectorScope sectors = access.sectorScope();
+        if (!sectors.all()) {
+            sql.append(" AND a.sector_code IN (:sectors)");
+            params.put("sectors", sectors.codes().isEmpty() ? List.of("") : List.copyOf(sectors.codes()));
+        }
+        if (sectorCode != null) {
+            sql.append(" AND a.sector_code = :onlySector");
+            params.put("onlySector", sectorCode);
+        }
+        if (branchId != null) {
+            branches.getReachable(branchId);
+            sql.append(" AND a.branch_id = :onlyBranch");
+            params.put("onlyBranch", branchId);
+        }
+        sql.append(" ORDER BY a.name, a.id");
+        var ids = com.pointregister.factory.Pagination.nativePage(cs.sql(sql.toString()).params(params), pageable, row -> (UUID) row.get("id"));
+        Map<UUID, Asset> byId = new HashMap<>();
+        if (!ids.pageResult().isEmpty()) {
+            Asset.query(cs.getEm()).whereIn(Asset._id, ids.pageResult()).list().forEach(a -> byId.put(a.getId(), a));
+        }
+        List<Asset> page = ids.pageResult().stream().map(byId::get).filter(Objects::nonNull).toList();
+        return com.pointregister.factory.Pagination.withContent(ids, assets.views(page));
     }
 
     // ---- helpers

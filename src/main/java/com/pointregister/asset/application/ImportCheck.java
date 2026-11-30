@@ -39,13 +39,14 @@ public final class ImportCheck {
      *   <li>its visible categories by code, and every visible field key of the sector;</li>
      *   <li>the open branches the importer reaches, found by code, label or name (all lower case);</li>
      *   <li>the open and closed locations by lower-case code;</li>
+     *   <li>the active members by lower-case email (a custodian);</li>
      *   <li>the codes already registered ({@code scopeKey|CODE}) and the tag codes in use (lower case);</li>
      *   <li>how a row's sector and branch give its code's scope key.</li>
      * </ul>
      */
     public record Context(String sectorCode, Map<String, Category> categories, Set<String> fieldKeys, List<Branch> openBranches,
                           Map<String, Branch> branchesByName, Map<String, Location> locations, Set<String> registeredCodes,
-                          Set<String> usedTags, Function<Branch, String> scopeKey) {
+                          Set<String> usedTags, Function<Branch, String> scopeKey, Map<String, UUID> custodians) {
     }
 
     /** One problem: the spreadsheet row (0 for the file), the column key (null for the row) and what is wrong. */
@@ -53,7 +54,8 @@ public final class ImportCheck {
     }
 
     /** A row ready to register. {@code code} null: generate one. */
-    public record Prepared(int row, Category category, Branch branch, UUID locationId, String code, String tagCode, String name,
+    public record Prepared(int row, Category category, Branch branch, UUID locationId, UUID custodianMembershipId, String code,
+                           String tagCode, String name,
                            String description, Asset.Status status, Asset.Condition acquiredCondition,
                            Asset.Condition currentCondition, LocalDate acquisitionDate, BigDecimal acquisitionCost, String currency,
                            String supplier, String invoiceNumber, ObjectNode attributes) {
@@ -124,6 +126,12 @@ public final class ImportCheck {
             else if (branch != null && !l.branchId().equals(branch.id())) e.add("location", "The location " + locationCode + " is in another branch");
             else locationId = l.id();
         }
+        UUID custodianId = null;
+        String custodian = e.get("custodian", () -> ImportRules.text(v.get("custodian")));
+        if (custodian != null) {
+            custodianId = ctx.custodians() == null ? null : ctx.custodians().get(custodian.toLowerCase(Locale.ROOT));
+            if (custodianId == null) e.add("custodian", "No active member has the email " + custodian);
+        }
 
         Asset.Status status = e.get("status", () -> {
             Asset.Status s = ImportRules.choice(Asset.Status.class, v.get("status"));
@@ -180,7 +188,7 @@ public final class ImportCheck {
         }
 
         if (!e.clean()) return null;
-        return new Prepared(n, category, branch, locationId, code, tag, name, ImportRules.text(v.get("description")), status, acquired,
+        return new Prepared(n, category, branch, locationId, custodianId, code, tag, name, ImportRules.text(v.get("description")), status, acquired,
                 current != null ? current : acquired, date, cost, currency, ImportRules.text(v.get("supplier")),
                 ImportRules.text(v.get("invoice_number")), attributes);
     }

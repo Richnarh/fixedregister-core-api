@@ -33,13 +33,15 @@ public final class AccessRecords {
             @NotBlank String roleCode,
             UUID homeBranchId,
             Membership.BranchScope branchScope,
-            @Size(max = 50) List<UUID> branchIds) {
+            @Size(max = 50) List<UUID> branchIds,
+            Membership.SectorScope sectorScope,
+            @Size(max = 20) List<String> sectorCodes) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record InvitationView(UUID id, String email, String fullName, String role, BranchRef homeBranch,
-                                 String branchScope, List<BranchRef> branches, Invitation.State state,
-                                 OffsetDateTime expiresAt, OffsetDateTime createdAt, String createdBy) {
+                                 String branchScope, List<BranchRef> branches, String sectorScope, List<String> sectorCodes,
+                                 Invitation.State state, OffsetDateTime expiresAt, OffsetDateTime createdAt, String createdBy) {
     }
 
     /** What the invitation link shows before it is accepted. */

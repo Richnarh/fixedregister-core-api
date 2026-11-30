@@ -30,9 +30,11 @@ import java.util.UUID;
 @Tag(name = "Labels and scan")
 public class LabelController {
     private final LabelService labels;
+    private final com.pointregister.identity.application.UsageLimits limits;
 
-    public LabelController(LabelService labels) {
+    public LabelController(LabelService labels, com.pointregister.identity.application.UsageLimits limits) {
         this.labels = labels;
+        this.limits = limits;
     }
 
     /**
@@ -48,6 +50,7 @@ public class LabelController {
     @PreAuthorize("@access.can('LABEL_PRINT')")
     @Operation(summary = "Labels for these assets as a PDF (A4 sheets or thermal labels; QR code or Code 128)")
     public ResponseEntity<byte[]> print(@Valid @RequestBody LabelRequest request) {
+        limits.labels();
         LabelService.Pdf pdf = labels.print(request.assetIds(), request.layout(), request.symbol(), request.skip() == null ? 0 : request.skip());
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

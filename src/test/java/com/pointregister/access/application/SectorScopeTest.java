@@ -30,4 +30,13 @@ class SectorScopeTest {
                 .containsExactly("EDUCATION", "GENERAL_BUSINESS");
         assertThat(MembershipRules.sectorCodes(null)).isEmpty();
     }
+
+    @Test
+    void aGrantStaysWithinTheScope() {
+        SectorScope limited = new SectorScope(false, java.util.Set.of("EDUCATION", "HEALTH"));
+        org.assertj.core.api.Assertions.assertThat(SectorScope.everything().reachesAll(true, java.util.List.of())).isTrue();
+        org.assertj.core.api.Assertions.assertThat(limited.reachesAll(true, java.util.List.of())).isFalse();
+        org.assertj.core.api.Assertions.assertThat(limited.reachesAll(false, java.util.List.of("EDUCATION"))).isTrue();
+        org.assertj.core.api.Assertions.assertThat(limited.reachesAll(false, java.util.List.of("EDUCATION", "GENERAL_BUSINESS"))).isFalse();
+    }
 }

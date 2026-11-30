@@ -31,8 +31,11 @@ public class CategoryAdminService {
     private final CategoryService categories;
     private final com.pointregister.access.application.AccessService access;
 
+    private final List<FieldUsage> usage;
+
     public CategoryAdminService(CrudService cs, OrgCounters counters, CategoryService categories,
-                                com.pointregister.access.application.AccessService access) {
+                                com.pointregister.access.application.AccessService access, List<FieldUsage> usage) {
+        this.usage = List.copyOf(usage);
         this.cs = cs;
         this.counters = counters;
         this.categories = categories;
@@ -184,6 +187,16 @@ public class CategoryAdminService {
             List<String> options = change.options() != null ? change.options() : FieldRules.options(f.getOptions());
             JsonNode validation = change.validation() != null ? change.validation() : JSON.readTree(f.getValidation());
             FieldRules.Settings settings = settings(f.getType(), options, validation);
+            // an option assets still hold stays until they are changed
+            List<String> removed = removedOptions(FieldRules.options(f.getOptions()), settings.options());
+            if (!removed.isEmpty()) {
+                Map<String, Long> inUse = new TreeMap<>();
+                for (FieldUsage u : usage) u.optionUses(f.getSectorCode(), f.getKey(), f.getType(), removed).forEach((k, v) -> inUse.merge(k, v, Long::sum));
+                if (!inUse.isEmpty()) {
+                    throw new ApiError(HttpStatus.CONFLICT, "Assets still use " + String.join(", ", inUse.keySet())
+                            + ". Change them first, or hide the field.", "OPTION_IN_USE", inUse);
+                }
+            }
             f.setOptions(JSON.writeValueAsString(settings.options()));
             f.setValidation(JSON.writeValueAsString(settings.validation()));
         }
@@ -258,6 +271,12 @@ public class CategoryAdminService {
             out.add(c);
         }
         return out;
+    }
+
+    /** The options of {@code before} that {@code after} no longer has, in their order. */
+    static List<String> removedOptions(List<String> before, List<String> after) {
+        Set<String> kept = new HashSet<>(after == null ? List.of() : after);
+        return (before == null ? List.<String>of() : before).stream().filter(o -> !kept.contains(o)).toList();
     }
 
     private static FieldRules.Settings settings(FieldType type, List<String> options, JsonNode validation) {

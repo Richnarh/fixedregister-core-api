@@ -38,9 +38,11 @@ public class MediaController {
             + " or @access.can('MOVEMENT_RECEIVE')";
 
     private final MediaService media;
+    private final com.pointregister.identity.application.UsageLimits limits;
 
-    public MediaController(MediaService media) {
+    public MediaController(MediaService media, com.pointregister.identity.application.UsageLimits limits) {
         this.media = media;
+        this.limits = limits;
     }
 
     public record UploadRequest(@NotNull Media.Kind kind, @NotBlank @Size(max = 100) String contentType, @Positive long size) {
@@ -59,6 +61,7 @@ public class MediaController {
     @PreAuthorize(UPLOADER)
     @Operation(summary = "A pre-signed upload: photo (PNG, JPG, WebP, HEIC, 15 MB), video (MP4, MOV, 25 MB) or document (PDF, PNG, JPG, 20 MB); then POST /media")
     public ResponseEntity<ApiResponse<Uploads.Ticket>> uploadUrl(@Valid @RequestBody UploadRequest request) {
+        limits.upload();
         return ResponseEntity.ok(ApiResponse.success("Upload the file to the URL", HttpStatus.OK,
                 media.ticket(request.kind(), request.contentType(), request.size())));
     }
@@ -67,6 +70,7 @@ public class MediaController {
     @PreAuthorize(UPLOADER)
     @Operation(summary = "Confirm an uploaded file: checks its type, size and checksum and records it, unattached")
     public ResponseEntity<ApiResponse<MediaView>> confirm(@Valid @RequestBody ConfirmRequest request) {
+        limits.upload();
         return new ResponseEntity<>(ApiResponse.success("File saved", HttpStatus.CREATED,
                 media.confirm(request.kind(), request.key(), request.fileName(), request.caption(), request.sha256())),
                 HttpStatus.CREATED);

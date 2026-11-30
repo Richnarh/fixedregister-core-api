@@ -86,7 +86,7 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   - Without a condition sent, the severity sets one when worse than now (moderate: fair, major: poor, total loss:
     broken).
   - `POST /damage-reports/{id}/resolve` `{version, resolution (REPAIRED, CLAIMED, WRITTEN_OFF, NO_ACTION), note?,
-    condition?, status?}`: DAMAGE_RESOLVED. `GET /assets/{id}/damage-reports`, `GET /damage-reports?status=&severity=`,
+    condition?, status?}`: DAMAGE_RESOLVED. `GET /assets/{id}/damage-reports`, `GET /damage-reports?status=&all=true&severity=` (open by default; `all` lists both),
     `GET /damage-reports/{id}`.
 - Done (Phase 2 carry-over): evidence rules may name the workflow events (assigned, returned, checked out and in,
   moved, condition and status changes, damage reported and resolved, found, movement dispatch and receipt, third

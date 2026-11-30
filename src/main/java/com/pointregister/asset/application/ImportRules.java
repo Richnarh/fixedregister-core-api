@@ -19,7 +19,7 @@ import java.util.Locale;
  */
 public final class ImportRules {
     /** The columns every import sheet has, in order; the category's fields follow as {@code f.<key>}. */
-    public static final List<String> COMMON = List.of("category", "name", "code", "tag_code", "branch", "location", "status",
+    public static final List<String> COMMON = List.of("category", "name", "code", "tag_code", "branch", "location", "custodian", "status",
             "acquired_condition", "current_condition", "acquisition_date", "acquisition_cost", "currency", "supplier",
             "invoice_number", "description");
     /** Columns a sheet cannot do without. */

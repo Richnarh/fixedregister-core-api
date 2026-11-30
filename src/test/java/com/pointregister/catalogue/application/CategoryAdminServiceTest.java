@@ -44,4 +44,12 @@ class CategoryAdminServiceTest {
         assertThatThrownBy(() -> CategoryAdminService.checkVersion(3, null)).isInstanceOf(ApiError.class)
                 .hasMessageContaining("version");
     }
+
+    @Test
+    void removedOptionsAreThoseNoLongerListed() {
+        assertThat(CategoryAdminService.removedOptions(java.util.List.of("Oak", "Pine", "Steel"), java.util.List.of("Pine", "Glass")))
+                .containsExactly("Oak", "Steel");
+        assertThat(CategoryAdminService.removedOptions(java.util.List.of("Oak"), java.util.List.of("Oak"))).isEmpty();
+        assertThat(CategoryAdminService.removedOptions(null, java.util.List.of("Oak"))).isEmpty();
+    }
 }

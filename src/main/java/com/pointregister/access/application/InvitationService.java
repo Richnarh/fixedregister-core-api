@@ -59,9 +59,11 @@ public class InvitationService {
     private final Mailer mailer;
     private final AuthService auth;
     private final OAuthService oauth;
+    private final MemberService members;
 
     public InvitationService(CrudService cs, MembershipRules rules, AccessService access, PermissionCatalog permissions,
-                             AuditService audit, Mailer mailer, AuthService auth, OAuthService oauth) {
+                             AuditService audit, Mailer mailer, AuthService auth, OAuthService oauth, MemberService members) {
+        this.members = members;
         this.cs = cs;
         this.rules = rules;
         this.access = access;
@@ -82,9 +84,23 @@ public class InvitationService {
                 .param("org", CurrentUser.organisationId())
                 .param("paths", scope.sqlArray())
                 .list(row -> (UUID) row.get(0));
+        SectorScope sectors = access.sectorScope();
+        // an actor limited to some sectors sees only invitations limited to sectors they reach
+        List<UUID> sectorVisible = sectors.all() ? null : cs.sql("""
+                        SELECT id FROM invitation WHERE organisation_id = :org AND sector_scope = 'SELECTED'
+                        AND sector_codes <@ CAST(:codes AS text[])""")
+                .param("org", CurrentUser.organisationId())
+                // sector codes are A-Z and _ only, so a plain array literal is safe
+                .param("codes", "{" + String.join(",", sectors.codes()) + "}")
+                .list(row -> (UUID) row.get(0));
+        if (sectorVisible != null) {
+            Set<UUID> allowed = new HashSet<>(sectorVisible);
+            visible = visible == null ? sectorVisible : visible.stream().filter(allowed::contains).toList();
+        }
+        List<UUID> visibleIds = visible;
         PagedResult<Invitation> page = pagination.page(pageable, qb -> {
             qb.where(Invitation._organisationId, CurrentUser.organisationId());
-            if (visible != null) qb.andWhereIn(Invitation._id, visible.isEmpty() ? List.of(new UUID(0, 0)) : visible);
+            if (visibleIds != null) qb.andWhereIn(Invitation._id, visibleIds.isEmpty() ? List.of(new UUID(0, 0)) : visibleIds);
             if (pendingOnly) {
                 qb.andWhereIsNull(Invitation._acceptedAt).andWhereIsNull(Invitation._revokedAt)
                         .andWhere(Invitation._expiresAt, ">", now);
@@ -106,6 +122,13 @@ public class InvitationService {
         String role = rules.checkAssignableRole(request.roleCode());
         Membership.BranchScope scope = request.branchScope() == null ? Membership.BranchScope.SELECTED : request.branchScope();
         List<UUID> extras = rules.checkBranches(request.homeBranchId(), scope, request.branchIds());
+        // a manager limited to some sectors invites into those by default; the checks are a member edit's
+        SectorScope actorSectors = access.sectorScope();
+        Membership.SectorScope sectorScope = request.sectorScope() != null ? request.sectorScope()
+                : actorSectors.all() ? Membership.SectorScope.ALL : Membership.SectorScope.SELECTED;
+        List<String> requestedSectors = request.sectorScope() == null && request.sectorCodes() == null && !actorSectors.all()
+                ? List.copyOf(actorSectors.codes()) : request.sectorCodes();
+        List<String> sectorCodes = members.checkSectors(role, sectorScope, requestedSectors);
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
         AppUser existing = AppUser.query(cs.getEm()).where(AppUser._email, email).execute();
@@ -133,6 +156,8 @@ public class InvitationService {
         invitation.setHomeBranchId(request.homeBranchId());
         invitation.setBranchScope(scope);
         invitation.setBranchIds(extras.toArray(new UUID[0]));
+        invitation.setSectorScope(sectorScope);
+        invitation.setSectorCodes(sectorCodes.toArray(new String[0]));
         invitation.setInvitedBy(inviter.getId());
         String token = issueToken(invitation);
         cs.save(invitation);
@@ -275,6 +300,21 @@ public class InvitationService {
         List<UUID> extras = invitation.getBranchScope() == Membership.BranchScope.SELECTED
                 ? existingBranches(Arrays.asList(invitation.getBranchIds())) : List.of();
         rules.replaceBranches(membership, extras);
+        // sectors disabled since the invitation are left out; with none left the limit would shut the member out of
+        // everything, so the invitation is refused instead
+        List<String> sectorCodes = List.of();
+        if (invitation.getSectorScope() == Membership.SectorScope.SELECTED) {
+            Set<String> enabled = new HashSet<>();
+            com.pointregister.catalogue.domain.OrganisationSector.query(cs.getEm())
+                    .whereIsNull(com.pointregister.catalogue.domain.OrganisationSector._deletedAt)
+                    .list().forEach(o -> enabled.add(o.getSectorCode()));
+            sectorCodes = Arrays.stream(invitation.getSectorCodes()).filter(enabled::contains).toList();
+            if (sectorCodes.isEmpty()) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "This invitation is no longer valid. Ask for a new one.", "INVITATION_INVALID");
+            }
+        }
+        members.writeSectors(membership, invitation.getSectorScope(), sectorCodes);
+        cs.save(membership);
 
         invitation.setAcceptedAt(AppTime.now());
         cs.save(invitation);
@@ -327,7 +367,9 @@ public class InvitationService {
         boolean allowed = inviter != null && inviter.isActive()
                 && permissions.has(inviter.getRoleCode(), "USER_INVITE")
                 && access.reachesAll(access.computeScope(inviter.getId()), invitation.getBranchScope(),
-                invitation.getHomeBranchId(), Arrays.asList(invitation.getBranchIds()));
+                invitation.getHomeBranchId(), Arrays.asList(invitation.getBranchIds()))
+                && access.computeSectorScope(inviter.getId()).reachesAll(invitation.getSectorScope() == Membership.SectorScope.ALL,
+                Arrays.asList(invitation.getSectorCodes()));
         if (!allowed) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "This invitation is no longer valid. Ask for a new one.", "INVITATION_INVALID");
         }
@@ -337,7 +379,9 @@ public class InvitationService {
     private Invitation manageable(UUID id) {
         Invitation invitation = cs.getById(Invitation.class, id);
         if (!access.reachesAll(access.scope(), invitation.getBranchScope(), invitation.getHomeBranchId(),
-                Arrays.asList(invitation.getBranchIds()))) {
+                Arrays.asList(invitation.getBranchIds()))
+                || !access.sectorScope().reachesAll(invitation.getSectorScope() == Membership.SectorScope.ALL,
+                Arrays.asList(invitation.getSectorCodes()))) {
             throw new ApiError(HttpStatus.NOT_FOUND, "Invitation not found with id: " + id, "NOT_FOUND");
         }
         return invitation;
@@ -390,6 +434,6 @@ public class InvitationService {
         return new InvitationView(i.getId(), i.getEmail(), i.getFullName(), i.getRoleCode(),
                 branches.get(i.getHomeBranchId()), i.getBranchScope().name(),
                 Arrays.stream(i.getBranchIds()).map(branches::get).filter(Objects::nonNull).toList(),
-                i.state(now), i.getExpiresAt(), i.getCreatedAt(), i.getCreatedBy());
+                i.getSectorScope().name(), Arrays.stream(i.getSectorCodes()).sorted().toList(), i.state(now), i.getExpiresAt(), i.getCreatedAt(), i.getCreatedBy());
     }
 }

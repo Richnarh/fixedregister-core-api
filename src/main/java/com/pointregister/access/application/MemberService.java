@@ -40,6 +40,18 @@ public class MemberService {
             JOIN branch b ON b.id = m.home_branch_id
             WHERE m.organisation_id = :org""";
 
+    /** The organisation's active members by lower-case email (for imports that name a custodian). */
+    public Map<String, UUID> activeByEmail() {
+        Map<String, UUID> out = new HashMap<>();
+        cs.sql("""
+                        SELECT m.id, lower(u.email::text) FROM membership m JOIN app_user u ON u.id = m.user_id
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' """)
+                .param("org", CurrentUser.organisationId())
+                .list(r -> new Object[]{r.get(0), r.get(1)})
+                .forEach(r -> out.put((String) r[1], (UUID) r[0]));
+        return out;
+    }
+
     /** For an actor limited to some branches: only members limited to branches the actor reaches. */
     static final String IN_SCOPE = """
              AND m.branch_scope = 'SELECTED' AND b.path <@ ANY(CAST(:paths AS ltree[]))
@@ -284,8 +296,13 @@ public class MemberService {
      * {@code SECTOR_OUT_OF_SCOPE}).
      */
     private void setSectors(Membership member, Membership.SectorScope scope, List<String> requested) {
+        writeSectors(member, scope, checkSectors(member.getRoleCode(), scope, requested));
+    }
+
+    /** The sector codes a grant of {@code scope} may give, checked as {@link #setSectors} says; empty for ALL. */
+    List<String> checkSectors(String roleCode, Membership.SectorScope scope, List<String> requested) {
         SectorScope actor = access.sectorScope();
-        if (Role.OWNER.equals(member.getRoleCode()) && scope != Membership.SectorScope.ALL) {
+        if (Role.OWNER.equals(roleCode) && scope != Membership.SectorScope.ALL) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "The Owner always reaches every sector.", "OWNER_ALL_SECTORS");
         }
         List<String> codes = MembershipRules.sectorCodes(requested);
@@ -305,6 +322,11 @@ public class MemberService {
                 if (!actor.reaches(c)) throw outOfScope();
             }
         }
+        return codes;
+    }
+
+    /** Sets a member's sectors as given (already checked); used by member edits and by accepting an invitation. */
+    void writeSectors(Membership member, Membership.SectorScope scope, List<String> codes) {
         member.setSectorScope(scope);
         for (MembershipSector old : MembershipSector.query(cs.getEm()).where(MembershipSector._membershipId, member.getId()).list()) {
             cs.delete(old);

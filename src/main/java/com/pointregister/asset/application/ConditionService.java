@@ -249,13 +249,16 @@ public class ConditionService {
         return views(List.of(report(id))).getFirst();
     }
 
-    /** Damage reports of reachable assets (open ones by default), newest first; filter by severity. */
-    public PagedResult<DamageView> list(Pageable pageable, DamageReport.Status status, DamageReport.Severity severity) {
+    /** Damage reports of reachable assets (open ones by default, every one with {@code all}), newest first; by severity. */
+    public PagedResult<DamageView> list(Pageable pageable, DamageReport.Status status, boolean all, DamageReport.Severity severity) {
         StringBuilder sql = new StringBuilder("""
                 SELECT d.id FROM damage_report d JOIN asset a ON a.id = d.asset_id
-                WHERE d.deleted_at IS NULL AND a.deleted_at IS NULL AND d.status = :status""");
+                WHERE d.deleted_at IS NULL AND a.deleted_at IS NULL""");
         Map<String, Object> params = new HashMap<>();
-        params.put("status", (status == null ? DamageReport.Status.OPEN : status).name());
+        if (!all || status != null) {
+            sql.append(" AND d.status = :status");
+            params.put("status", (status == null ? DamageReport.Status.OPEN : status).name());
+        }
         BranchScope scope = access.scope();
         if (!scope.all()) {
             List<UUID> reachable = branches.reachableIds(scope);

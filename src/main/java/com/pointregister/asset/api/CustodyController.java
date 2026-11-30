@@ -134,13 +134,14 @@ public class CustodyController {
 
     @GetMapping("/damage-reports")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Damage reports (?status=OPEN|RESOLVED, default OPEN; &severity=)")
+    @Operation(summary = "Damage reports (?status=OPEN|RESOLVED, default OPEN; all=true for both; &severity=)")
     public ResponseEntity<ApiResponse<PagedResult<ConditionService.DamageView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) DamageReport.@Nullable Status status,
+            @RequestParam(defaultValue = "false") boolean all,
             @RequestParam(required = false) DamageReport.@Nullable Severity severity) {
         return ResponseEntity.ok(ApiResponse.success("Damage reports retrieved successfully", HttpStatus.OK,
-                condition.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, severity)));
+                condition.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, all, severity)));
     }
 
     @GetMapping("/damage-reports/{id}")
