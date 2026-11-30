@@ -92,6 +92,29 @@ public class MovementOverview {
         this.assets = assets;
     }
 
+    /** The movements' tiles on the dashboard: what is away now, what is overdue, and the latest movements. */
+    public record DashboardTiles(Amount inTransit, Amount withThirdParties, Amount leavingOrganisation, long overdue,
+                                 long expectedToday, long openExceptions, List<MovementService.MovementSummaryView> recent) {
+    }
+
+    /**
+     * The dashboard's movement tiles for the organisation, or one branch and those below it ({@code branchId}), within
+     * the person's reach: the same figures as {@link #overview}'s totals, and the {@code recent} movements requested
+     * last (most 10).
+     */
+    public DashboardTiles dashboard(UUID branchId) {
+        Scope s = scope(branchId, null);
+        Totals t = totals(s, MovementService.today());
+        var q = cs.sql("SELECT DISTINCT m.id, m.requested_at" + s.from() + " ORDER BY m.requested_at DESC, m.id DESC LIMIT " + TOP);
+        q.params(s.params());
+        List<UUID> ids = q.list(r -> (UUID) r.get(0));
+        Map<UUID, Movement> byId = new HashMap<>();
+        if (!ids.isEmpty()) Movement.query(cs.getEm()).whereIn(Movement._id, ids).list().forEach(m -> byId.put(m.getId(), m));
+        List<MovementService.MovementSummaryView> recent = movements.summaries(ids.stream().map(byId::get).filter(Objects::nonNull).toList());
+        return new DashboardTiles(t.inTransit(), t.withThirdParties(), t.leavingOrganisation(), t.overdue(), t.expectedToday(),
+                t.openExceptions(), recent);
+    }
+
     public Overview overview(String level, UUID branchId, LocalDate asAt) {
         boolean branchLevel = "branch".equalsIgnoreCase(level);
         if (!branchLevel && !"organisation".equalsIgnoreCase(level)) {

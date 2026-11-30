@@ -243,6 +243,33 @@ public class InventoryService {
         return new Inventory(level, null, asAt, at, total(own.values()), lines);
     }
 
+    // ---- for other modules (the asset flow report)
+
+    /** One asset as it was (or is): where, held by whom, status, condition, sector, category and cost. */
+    public record AssetState(UUID assetId, UUID branchId, UUID locationId, UUID custodianMembershipId, String status,
+                             String condition, String sectorCode, UUID categoryId, BigDecimal cost, String currency) {
+    }
+
+    /**
+     * Every asset of the inventory at that moment ({@code at} null: now), rebuilt from the ledger, within the signed-in
+     * person's branches and sectors; disposed assets and those registered after it are left out. {@code branchId}
+     * (and below) and {@code sector} narrow it, as in {@link #inventory}.
+     */
+    public List<AssetState> statesAt(OffsetDateTime at, UUID branchId, String sector) {
+        if (at != null && at.isAfter(AppTime.now())) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The moment cannot be in the future.", "DATE_INVALID");
+        }
+        String branchPath = branchId == null ? null : branches.getReachable(branchId).getPath();
+        Map<String, Object> p = new LinkedHashMap<>();
+        InventorySql.From from = InventorySql.source(CurrentUser.organisationId(), at, reach(), p);
+        String sql = "SELECT inv.* FROM " + from.sql() + " WHERE true" + from.reach()
+                + InventorySql.narrow(new InventorySql.Narrow(branchPath, null, sector(sector), null, null), p) + " ORDER BY inv.id";
+        return cs.sql(sql).params(p).list(r -> new AssetState((UUID) r.get("id"), (UUID) r.get("branch_id"),
+                (UUID) r.get("location_id"), (UUID) r.get("custodian_membership_id"), r.getString("status"),
+                r.getString("current_condition"), r.getString("sector_code"), (UUID) r.get("category_id"),
+                r.getBigDecimal("cost"), r.getString("currency")));
+    }
+
     // ---- the assets behind a number
 
     /** The assets counted under the filter, now or as at, each with where it is now (or was then). */
