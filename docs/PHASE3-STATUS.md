@@ -301,3 +301,46 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   The SQL runs only against the database (integration, not run).
 - Reports and exports (PDF and Excel, the asset passport, the full export with a media ZIP) are the other API
   session's.
+
+## Reports, the asset passport and data exports (V39)
+
+- Done: `GET /reports/{type}?format=pdf|xlsx` (`REPORT_VIEW`), each built from the services the screens use, so it
+  shows only the person's branches and sectors. PDF: A4 landscape, header repeated per page, at most 5,000 rows a table
+  (it says how many it left out; Excel has them all). Excel: a sheet per table, real numbers and dates, header frozen.
+
+  | Type | Narrowed by | Contents |
+  |---|---|---|
+  | `register` | `asAt`, `branchId`, `sector`, `status` | every asset: code, name, sector, category, branch, location, custodian, status, condition, acquired, cost, where now |
+  | `by-branch` | `asAt`, `branchId`, `sector` | the branch tree, own and rolled up, cost per currency, by status |
+  | `by-location` | `branchId` or `locationId`, `asAt`, `sector` | the location tree, and the assets by location |
+  | `by-custodian` | `asAt`, `branchId`, `sector` | by holder, and the held assets by holder |
+  | `missing` | `asAt`, `branchId`, `sector` | the missing assets and when each went missing |
+  | `stocktake` | `id` | the result per outcome with cost, every line, the unknown codes |
+  | `movements` | `from`, `to`, `status`, `branchId`, `asAt` | the overview (totals, by branch, routes, age, top overdue, third parties, weekly trend) and the movements |
+  | `inventory` | `level`, `id`, `branchId`, `sector`, `asAt` | the inventory at any level |
+  | `audit-pack` | `from`, `to` (required), `branchId`, `sector` | a ZIP of Excel workbooks: register, by branch and missing at the period's end; movements, exits, damage and stock-takes of the period |
+
+  - Errors: 404 `REPORT_NOT_FOUND`; 400 `FORMAT_INVALID`, `BRANCH_REQUIRED`, `STOCKTAKE_REQUIRED`, `PERIOD_REQUIRED`,
+    `PERIOD_INVALID`, `TOO_MANY_ASSETS` (over 50,000), `TOO_MANY_ROWS` (over 20,000).
+- Done: `GET /assets/{id}/passport` (`ASSET_VIEW`): one PDF with the asset's details and fields, its first photo (a PNG
+  or JPEG up to 4,000 pixels a side), the QR code its label opens, every ledger event with what it changed, custody,
+  movements and damage reports.
+- Done: full data exports (`data_export`). `POST /exports {includeMedia?}` (`REPORT_VIEW`, members who reach every
+  branch and sector, else 403 `WHOLE_ORGANISATION_ONLY`) answers 202 and builds the ZIP in the background: one CSV per
+  table (UTF-8, formula-like text guarded), and the files by record unless `includeMedia: false`. The audit log comes
+  only for a requester with `AUDIT_VIEW`, the members (name, email, role) only with `USER_MANAGE`. Secrets (sessions,
+  codes, tokens, invitations) are never exported.
+  - `GET /exports`, `GET /exports/{id}` (QUEUED, RUNNING, DONE, FAILED with a reason), `GET /exports/{id}/download-url`
+    (a 15-minute link; 409 `EXPORT_NOT_READY`). One at a time per organisation (409 `EXPORT_RUNNING`); at most 200 MB
+    (FAILED: ask without the files). The worker re-checks the requester's access when it starts; one lost in a
+    restart shows FAILED after 2 hours (6 if it never started) and a new one can be asked for.
+- Movements (from the spec check): each item has the asset's `photoMediaId`; the movement has `dispatchedBy` and
+  `receivedBy`; the totals have `overdueReturns`. `GET /movements/destinations` lists every open branch to send to.
+  Approve and reject pass the movement's branches and sectors, so a requester alone in the organisation may approve
+  their own request.
+- Tests: `ReportWriterTest` (Excel cells, sheet names, PDF paging and the left-out note, photos, CSV, report names,
+  paging, the passport's change text), `ModuleBoundaryTest`. `RowLevelSecurityTest` lists `data_export`;
+  `CrossTenantApiTest` covers the export and the passport (`/reports/{type}` is a name, skipped). Neither run.
+- Not yet: the audit pack's exits, damage and stock-take sheets read every page of those lists and filter the period
+  in memory, and do not narrow by branch or sector (their list services take no period or branch). A ZIP is stored in
+  one piece, hence the 200 MB limit.

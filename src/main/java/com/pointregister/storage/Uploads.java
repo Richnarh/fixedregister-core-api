@@ -135,6 +135,20 @@ public class Uploads {
                 .content();
     }
 
+    /**
+     * Stores a file the server made itself (a data export) at {@code org/<id>/<area>/<name>} in private storage, never
+     * under {@code incoming/}; returns its key. {@code name} is a plain file name made by the server.
+     */
+    public String store(UUID organisationId, String area, String name, byte[] content, String contentType) {
+        if (name == null || !name.matches("[A-Za-z0-9._-]{1,120}") || name.startsWith(".")) {
+            throw new IllegalArgumentException("Not a plain file name: " + name);
+        }
+        String key = prefix(organisationId, area) + name;
+        ObjectStorage.checkKey(key);
+        storage.put(ObjectStorage.Bucket.PRIVATE, key, content, contentType);
+        return key;
+    }
+
     /** A short-lived link to read the object, or null when there is no key. */
     public String downloadUrl(String key) {
         if (key == null) return null;

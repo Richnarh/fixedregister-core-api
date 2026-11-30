@@ -59,7 +59,7 @@ public class InventoryService {
     public record InventoryAsset(UUID id, String code, String name, String sectorCode, UUID categoryId, String categoryName,
                                  UUID branchId, String branchName, UUID locationId, String locationName,
                                  UUID custodianMembershipId, String custodianName, String status, String condition,
-                                 BigDecimal cost, String currency, WhereNow whereNow) {
+                                 BigDecimal cost, String currency, LocalDate acquisitionDate, WhereNow whereNow) {
     }
 
     private final CrudService cs;
@@ -275,6 +275,31 @@ public class InventoryService {
     /** The assets counted under the filter, now or as at, each with where it is now (or was then). */
     public PagedResult<InventoryAsset> assets(AssetFilter f, LocalDate asAt, Pageable pageable) {
         OffsetDateTime at = InventoryRules.moment(asAt, AppTime.now().toLocalDate());
+        InventorySql.Query q = assetQuery(f, at);
+        var sql = cs.sql(q.sql()).params(q.params());
+        PagedResult<Row> page = Pagination.nativePage(sql, pageable, r -> r);
+        return Pagination.withContent(page, views(page.pageResult(), at));
+    }
+
+    /**
+     * The same, all of them (a report or export), at most {@code max}: 400 {@code TOO_MANY_ASSETS} past it, so a report
+     * is never silently cut short.
+     */
+    public List<InventoryAsset> assetList(AssetFilter f, LocalDate asAt, int max) {
+        OffsetDateTime at = InventoryRules.moment(asAt, AppTime.now().toLocalDate());
+        InventorySql.Query q = assetQuery(f, at);
+        List<Row> rows = cs.sql(q.sql()).params(q.params()).setMaxResults(max + 1).list(r -> r);
+        if (rows.size() > max) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "More than " + max + " assets: narrow the report by branch or sector.",
+                    "TOO_MANY_ASSETS");
+        }
+        List<InventoryAsset> out = new ArrayList<>(rows.size());
+        // names and "where now" are looked up a page at a time
+        for (int i = 0; i < rows.size(); i += 1000) out.addAll(views(rows.subList(i, Math.min(rows.size(), i + 1000)), at));
+        return out;
+    }
+
+    private InventorySql.Query assetQuery(AssetFilter f, OffsetDateTime at) {
         InventorySql.Reach reach = reach();
         String branchPath = f.branchId() == null ? null : branches.getReachable(f.branchId()).getPath();
         if (f.locationId() != null) locations.requireReachable(f.locationId());
@@ -288,12 +313,9 @@ public class InventoryService {
         }
         List<String> statuses = f.statuses() == null ? null : f.statuses().stream().filter(Objects::nonNull)
                 .map(x -> x.strip().toUpperCase(Locale.ROOT)).distinct().toList();
-        InventorySql.Query q = InventorySql.assets(CurrentUser.organisationId(), at, reach,
+        return InventorySql.assets(CurrentUser.organisationId(), at, reach,
                 new InventorySql.Narrow(branchPath, null, sector(f.sector()), categoryPath, statuses), f.locationId(),
                 Boolean.TRUE.equals(f.noLocation()), f.custodianMembershipId(), Boolean.TRUE.equals(f.noCustodian()));
-        var sql = cs.sql(q.sql()).params(q.params());
-        PagedResult<Row> page = Pagination.nativePage(sql, pageable, r -> r);
-        return Pagination.withContent(page, views(page.pageResult(), at));
     }
 
     private List<InventoryAsset> views(List<Row> rows, OffsetDateTime at) {
@@ -323,7 +345,7 @@ public class InventoryService {
             return new InventoryAsset(id, r.getString("code"), r.getString("name"), r.getString("sector_code"),
                     (UUID) r.get("category_id"), categoryNames.get((UUID) r.get("category_id")), branch, branchNames.get(branch), location,
                     locationNames.get(location), custodian, holders.get(custodian), status, r.getString("current_condition"),
-                    r.getBigDecimal("cost"), r.getString("currency"), where);
+                    r.getBigDecimal("cost"), r.getString("currency"), r.getLocalDate("acquisition_date"), where);
         }).toList();
     }
 

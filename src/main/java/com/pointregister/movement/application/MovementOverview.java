@@ -46,8 +46,9 @@ public class MovementOverview {
         }
     }
 
+    /** {@code overdueReturns}: the overdue movements that are third parties' returns (part of {@code overdue}). */
     public record Totals(Amount away, Amount inTransit, Amount withThirdParties, Amount leavingOrganisation, long overdue,
-                         long expectedToday, long openExceptions, long shortOrDamagedThisMonth) {
+                         long overdueReturns, long expectedToday, long openExceptions, long shortOrDamagedThisMonth) {
     }
 
     /** One branch with what is away from it (as origin), and the same rolled up through the branches below it. */
@@ -173,6 +174,8 @@ public class MovementOverview {
                 + " count(*) FILTER (WHERE " + s.away() + " AND m.type = 'DISPOSAL') AS leaving_n,"
                 + " sum(i.value) FILTER (WHERE " + s.away() + " AND m.type = 'DISPOSAL') AS leaving_v,"
                 + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.expected_on < :day AND (i.reported_at IS NULL OR i.reported_at >= :end)) AS overdue_n,"
+                + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.type = 'THIRD_PARTY' AND m.expected_on < :day"
+                + " AND (i.reported_at IS NULL OR i.reported_at >= :end)) AS returns_n,"
                 + " count(DISTINCT m.id) FILTER (WHERE " + s.away() + " AND m.expected_on = :day) AS today_n,"
                 + " count(*) FILTER (WHERE i.difference IS NOT NULL AND i.reported_at < :end"
                 + " AND (i.resolved_at IS NULL OR i.resolved_at >= :end)) AS exceptions_n,"
@@ -183,6 +186,7 @@ public class MovementOverview {
         Row r = q.first(x -> x).orElseThrow();
         return new Totals(Amount.of(r, "away_n", "away_v"), Amount.of(r, "transit_n", "transit_v"),
                 Amount.of(r, "party_n", "party_v"), Amount.of(r, "leaving_n", "leaving_v"), r.longValue("overdue_n"),
+                r.longValue("returns_n"),
                 r.longValue("today_n"), r.longValue("exceptions_n"), r.longValue("month_n"));
     }
 

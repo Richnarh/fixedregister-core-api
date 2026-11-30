@@ -209,6 +209,58 @@ public class MediaService {
                 .list().stream().map(this::view).toList();
     }
 
+    // ---- for reports and exports
+
+    /**
+     * The bytes of the record's first photo that a PDF can draw (PNG or JPEG), oldest first; empty when it has none or
+     * storage cannot be read. The caller has checked the record is within reach.
+     */
+    public java.util.Optional<byte[]> firstDrawablePhoto(String targetType, UUID targetId) {
+        MediaRules.requireTargetType(targetType);
+        return Media.query(cs.getEm())
+                .where(Media._organisationId, CurrentUser.organisationId())
+                .andWhere(Media._targetType, targetType)
+                .andWhere(Media._targetId, targetId)
+                .andWhere(Media._kind, Media.Kind.PHOTO)
+                .andWhereIsNull(Media._deletedAt)
+                .orderByAsc(Media._createdAt)
+                .list().stream()
+                .filter(m -> "image/png".equals(m.getContentType()) || "image/jpeg".equals(m.getContentType()))
+                .findFirst()
+                .flatMap(m -> {
+                    try {
+                        return java.util.Optional.of(uploads.read(m.getOrganisationId(), AREA, m.getStorageKey()));
+                    } catch (RuntimeException e) {
+                        return java.util.Optional.empty();
+                    }
+                });
+    }
+
+    /**
+     * Every attached file of the organisation, a batch at a time ({@code after} the last id seen, at most {@code limit});
+     * for the full data export only (the whole organisation, no reach check). Read each one's bytes with
+     * {@link #exportContent}, one at a time.
+     */
+    public List<MediaView> exportBatch(UUID after, int limit) {
+        var q = Media.query(cs.getEm())
+                .where(Media._organisationId, CurrentUser.organisationId())
+                .andWhereIsNull(Media._deletedAt)
+                .andWhereIsNotNull(Media._targetId);
+        if (after != null) q.andWhere(Media._id, ">", after);
+        return q.orderByAsc(Media._id).setMaxResults(limit).list().stream().map(this::view).toList();
+    }
+
+    /** One file's bytes for the full data export; null when it cannot be read. */
+    public byte[] exportContent(UUID mediaId) {
+        Media m = find(mediaId);
+        if (m == null || !m.getOrganisationId().equals(CurrentUser.organisationId())) return null;
+        try {
+            return uploads.read(m.getOrganisationId(), AREA, m.getStorageKey());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     // ---- helpers
 
     private Media find(UUID id) {

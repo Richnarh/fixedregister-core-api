@@ -23,7 +23,7 @@ class RowLevelSecurityTest {
             "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
             "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
             "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan",
-            "inventory_snapshot_run", "inventory_snapshot");
+            "inventory_snapshot_run", "inventory_snapshot", "data_export");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -144,6 +144,9 @@ class RowLevelSecurityTest {
                 s.execute("INSERT INTO inventory_snapshot (id, organisation_id, run_id, asset_id, branch_id, status, sector_code, category_id) "
                         + "VALUES ('" + UUID.randomUUID() + "', '" + b[1] + "', '" + run + "', '" + asset + "', '" + b[0] + "', 'IN_USE', "
                         + "'EDUCATION', '" + category + "')");
+                // a finished data export
+                s.execute("INSERT INTO data_export (id, organisation_id, status, storage_key) VALUES ('" + UUID.randomUUID() + "', '"
+                        + b[1] + "', 'DONE', 'org/" + b[1] + "/exports/x.zip')");
                 // an import with one problem in its report
                 UUID job = UUID.randomUUID();
                 s.execute("INSERT INTO import_job (id, organisation_id, sector_code, file_key, status) VALUES ('" + job + "', '"

@@ -156,7 +156,7 @@ final class InventorySql {
                         UUID custodian, boolean noCustodian) {
         Map<String, Object> p = new LinkedHashMap<>();
         From from = source(org, at, reach, p);
-        StringBuilder sql = new StringBuilder("SELECT inv.*, a.code, a.name FROM ").append(from.sql())
+        StringBuilder sql = new StringBuilder("SELECT inv.*, a.code, a.name, a.tag_code, a.acquisition_date FROM ").append(from.sql())
                 .append(" JOIN asset a ON a.organisation_id = :org AND a.id = inv.id WHERE true").append(from.reach())
                 .append(narrow(n, p));
         if (locationId != null) {

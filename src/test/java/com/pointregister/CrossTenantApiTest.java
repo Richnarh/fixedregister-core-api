@@ -131,6 +131,7 @@ class CrossTenantApiTest {
         idsOfB.put("movements/itemId", movementB.path("items").get(0).path("id").asString());
         // a month's last day, not an id, from before any organisation existed: A finds no snapshot of its own (404)
         idsOfB.put("inventory/period", "2000-01-31");
+        idsOfB.put("exports/id", api.post("/exports", tokenB, Map.of("includeMedia", false)).data().path("id").asString());
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);
@@ -153,8 +154,9 @@ class CrossTenantApiTest {
             // organisation only (PhoneBackupAndSetupTest covers them)
             // the sector catalogue is global and public: its {code} is the same for every organisation
             // (SectorCatalogueTest covers the organisation's own sectors, categories and fields)
+            // a report's {type} is a name (register, by-branch ...), not an id: each organisation gets its own report
             if (!template.contains("{") || template.startsWith("/platform/") || template.startsWith("/setup/steps/")
-                    || template.startsWith("/sectors/")) continue;
+                    || template.startsWith("/sectors/") || template.equals("/reports/{type}")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);
                 String url = fill(template);

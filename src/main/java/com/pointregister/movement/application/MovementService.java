@@ -95,8 +95,9 @@ public class MovementService {
     public record Cancel(Long version, String reason) {
     }
 
+    /** {@code photoMediaId}: the asset's first photo (its download URL comes from {@code GET /media/{id}/download-url}). */
     public record ItemView(UUID id, UUID assetId, String code, String name, String categoryName, String sectorCode,
-                           BigDecimal value, MovementItem.Status status, String conditionAtDispatch,
+                           UUID photoMediaId, BigDecimal value, MovementItem.Status status, String conditionAtDispatch,
                            String conditionAtReceipt, OffsetDateTime dispatchedAt, OffsetDateTime receivedAt,
                            MovementItem.Difference difference, String differenceNote, MovementItem.Resolution resolution,
                            String resolutionNote, OffsetDateTime resolvedAt, String resolvedBy) {
@@ -115,9 +116,10 @@ public class MovementService {
                                       OffsetDateTime requestedAt, OffsetDateTime dispatchedAt, long version) {
     }
 
+    /** {@code dispatchedBy}, {@code receivedBy}: who scanned the assets out and (last) in, from the timeline. */
     public record MovementView(MovementSummaryView movement, String notes, BigDecimal agreedCharges, String carrier,
                                String vehicleRegistration, String waybillNumber, UUID requestedByMembershipId,
-                               String requestedBy, OffsetDateTime approvedAt, OffsetDateTime receivedAt,
+                               String requestedBy, String dispatchedBy, String receivedBy, OffsetDateTime approvedAt, OffsetDateTime receivedAt,
                                OffsetDateTime completedAt, OffsetDateTime cancelledAt, String cancelReason,
                                OffsetDateTime recalledAt, boolean awaitingApproval, ApprovalService.State approval,
                                List<ItemView> items, List<StepView> timeline) {
@@ -335,7 +337,7 @@ public class MovementService {
         checkPlace(in.latitude(), in.longitude());
         requireOrigin(m);
         String note = text(in.note(), 1000, "The note", "NOTE_TOO_LONG");
-        ApprovalService.State state = approvals.decide(ApprovalRule.Subject.MOVEMENT, m.getId(), true, note);
+        ApprovalService.State state = approvals.decide(ApprovalRule.Subject.MOVEMENT, m.getId(), true, note, ends(m), sectorsOf(m));
         step(m, "APPROVAL_GIVEN", in.latitude(), in.longitude(), note(note));
         if (state.outcome() == com.pointregister.approval.application.ApprovalRules.Outcome.APPROVED) {
             m.setStatus(Movement.Status.APPROVED);
@@ -355,7 +357,7 @@ public class MovementService {
         checkPlace(in.latitude(), in.longitude());
         requireOrigin(m);
         String note = text(in.note(), 1000, "The note", "NOTE_TOO_LONG");
-        approvals.decide(ApprovalRule.Subject.MOVEMENT, m.getId(), false, note);
+        approvals.decide(ApprovalRule.Subject.MOVEMENT, m.getId(), false, note, ends(m), sectorsOf(m));
         release(m);
         m.setStatus(Movement.Status.CANCELLED);
         m.setCancelledAt(AppTime.now());
@@ -692,6 +694,16 @@ public class MovementService {
 
     // ---- for other modules
 
+    /** The movements an asset has been on, newest first; for its passport (the asset was already found within reach). */
+    public List<MovementSummaryView> forAsset(UUID assetId) {
+        List<UUID> ids = MovementItem.query(cs.getEm()).where(MovementItem._assetId, assetId).andWhereIsNull(MovementItem._deletedAt)
+                .list().stream().map(MovementItem::getMovementId).distinct().toList();
+        if (ids.isEmpty()) return List.of();
+        List<Movement> movements = Movement.query(cs.getEm()).whereIn(Movement._id, ids).andWhereIsNull(Movement._deletedAt).list()
+                .stream().sorted(Comparator.comparing(Movement::getRequestedAt).reversed()).toList();
+        return summaries(movements);
+    }
+
     /** Where an away asset is: the movement it is on, its kind, and where it is going (a branch or a third party). */
     public record Away(UUID movementId, String number, Movement.Type type, Movement.Status status, String destination) {
     }
@@ -802,6 +814,20 @@ public class MovementService {
         if (branch == null || !scope.reaches(branch.getPath())) {
             throw new ApiError(HttpStatus.FORBIDDEN, "Only the sending branch can do this.", "NOT_SENDING_BRANCH");
         }
+    }
+
+    /** The branches at both ends: who could approve is worked out from them (a requester alone may then approve). */
+    private static List<UUID> ends(Movement m) {
+        List<UUID> out = new ArrayList<>();
+        out.add(m.getFromBranchId());
+        if (m.getToBranchId() != null && !m.getToBranchId().equals(m.getFromBranchId())) out.add(m.getToBranchId());
+        return out;
+    }
+
+    /** The sectors of the movement's assets. */
+    private List<String> sectorsOf(Movement m) {
+        return assets.read(items(m.getId()).stream().map(MovementItem::getAssetId).toList()).values().stream()
+                .map(AssetPort.AssetInfo::sectorCode).filter(Objects::nonNull).distinct().toList();
     }
 
     /** Lets every asset of the movement go. */
@@ -1049,11 +1075,13 @@ public class MovementService {
         BigDecimal value = sectors.all() ? m.getTotalValue() : seen.stream().map(MovementItem::getValue).filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         MovementSummaryView summary = summary(m, new int[]{seen.size(), exceptions}, value, names(List.of(m)));
+        Map<UUID, UUID> photos = firstPhotos(seen.stream().map(MovementItem::getAssetId).toList());
         List<ItemView> itemViews = seen.stream()
                 .map(i -> {
                     AssetPort.AssetInfo a = info.get(i.getAssetId());
                     return new ItemView(i.getId(), i.getAssetId(), a == null ? null : a.code(), a == null ? null : a.name(),
-                            a == null ? null : a.categoryName(), a == null ? null : a.sectorCode(), i.getValue(), i.getStatus(),
+                            a == null ? null : a.categoryName(), a == null ? null : a.sectorCode(), photos.get(i.getAssetId()),
+                            i.getValue(), i.getStatus(),
                             i.getConditionAtDispatch(), i.getConditionAtReceipt(), i.getDispatchedAt(), i.getReceivedAt(),
                             i.getDifference(), i.getDifferenceNote(), i.getResolution(), i.getResolutionNote(), i.getResolvedAt(),
                             i.getResolvedBy());
@@ -1063,11 +1091,30 @@ public class MovementService {
                 .orderByAsc(MovementStep._occurredAt).thenByAsc(MovementStep._id)
                 .list().stream().map(s -> new StepView(s.getId(), s.getStep(), s.getOccurredAt(), s.getActorEmail(),
                         s.getLatitude(), s.getLongitude(), readMap(s.getData()))).toList();
+        String dispatchedBy = timeline.stream().filter(s -> "DISPATCHED".equals(s.step())).map(StepView::actorEmail)
+                .reduce((a, b) -> b).orElse(null);
+        String receivedBy = timeline.stream().filter(s -> "RECEIVED".equals(s.step()) || "RETURNED".equals(s.step()))
+                .map(StepView::actorEmail).reduce((a, b) -> b).orElse(null);
         return new MovementView(summary, m.getNotes(), m.getAgreedCharges(), m.getCarrier(), m.getVehicleRegistration(),
-                m.getWaybillNumber(), m.getRequestedByMembershipId(), m.getCreatedBy(), m.getApprovedAt(), m.getReceivedAt(),
+                m.getWaybillNumber(), m.getRequestedByMembershipId(), m.getCreatedBy(), dispatchedBy, receivedBy, m.getApprovedAt(),
+                m.getReceivedAt(),
                 m.getCompletedAt(), m.getCancelledAt(), m.getCancelReason(), m.getRecalledAt(),
                 m.getStatus() == Movement.Status.REQUESTED, approvals.state(ApprovalRule.Subject.MOVEMENT, m.getId()), itemViews,
                 timeline);
+    }
+
+    /** Each asset's first photo (oldest), read from the media module's records (no reach check: the movement was). */
+    private Map<UUID, UUID> firstPhotos(List<UUID> assetIds) {
+        Map<UUID, UUID> out = new HashMap<>();
+        if (assetIds.isEmpty()) return out;
+        com.pointregister.media.domain.Media.query(cs.getEm())
+                .where(com.pointregister.media.domain.Media._targetType, "asset")
+                .andWhereIn(com.pointregister.media.domain.Media._targetId, assetIds)
+                .andWhere(com.pointregister.media.domain.Media._kind, com.pointregister.media.domain.Media.Kind.PHOTO)
+                .andWhereIsNull(com.pointregister.media.domain.Media._deletedAt)
+                .orderByAsc(com.pointregister.media.domain.Media._createdAt)
+                .list().forEach(md -> out.putIfAbsent(md.getTargetId(), md.getId()));
+        return out;
     }
 
     @SuppressWarnings("unchecked")

@@ -47,7 +47,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification",
             "/organisation/sectors", "/categories", "/fields",
             "/locations", "/assets", "/imports",
-            "/media", "/saved-views", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes");
+            "/media", "/saved-views", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes",
+            "/exports");
 
     /** Responses worth replaying: success, and errors the same request always gets again. */
     static boolean replayable(int status) {
