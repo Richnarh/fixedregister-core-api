@@ -109,21 +109,27 @@ public class AssetService {
     // ---- reading
 
     /**
-     * A page of reachable assets; {@code categoryId} includes the categories below it. Disposed assets are archived:
-     * they are listed only with {@code status=DISPOSED}.
+     * A page of reachable assets; {@code categoryId} includes the categories below it, {@code branchId} the branches
+     * below it (the active branch, as every list). Disposed assets are archived: they are listed only with
+     * {@code status=DISPOSED}.
      */
     public PagedResult<AssetView> list(Pageable pageable, String sector, UUID categoryId, UUID branchId, Asset.Status status,
                                        String search) {
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
-        if (branchId != null) reachableBranch(branchId);
+        // the branch and those below it (JPQL has no ltree operators: resolved to ids)
+        List<UUID> branchSubtree = branchId == null ? null : cs.sql(
+                        "SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
+                .param("org", CurrentUser.organisationId())
+                .param("path", reachableBranch(branchId).getPath())
+                .list(r -> (UUID) r.get(0));
         List<UUID> categoryIds = categoryId == null ? null : subtree(categoryId);
         com.pointregister.access.application.SectorScope sectors = access.sectorScope();
         Pagination<Asset> pagination = new Pagination<>(Asset.class, cs);
         PagedResult<Asset> page = pagination.page(pageable, qb -> {
             qb.whereIsNull(Asset._deletedAt);
             if (reachable != null) qb.andWhereIn(Asset._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
-            if (branchId != null) qb.andWhere(Asset._branchId, branchId);
+            if (branchSubtree != null) qb.andWhereIn(Asset._branchId, branchSubtree);
             if (sector != null && !sector.isBlank()) qb.andWhere(Asset._sectorCode, sector.trim().toUpperCase(Locale.ROOT));
             if (categoryIds != null) qb.andWhereIn(Asset._categoryId, categoryIds);
             if (!sectors.all()) qb.andWhereIn(Asset._sectorCode, sectors.codes().isEmpty() ? List.of("") : sectors.codes());
