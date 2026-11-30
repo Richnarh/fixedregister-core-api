@@ -47,9 +47,16 @@ public class InventoryService {
     public record Inventory(Level level, UUID id, LocalDate asAt, OffsetDateTime countedAt, Counts total, List<Line> lines) {
     }
 
-    /** The drill-down's narrowing; every part optional. */
+    /**
+     * The drill-down's narrowing; every part optional. {@code branchId} takes the branch and those below it, or that
+     * branch only with {@code exactBranch} (as the location level counts).
+     */
     public record AssetFilter(UUID branchId, UUID locationId, Boolean noLocation, UUID custodianMembershipId,
-                              Boolean noCustodian, String sector, UUID categoryId, List<String> statuses) {
+                              Boolean noCustodian, String sector, UUID categoryId, List<String> statuses, Boolean exactBranch) {
+        public AssetFilter(UUID branchId, UUID locationId, Boolean noLocation, UUID custodianMembershipId, Boolean noCustodian,
+                           String sector, UUID categoryId, List<String> statuses) {
+            this(branchId, locationId, noLocation, custodianMembershipId, noCustodian, sector, categoryId, statuses, null);
+        }
     }
 
     /** Where an asset is: its location, or the movement it is on. {@code kind} LOCATION, IN_TRANSIT, WITH_THIRD_PARTY, LEAVING, MISSING. */
@@ -314,7 +321,9 @@ public class InventoryService {
         List<String> statuses = f.statuses() == null ? null : f.statuses().stream().filter(Objects::nonNull)
                 .map(x -> x.strip().toUpperCase(Locale.ROOT)).distinct().toList();
         return InventorySql.assets(CurrentUser.organisationId(), at, reach,
-                new InventorySql.Narrow(branchPath, null, sector(f.sector()), categoryPath, statuses), f.locationId(),
+                Boolean.TRUE.equals(f.exactBranch()) && f.branchId() != null
+                        ? new InventorySql.Narrow(null, f.branchId(), sector(f.sector()), categoryPath, statuses)
+                        : new InventorySql.Narrow(branchPath, null, sector(f.sector()), categoryPath, statuses), f.locationId(),
                 Boolean.TRUE.equals(f.noLocation()), f.custodianMembershipId(), Boolean.TRUE.equals(f.noCustodian()));
     }
 

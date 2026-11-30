@@ -57,12 +57,13 @@ public class InventoryController {
     @GetMapping("/assets")
     @PreAuthorize("@access.can('INVENTORY_VIEW')")
     @Operation(summary = "The assets behind a number, with where each one is (its location, or the movement it is on); "
-            + "filters branchId (and below), locationId (and below) or noLocation, custodianMembershipId or noCustodian, sector, "
+            + "filters branchId (and below; exactBranch=true for that branch only, as the location level counts), locationId (and below) or noLocation, custodianMembershipId or noCustodian, sector, "
             + "categoryId (and below), status; asAt a past day")
     public ResponseEntity<ApiResponse<PagedResult<InventoryService.InventoryAsset>>> assets(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) @Nullable Boolean exactBranch,
             @RequestParam(required = false) @Nullable UUID locationId,
             @RequestParam(required = false) @Nullable Boolean noLocation,
             @RequestParam(required = false) @Nullable UUID custodianMembershipId,
@@ -72,7 +73,7 @@ public class InventoryController {
             @RequestParam(required = false) @Nullable List<String> status,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate asAt) {
         InventoryService.AssetFilter filter = new InventoryService.AssetFilter(branchId, locationId, noLocation, custodianMembershipId,
-                noCustodian, sector, categoryId, status);
+                noCustodian, sector, categoryId, status, exactBranch);
         return ResponseEntity.ok(ApiResponse.success("Assets retrieved successfully", HttpStatus.OK,
                 inventory.assets(filter, asAt, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
     }

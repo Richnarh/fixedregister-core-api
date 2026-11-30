@@ -191,8 +191,9 @@ public class ReportService {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch.", "BRANCH_REQUIRED");
         }
         InventoryService.Inventory inv = inventory.inventory(InventoryRules.Level.LOCATION, p.locationId(), p.branchId(), p.sector(), p.asAt());
+        // the location level counts that branch only: its assets list the same
         List<InventoryService.InventoryAsset> assets = inventory.assetList(new InventoryService.AssetFilter(p.branchId(), p.locationId(),
-                null, null, null, p.sector(), null, null), p.asAt(), MAX_ASSETS);
+                null, null, null, p.sector(), null, null, true), p.asAt(), MAX_ASSETS);
         TableBuilder t = new TableBuilder("Assets").text("Location", 22).text("Code", 12).text("Name", 26).text("Category", 16)
                 .text("Custodian", 16).text("Status", 11).text("Condition", 9).number("Cost", 12).text("Cur.", 5);
         assets.stream().sorted(Comparator.comparing((InventoryService.InventoryAsset a) -> Objects.requireNonNullElse(a.locationName(), "~"))
