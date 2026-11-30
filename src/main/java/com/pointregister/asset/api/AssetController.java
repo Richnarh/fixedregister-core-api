@@ -53,9 +53,10 @@ public class AssetController {
     @GetMapping("/summary")
     @PreAuthorize("@access.can('ASSET_VIEW')")
     @Operation(summary = "The All sectors view: assets per reachable sector and status, with their cost per currency "
-            + "(?branchId=: that branch and those below it)")
-    public ResponseEntity<ApiResponse<AssetService.Summary>> summary(@RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, assets.summary(branchId)));
+            + "(?branchId=: that branch and those below it; ?sector=: that sector only)")
+    public ResponseEntity<ApiResponse<AssetService.Summary>> summary(@RequestParam(required = false) @Nullable UUID branchId,
+                                                                    @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Summary retrieved successfully", HttpStatus.OK, assets.summary(branchId, sector)));
     }
 
     @PostMapping

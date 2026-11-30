@@ -75,15 +75,15 @@ public class CustodyController {
 
     @GetMapping("/custody")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Assets held now (?membershipId=&kind=ASSIGNMENT|CHECKOUT&overdue=true&branchId=&page=&size=), soonest due first")
+    @Operation(summary = "Assets held now (?membershipId=&kind=ASSIGNMENT|CHECKOUT&overdue=true&branchId=&sector=&page=&size=), soonest due first")
     public ResponseEntity<ApiResponse<PagedResult<CustodyService.CustodyView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) @Nullable UUID membershipId,
             @RequestParam(required = false) CustodyAssignment.@Nullable Kind kind,
             @RequestParam(defaultValue = "false") boolean overdue,
-            @RequestParam(required = false) @Nullable UUID branchId) {
+            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Custody retrieved successfully", HttpStatus.OK,
-                custody.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), membershipId, kind, overdue, false, branchId)));
+                custody.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), membershipId, kind, overdue, false, branchId, sector)));
     }
 
     @GetMapping("/custody/mine")
@@ -135,15 +135,15 @@ public class CustodyController {
 
     @GetMapping("/damage-reports")
     @PreAuthorize("@access.can('ASSET_VIEW')")
-    @Operation(summary = "Damage reports (?status=OPEN|RESOLVED, default OPEN; all=true for both; &severity=&branchId=)")
+    @Operation(summary = "Damage reports (?status=OPEN|RESOLVED, default OPEN; all=true for both; &severity=&branchId=&sector=)")
     public ResponseEntity<ApiResponse<PagedResult<ConditionService.DamageView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
             @RequestParam(required = false) DamageReport.@Nullable Status status,
             @RequestParam(defaultValue = "false") boolean all,
             @RequestParam(required = false) DamageReport.@Nullable Severity severity,
-            @RequestParam(required = false) @Nullable UUID branchId) {
+            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Damage reports retrieved successfully", HttpStatus.OK,
-                condition.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, all, severity, branchId)));
+                condition.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, all, severity, branchId, sector)));
     }
 
     @GetMapping("/damage-reports/{id}")

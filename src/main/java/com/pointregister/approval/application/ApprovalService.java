@@ -262,6 +262,13 @@ public class ApprovalService {
      * when out of reach): a movement from or to there, an exit of an asset there.
      */
     public List<StepView> waitingForMe(UUID branchId) {
+        return waitingForMe(branchId, null);
+    }
+
+    /** As above, of requests concerning assets of {@code sector} (the active sector; 404 {@code SECTOR_NOT_FOUND}). */
+    public List<StepView> waitingForMe(UUID branchId, String sector) {
+        String code = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(Locale.ROOT);
+        if (code != null) access.requireSector(code);
         Set<UUID> allowed = allowedBranches(branchId);
         RequestContext ctx = RequestContext.current();
         List<StepView> out = new ArrayList<>();
@@ -275,14 +282,20 @@ public class ApprovalService {
             if (a.getApproverRole() != null && !a.getApproverRole().equals(ctx.role()) && !"OWNER".equals(ctx.role())) continue;
             out.add(view(a));
         }
-        if (allowed == null || out.isEmpty()) return out;
+        if ((allowed == null && code == null) || out.isEmpty()) return out;
         Map<UUID, Set<UUID>> where = new HashMap<>();
+        Map<UUID, Set<String>> sectorsOf = new HashMap<>();
         for (ApprovalRule.Subject subject : ApprovalRule.Subject.values()) {
             List<UUID> ids = out.stream().filter(v -> v.subjectType() == subject).map(StepView::subjectId).toList();
             ApprovalSubjects owner = subjects.get(subject);
-            if (!ids.isEmpty() && owner != null) where.putAll(owner.branchesOf(ids));
+            if (ids.isEmpty() || owner == null) continue;
+            if (allowed != null) where.putAll(owner.branchesOf(ids));
+            if (code != null) sectorsOf.putAll(owner.sectorsOf(ids));
         }
-        return out.stream().filter(v -> where.getOrDefault(v.subjectId(), Set.of()).stream().anyMatch(allowed::contains)).toList();
+        return out.stream()
+                .filter(v -> allowed == null || where.getOrDefault(v.subjectId(), Set.of()).stream().anyMatch(allowed::contains))
+                .filter(v -> code == null || sectorsOf.getOrDefault(v.subjectId(), Set.of()).contains(code))
+                .toList();
     }
 
     /**

@@ -19,4 +19,7 @@ public interface ApprovalSubjects {
 
     /** The branches each of these requests concerns (an exit: its asset's branch; a movement: its origin and destination). */
     Map<UUID, Set<UUID>> branchesOf(Collection<UUID> subjectIds);
+
+    /** The sectors of the assets each of these requests concerns. */
+    Map<UUID, Set<String>> sectorsOf(Collection<UUID> subjectIds);
 }

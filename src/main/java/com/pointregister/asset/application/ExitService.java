@@ -231,6 +231,11 @@ public class ExitService {
 
     /** As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
     public PagedResult<ExitView> list(Pageable pageable, AssetExit.Status status, AssetExit.Type type, UUID branchId) {
+        return list(pageable, status, type, branchId, null);
+    }
+
+    /** As above, of assets of {@code sector} too (the active sector; 404 {@code SECTOR_NOT_FOUND}). */
+    public PagedResult<ExitView> list(Pageable pageable, AssetExit.Status status, AssetExit.Type type, UUID branchId, String sector) {
         StringBuilder sql = new StringBuilder("""
                 SELECT e.id FROM asset_exit e JOIN asset a ON a.id = e.asset_id WHERE e.deleted_at IS NULL""");
         Map<String, Object> params = new HashMap<>();
@@ -250,6 +255,7 @@ public class ExitService {
             params.put("status", status.name());
         }
         sql.append(subtree.condition(branchId, "a.branch_id", params));
+        sql.append(subtree.sectorCondition(sector, "a.sector_code", params));
         if (type != null) {
             sql.append(" AND e.exit_type = :type");
             params.put("type", type.name());

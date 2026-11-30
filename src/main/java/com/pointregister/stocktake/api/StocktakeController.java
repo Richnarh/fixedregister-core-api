@@ -35,12 +35,13 @@ public class StocktakeController {
 
     @GetMapping
     @PreAuthorize(READ)
-    @Operation(summary = "Stock-takes, newest first (?status=&branchId=&page=&size=)")
+    @Operation(summary = "Stock-takes, newest first (?status=&branchId= (and below)&sector=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<StocktakeService.StocktakeView>>> list(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
-            @RequestParam(required = false) Stocktake.@Nullable Status status, @RequestParam(required = false) @Nullable UUID branchId) {
+            @RequestParam(required = false) Stocktake.@Nullable Status status, @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Stock-takes retrieved successfully", HttpStatus.OK,
-                stocktakes.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, branchId)));
+                stocktakes.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), status, branchId, sector)));
     }
 
     @PostMapping

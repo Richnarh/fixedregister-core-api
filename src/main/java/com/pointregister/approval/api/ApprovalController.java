@@ -50,9 +50,11 @@ public class ApprovalController {
     @GetMapping("/approvals/waiting")
     @PreAuthorize("@access.can('MOVEMENT_APPROVE') or @access.can('EXIT_APPROVE')")
     @Operation(summary = "The approval steps waiting for me (lowest pending step of each request, not my own requests; "
-            + "?branchId=: requests at that branch and those below it)")
+            + "?branchId=: requests at that branch and those below it; ?sector=: requests with assets of that sector)")
     public ResponseEntity<ApiResponse<List<ApprovalService.StepView>>> waiting(
-            @RequestParam(required = false) @org.jspecify.annotations.Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Approvals retrieved successfully", HttpStatus.OK, approvals.waitingForMe(branchId)));
+            @RequestParam(required = false) @org.jspecify.annotations.Nullable UUID branchId,
+            @RequestParam(required = false) @org.jspecify.annotations.Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Approvals retrieved successfully", HttpStatus.OK,
+                approvals.waitingForMe(branchId, sector)));
     }
 }

@@ -31,4 +31,15 @@ class ExitApprovalSubjects implements ApprovalSubjects {
                 .forEach(r -> out.computeIfAbsent(r[0], k -> new HashSet<>()).add(r[1]));
         return out;
     }
+
+    @Override
+    public Map<UUID, Set<String>> sectorsOf(Collection<UUID> subjectIds) {
+        Map<UUID, Set<String>> out = new HashMap<>();
+        if (subjectIds.isEmpty()) return out;
+        cs.sql("SELECT e.id, a.sector_code FROM asset_exit e JOIN asset a ON a.id = e.asset_id WHERE e.id IN (:ids)")
+                .param("ids", List.copyOf(subjectIds))
+                .list(r -> new Object[]{r.get(0), r.get(1)})
+                .forEach(r -> out.computeIfAbsent((UUID) r[0], k -> new HashSet<>()).add((String) r[1]));
+        return out;
+    }
 }

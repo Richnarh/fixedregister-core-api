@@ -57,27 +57,41 @@ public class DashboardService {
                             Attention attention, MovementOverview.DashboardTiles movements) {
     }
 
-    /** {@code GET /dashboard?branchId=&verifyDays=}. 404 {@code BRANCH_NOT_FOUND}; 400 {@code VERIFY_DAYS_INVALID}. */
     public Dashboard dashboard(UUID branchId, Integer verifyDays) {
+        return dashboard(branchId, verifyDays, null);
+    }
+
+    /**
+     * {@code GET /dashboard?branchId=&sector=&verifyDays=}: the active branch (and those below it) and the active
+     * sector narrow every figure. 404 {@code BRANCH_NOT_FOUND}, {@code SECTOR_NOT_FOUND}; 400 {@code VERIFY_DAYS_INVALID}.
+     */
+    public Dashboard dashboard(UUID branchId, Integer verifyDays, String sector) {
+        String code = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(java.util.Locale.ROOT);
+        if (code != null) access.requireSector(code);
         int days = verifyDays == null ? DEFAULT_VERIFY_DAYS : verifyDays;
         if (days < 1 || days > 3650) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Verification is due after 1 to 3650 days.", "VERIFY_DAYS_INVALID");
         }
         InventoryService.Inventory inv = branchId == null
-                ? inventory.inventory(InventoryRules.Level.ORGANISATION, null, null, null, null)
-                : inventory.inventory(InventoryRules.Level.BRANCH, branchId, null, null, null);
+                ? inventory.inventory(InventoryRules.Level.ORGANISATION, null, null, code, null)
+                : inventory.inventory(InventoryRules.Level.BRANCH, branchId, null, code, null);
         String branchPath = branchId == null ? null : branches.getReachable(branchId).getPath();
 
-        Attention attention = attention(branchPath, inv.total(), days);
-        MovementOverview.DashboardTiles moving = access.can("MOVEMENT_VIEW") ? movementOverview.dashboard(branchId) : null;
+        Attention attention = attention(branchPath, code, inv.total(), days);
+        MovementOverview.DashboardTiles moving = !access.can("MOVEMENT_VIEW") ? null
+                : code == null ? movementOverview.dashboard(branchId) : movementOverview.dashboard(branchId, code);
         return new Dashboard(branchId, AppTime.now(), inv.total(), inv.lines(), attention, moving);
     }
 
-    private Attention attention(String branchPath, InventoryRules.Counts total, int days) {
+    private Attention attention(String branchPath, String sector, InventoryRules.Counts total, int days) {
         long missing = total.byStatus().getOrDefault("MISSING", 0L);
         long underRepair = total.byStatus().getOrDefault("UNDER_REPAIR", 0L);
         Map<String, Object> p = new HashMap<>();
         String where = reach(branchPath, p);
+        if (sector != null) {
+            where += " AND a.sector_code = :activeSector";
+            p.put("activeSector", sector);
+        }
         long broken = count("SELECT count(*) FROM asset a WHERE a.organisation_id = :org AND a.deleted_at IS NULL"
                 + " AND a.status <> 'DISPOSED' AND a.current_condition = 'BROKEN'" + where, p);
         long damaged = count("SELECT count(DISTINCT d.asset_id) FROM damage_report d JOIN asset a ON a.id = d.asset_id"

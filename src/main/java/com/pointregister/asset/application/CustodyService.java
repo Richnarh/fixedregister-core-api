@@ -211,12 +211,15 @@ public class CustodyService {
      */
     public PagedResult<CustodyView> list(Pageable pageable, UUID membershipId, CustodyAssignment.Kind kind, boolean overdue,
                                          boolean mine) {
-        return list(pageable, membershipId, kind, overdue, mine, null);
+        return list(pageable, membershipId, kind, overdue, mine, null, null);
     }
 
-    /** As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
+    /**
+     * As above, of assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND})
+     * and of {@code sector} (the active sector; 404 {@code SECTOR_NOT_FOUND}).
+     */
     public PagedResult<CustodyView> list(Pageable pageable, UUID membershipId, CustodyAssignment.Kind kind, boolean overdue,
-                                         boolean mine, UUID branchId) {
+                                         boolean mine, UUID branchId, String sector) {
         StringBuilder sql = new StringBuilder("""
                 SELECT c.id FROM custody_assignment c JOIN asset a ON a.id = c.asset_id
                 WHERE c.returned_at IS NULL AND c.deleted_at IS NULL AND a.deleted_at IS NULL""");
@@ -242,6 +245,7 @@ public class CustodyService {
             }
         }
         sql.append(subtree.condition(branchId, "a.branch_id", params));
+        sql.append(subtree.sectorCondition(sector, "a.sector_code", params));
         if (kind != null) {
             sql.append(" AND c.kind = :kind");
             params.put("kind", kind.name());

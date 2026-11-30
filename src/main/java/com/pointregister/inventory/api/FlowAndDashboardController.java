@@ -61,10 +61,11 @@ public class FlowAndDashboardController {
     @GetMapping("/dashboard")
     @PreAuthorize("@access.can('INVENTORY_VIEW')")
     @Operation(summary = "Totals, the branch tree with counts, what needs attention (missing, damaged, due for verification) and "
-            + "movements (?branchId=&verifyDays=365)")
+            + "movements (?branchId=&sector=&verifyDays=365)")
     public ResponseEntity<ApiResponse<DashboardService.Dashboard>> dashboard(
-            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable Integer verifyDays) {
+            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable Integer verifyDays,
+            @RequestParam(required = false) @Nullable String sector) {
         return ResponseEntity.ok(ApiResponse.success("Dashboard retrieved successfully", HttpStatus.OK,
-                dashboard.dashboard(branchId, verifyDays)));
+                dashboard.dashboard(branchId, verifyDays, sector)));
     }
 }

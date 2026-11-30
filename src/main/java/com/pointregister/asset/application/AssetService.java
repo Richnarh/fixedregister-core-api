@@ -321,11 +321,18 @@ public class AssetService {
 
     /** As above, of the assets of {@code branchId} and the branches below it (the active branch; 404 {@code BRANCH_NOT_FOUND}). */
     public Summary summary(UUID branchId) {
+        return summary(branchId, null);
+    }
+
+    /** As above, of one {@code sector} only (the active sector; 404 {@code SECTOR_NOT_FOUND}); null for every reachable sector. */
+    public Summary summary(UUID branchId, String sector) {
+        String only = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(Locale.ROOT);
+        if (only != null) access.requireSector(only);
         String branchPath = branchId == null ? null : reachableBranch(branchId).getPath();
         BranchScope scope = access.scope();
         com.pointregister.access.application.SectorScope sectors = access.sectorScope();
         List<String> enabled = OrganisationSector.query(cs.getEm()).whereIsNull(OrganisationSector._deletedAt).list().stream()
-                .map(OrganisationSector::getSectorCode).filter(sectors::reaches).sorted().toList();
+                .map(OrganisationSector::getSectorCode).filter(sectors::reaches).filter(c -> only == null || c.equals(only)).sorted().toList();
         StringBuilder sql = new StringBuilder("""
                 SELECT sector_code, status, currency, count(*) AS n, coalesce(sum(acquisition_cost), 0) AS cost
                 FROM asset WHERE deleted_at IS NULL""");
@@ -335,7 +342,7 @@ public class AssetService {
             sql.append(" AND branch_id IN (:branches)");
             params.put("branches", reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
         }
-        if (!sectors.all()) {
+        if (!sectors.all() || only != null) {
             sql.append(" AND sector_code IN (:sectors)");
             params.put("sectors", enabled.isEmpty() ? List.of("") : enabled);
         }

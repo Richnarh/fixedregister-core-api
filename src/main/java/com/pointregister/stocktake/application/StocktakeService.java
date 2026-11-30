@@ -460,14 +460,38 @@ public class StocktakeService {
 
     /** Stock-takes of reachable branches, newest first. */
     public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId) {
+        return list(pageable, status, branchId, null);
+    }
+
+    /**
+     * As above: {@code branchId} is the branch and those below it (the active branch; 404 {@code BRANCH_NOT_FOUND});
+     * {@code sector} keeps the stock-takes that count assets of that sector (lines of it, or, for a draft, assets of it
+     * in its branch; 404 {@code SECTOR_NOT_FOUND}).
+     */
+    public PagedResult<StocktakeView> list(Pageable pageable, Stocktake.Status status, UUID branchId, String sector) {
         BranchScope scope = access.scope();
         List<UUID> reachable = scope.all() ? null : branches.reachableIds(scope);
-        if (branchId != null) branch(branchId);
+        List<UUID> subtree = branchId == null ? null : cs.sql("SELECT id FROM branch WHERE organisation_id = :org AND path <@ CAST(:path AS ltree)")
+                .param("org", CurrentUser.organisationId())
+                .param("path", branch(branchId).getPath())
+                .list(r -> (UUID) r.get(0));
+        String code = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(java.util.Locale.ROOT);
+        if (code != null) access.requireSector(code);
+        List<UUID> ofSector = code == null ? null : cs.sql("""
+                        SELECT s.id FROM stocktake s WHERE s.organisation_id = :org AND (
+                          EXISTS (SELECT 1 FROM stocktake_variance l JOIN asset a ON a.id = l.asset_id
+                                  WHERE l.stocktake_id = s.id AND a.sector_code = :sector)
+                          OR (s.status = 'DRAFT' AND EXISTS (SELECT 1 FROM asset a WHERE a.branch_id = s.branch_id
+                                  AND a.sector_code = :sector AND a.deleted_at IS NULL AND a.status <> 'DISPOSED')))""")
+                .param("org", CurrentUser.organisationId())
+                .param("sector", code)
+                .list(r -> (UUID) r.get(0));
         Pagination<Stocktake> pagination = new Pagination<>(Stocktake.class, cs);
         PagedResult<Stocktake> page = pagination.page(pageable, qb -> {
             qb.whereIsNull(Stocktake._deletedAt);
             if (reachable != null) qb.andWhereIn(Stocktake._branchId, reachable.isEmpty() ? List.of(new UUID(0, 0)) : reachable);
-            if (branchId != null) qb.andWhere(Stocktake._branchId, branchId);
+            if (subtree != null) qb.andWhereIn(Stocktake._branchId, subtree.isEmpty() ? List.of(new UUID(0, 0)) : subtree);
+            if (ofSector != null) qb.andWhereIn(Stocktake._id, ofSector.isEmpty() ? List.of(new UUID(0, 0)) : ofSector);
             if (status != null) qb.andWhere(Stocktake._status, status);
             qb.orderByDesc(Stocktake._createdAt).thenByAsc(Stocktake._id);
         });
