@@ -12,7 +12,7 @@
 	<artifactId>asset-api</artifactId>
 	<version>0.1.0-SNAPSHOT</version>
 	<name>asset-api</name>
-	<description>Fixed asset register API: Phase 0 and 1 (foundations and core platform)</description>
+	<description>Point Register API: the fixed asset register (pointregister.com)</description>
 	<properties>
 		<java.version>25</java.version>
 		<maven.compiler.release>25</maven.compiler.release>

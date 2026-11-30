@@ -1,8 +1,8 @@
-# asset-api
+# Point Register API (asset-api)
 
-The API of the fixed asset register: Spring Boot 4 on Java 25, PostgreSQL 16, Flyway. Phase 0 and 1 (foundations
-and core platform) of the technical spec are in place; progress against the spec is in
-[docs/PHASE1-STATUS.md](docs/PHASE1-STATUS.md).
+The API of Point Register (pointregister.com), the fixed asset register: Spring Boot 4 on Java 25, PostgreSQL 16,
+Flyway. Phase 0 and 1 (foundations and core platform) of the technical spec are in place; progress against the spec is
+in [docs/PHASE1-STATUS.md](docs/PHASE1-STATUS.md).
 
 ## What is in place
 
@@ -55,12 +55,12 @@ The web app's ids must also appear in the API's lists, or every sign-in answers 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project per environment (or one
    project with a client per environment).
 2. **Google Auth Platform → Branding**: app name, support email, logo, the app's home page, privacy policy and
-   terms links, and the authorised domain (for example `example.com`). The logo is optional: Google shows the
+   terms links, and the authorised domain (for example `pointregister.com`). The logo is optional: Google shows the
    name and logo on the consent screen only after a short brand verification. **Audience**: External. **Data
    Access**: nothing to add; `openid`, `email` and `profile` are granted by default and need no scope review.
    Publish the app (leave Testing) before pilots, or only listed test users can sign in.
 3. **Clients → Create client → Web application**. Authorised JavaScript origins: the web app's origin, for
-   example `https://app.example.com` (staging: `https://staging.example.com`; local: `http://localhost:4200` and
+   example `https://app.pointregister.com` (staging: `https://staging.pointregister.com`; local: `http://localhost:4200` and
    `http://localhost`). Redirect URIs are not used: the web app uses Google Identity Services' One Tap prompt
    (FedCM), which checks only the origin.
 4. Copy the client id (`<number>-<key>.apps.googleusercontent.com`) into `GOOGLE_CLIENT_IDS` and the web app's
@@ -78,9 +78,9 @@ Needs a paid Apple Developer Program membership (organisation account, so the co
    Apple** enabled. This is also the iOS app's bundle id later.
 2. **Identifiers → Services IDs**: register one per environment (for example `com.example.asset.web`,
    `com.example.asset.web.staging`). Enable Sign in with Apple, **Configure**, choose the primary App ID, and add:
-   - Domains: the web app's host, for example `app.example.com` (no scheme). Apple does not accept `localhost`,
+   - Domains: the web app's host, for example `app.pointregister.com` (no scheme). Apple does not accept `localhost`,
      so test Apple sign-in on staging or through an https tunnel.
-   - Return URLs: the web app's sign-in page, for example `https://app.example.com/login`. The web app uses
+   - Return URLs: the web app's sign-in page, for example `https://app.pointregister.com/login`. The web app uses
      Apple's pop-up, so Apple never opens it, but it must still match `appleRedirectUri` exactly.
 3. Copy the Services ID (the identifier, not the Team ID or a key id) into `APPLE_CLIENT_IDS` and the web app's
    `appleClientId`.

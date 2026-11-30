@@ -57,7 +57,7 @@ public class PlatformAuthService implements ApplicationRunner {
                                PlatformAudit audit,
                                @Value("${platform.bootstrap.email:}") String bootstrapEmail,
                                @Value("${platform.bootstrap.password:}") String bootstrapPassword,
-                               @Value("${system.company-name:Asset Register}") String issuer) {
+                               @Value("${system.company-name:Point Register}") String issuer) {
         this.db = db;
         this.passwords = passwords;
         this.policy = policy;

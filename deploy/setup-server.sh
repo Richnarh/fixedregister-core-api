@@ -5,8 +5,8 @@
 # Run as root from a copy of this deploy/ folder on the server, with the DNS records of both names already pointing
 # at it:
 #
-#   sudo APP_DOMAIN=app.staging.example.com API_DOMAIN=api.staging.example.com \
-#        CERT_EMAIL=ops@example.com DEPLOY_USER=deploy \
+#   sudo APP_DOMAIN=app.staging.pointregister.com API_DOMAIN=api.staging.pointregister.com \
+#        CERT_EMAIL=ops@pointregister.com DEPLOY_USER=deploy \
 #        STORAGE_ORIGINS="https://<bucket>.<account>.r2.cloudflarestorage.com" \
 #        INSTALL_POSTGRES=yes ./setup-server.sh
 #

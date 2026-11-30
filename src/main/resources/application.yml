@@ -68,8 +68,8 @@ client:
 
 system:
   no-reply:
-    email: ${MAIL_FROM:no-reply@asset.local}
-  company-name: ${COMPANY_NAME:Asset Register}
+    email: ${MAIL_FROM:no-reply@pointregister.com}
+  company-name: ${COMPANY_NAME:Point Register}
 
 fixedregister:
   mail:

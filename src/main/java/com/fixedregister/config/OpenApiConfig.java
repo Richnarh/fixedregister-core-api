@@ -15,7 +15,7 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI assetOpenApi() {
         return new OpenAPI()
-                .info(new Info().title("Asset Register API").version("v1"))
+                .info(new Info().title("Point Register API").version("v1"))
                 .components(new Components().addSecuritySchemes("bearer",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList("bearer"));

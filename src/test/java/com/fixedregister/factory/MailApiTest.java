@@ -45,18 +45,18 @@ class MailApiTest {
     @Test
     void resendReturnsItsMessageId() {
         provider.stubFor(post("/emails").willReturn(okJson("{\"id\":\"re_123\"}")));
-        assertThat(resend.send(message(), "no-reply@asset.test", "Asset Register")).isEqualTo("re_123");
+        assertThat(resend.send(message(), "no-reply@asset.test", "Point Register")).isEqualTo("re_123");
         provider.verify(postRequestedFor(urlEqualTo("/emails"))
                 .withHeader("Authorization", equalTo("Bearer re_key"))
                 .withRequestBody(matchingJsonPath("$.to[0]", equalTo("ama@example.test")))
-                .withRequestBody(matchingJsonPath("$.from", equalTo("\"Asset Register\" <no-reply@asset.test>")))
+                .withRequestBody(matchingJsonPath("$.from", equalTo("\"Point Register\" <no-reply@asset.test>")))
                 .withRequestBody(matchingJsonPath("$.text", equalTo("Your code is 123456."))));
     }
 
     @Test
     void postmarkReturnsItsMessageId() {
         provider.stubFor(post("/email").willReturn(okJson("{\"ErrorCode\":0,\"MessageID\":\"pm-1\"}")));
-        assertThat(postmark.send(message(), "no-reply@asset.test", "Asset Register")).isEqualTo("pm-1");
+        assertThat(postmark.send(message(), "no-reply@asset.test", "Point Register")).isEqualTo("pm-1");
         provider.verify(postRequestedFor(urlEqualTo("/email")).withHeader("X-Postmark-Server-Token", equalTo("pm_token")));
     }
 
@@ -100,7 +100,7 @@ class MailApiTest {
 
     private static EmailSendException failure(MailApi api) {
         EmailSendException e = catchThrowableOfType(EmailSendException.class,
-                () -> api.send(message(), "no-reply@asset.test", "Asset Register"));
+                () -> api.send(message(), "no-reply@asset.test", "Point Register"));
         assertThat(e).isNotNull();
         return e;
     }

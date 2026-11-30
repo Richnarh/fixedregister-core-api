@@ -20,7 +20,7 @@ public class TextMessages {
     private final SmsSender sender;
     private final String appName;
 
-    public TextMessages(SmsSender sender, @Value("${system.company-name:Asset Register}") String appName) {
+    public TextMessages(SmsSender sender, @Value("${system.company-name:Point Register}") String appName) {
         this.sender = sender;
         this.appName = appName;
     }

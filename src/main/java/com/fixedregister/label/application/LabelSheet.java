@@ -115,7 +115,7 @@ public final class LabelSheet {
                 if (cs != null) cs.close();
             }
             pdf.getDocumentInformation().setTitle("Asset labels");
-            pdf.getDocumentInformation().setCreator("Asset Register");
+            pdf.getDocumentInformation().setCreator("Point Register");
             pdf.save(out);
             return out.toByteArray();
         } catch (IOException e) {

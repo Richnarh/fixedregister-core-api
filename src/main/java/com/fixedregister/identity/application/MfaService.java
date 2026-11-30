@@ -67,7 +67,7 @@ public class MfaService {
 
     public MfaService(CrudService cs, SecretBox secrets, AuditService audit, TokenService tokens,
                       com.fixedregister.notification.Mailer mailer, TextMessages texts,
-                      @Value("${system.company-name:Asset Register}") String issuer) {
+                      @Value("${system.company-name:Point Register}") String issuer) {
         this.cs = cs;
         this.secrets = secrets;
         this.audit = audit;

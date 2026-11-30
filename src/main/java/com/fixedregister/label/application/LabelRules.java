@@ -35,7 +35,7 @@ public final class LabelRules {
 
     /**
      * The code in a scanned value: the value itself, or the last path part of a label URL such as
-     * {@code https://app.example.com/scan/DESK-00042?o=ORG-ABC123} (any host: the URL is only read, never followed).
+     * {@code https://app.pointregister.com/scan/DESK-00042?o=ORG-ABC123} (any host: the URL is only read, never followed).
      * Null for blank or too long.
      */
     public static String codeFromScan(String scanned) {

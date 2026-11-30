@@ -1,8 +1,8 @@
-# asset-api: notes for coding sessions
+# Point Register API (asset-api): notes for coding sessions
 
-Spring Boot 4 / Java 25 / PostgreSQL 16 API for the fixed asset register (Phase 0 and 1: foundations and core
-platform). The design follows the Bluekios API: the `exception`, `factory`, `utils`, `records` and `entities`
-packages were carried over from it and adapted.
+Spring Boot 4 / Java 25 / PostgreSQL 16 API for Point Register (pointregister.com), the fixed asset register. The
+design follows the Bluekios API: the `exception`, `factory`, `utils`, `records` and `entities` packages were carried
+over from it and adapted.
 
 ## Layout
 
