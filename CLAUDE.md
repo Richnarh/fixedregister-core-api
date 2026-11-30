@@ -9,7 +9,10 @@ over from it and adapted.
 - `config`, `exception`, `factory`, `utils`, `records`, `entities`: shared foundations.
 - Business modules, each split into `api` (controllers, DTOs), `application` (services) and `domain` (entities):
   `identity`, `organisation`, `access`, `reference`, `catalogue` (sectors, templates, categories, fields), `location`,
-  `asset` (the register and its event ledger), plus `audit` and `notification`.
+  `asset` (the register and its event ledger), `approval` (approval rules and steps of movements and exits), plus `audit`
+  and `notification`.
+- Other modules change an asset only through `AssetLedger` (place, holder, status, condition and its event). A module
+  that holds assets (open movement, pending exit, open stock-take) implements `AssetHold`.
 - Modules call each other through application services only, never another module's entities directly for writes.
 
 ## Data access

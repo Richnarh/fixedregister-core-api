@@ -8,7 +8,6 @@ import com.pointregister.catalogue.application.CategoryService;
 import com.pointregister.catalogue.application.FieldRules;
 import com.pointregister.catalogue.domain.AssetCategory;
 import com.pointregister.catalogue.domain.OrganisationSector;
-import com.pointregister.config.Auditor;
 import com.pointregister.exception.ApiError;
 import com.pointregister.factory.CrudService;
 import com.pointregister.factory.Pagination;
@@ -18,10 +17,8 @@ import com.pointregister.media.application.MediaService;
 import com.pointregister.organisation.application.BranchService;
 import com.pointregister.organisation.domain.Branch;
 import com.pointregister.records.PagedResult;
-import com.pointregister.utils.AppTime;
 import com.pointregister.utils.CurrentUser;
 import com.pointregister.utils.JavaUtils;
-import com.pointregister.utils.RequestContext;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -57,9 +54,12 @@ public class AssetService {
     private final CategoryService categories;
     private final AssetCodeService codes;
     private final MediaService media;
+    private final AssetLedger ledger;
 
     public AssetService(CrudService cs, AccessService access, BranchService branches, LocationService locations,
-                        MemberService members, CategoryService categories, AssetCodeService codes, MediaService media) {
+                        MemberService members, CategoryService categories, AssetCodeService codes, MediaService media,
+                        AssetLedger ledger) {
+        this.ledger = ledger;
         this.codes = codes;
         this.media = media;
         this.cs = cs;
@@ -208,6 +208,8 @@ public class AssetService {
         }
         AssetRules.requireEditable(a);
         Map<String, Object> before = snapshot(a);
+        Asset.Status statusBefore = a.getStatus();
+        UUID locationBefore = a.getLocationId();
         Set<String> clear = new HashSet<>(in.clear() == null ? List.of() : in.clear());
         for (String name : clear) {
             if (!CLEARABLE.contains(name)) throw new ApiError(HttpStatus.BAD_REQUEST, name + " cannot be cleared.", "CLEAR_NOT_ALLOWED");
@@ -232,7 +234,7 @@ public class AssetService {
         if (in.tagCode() != null) a.setTagCode(AssetRules.code(in.tagCode()));
         if (in.name() != null) a.setName(AssetRules.name(in.name()));
         if (in.description() != null) a.setDescription(JavaUtils.trimToNull(in.description()));
-        if (in.status() != null) a.setStatus(AssetRules.settableStatus(in.status()));
+        if (in.status() != null) a.setStatus(AssetRules.editStatus(statusBefore, in.status()));
         if (in.acquiredCondition() != null) a.setAcquiredCondition(in.acquiredCondition());
         if (in.currentCondition() != null) a.setCurrentCondition(in.currentCondition());
         if (in.acquisitionDate() != null) a.setAcquisitionDate(in.acquisitionDate());
@@ -259,6 +261,10 @@ public class AssetService {
             if (!checked.equals(stored)) a.setAttributes(JSON.writeValueAsString(checked));
         }
         requireTagFree(a.getTagCode(), a.getId());
+        // a change of place or status on the form must not slip past an open movement, stock-take or exit
+        if (a.getStatus() != statusBefore || !Objects.equals(a.getLocationId(), locationBefore)) {
+            ledger.requireFree(List.of(a.getId()), AssetHold.Purpose.EDIT, null, null);
+        }
 
         Map<String, List<Object>> changes = AssetRules.diff(before, snapshot(a));
         if (changes.isEmpty()) return get(a.getId());
@@ -474,27 +480,7 @@ public class AssetService {
     }
 
     private void appendEvent(Asset a, String type, Map<String, ?> data) {
-        // the asset's row lock orders its events: two attachments at once would otherwise both take the next number
-        cs.sql("SELECT 1 FROM asset WHERE id = :asset FOR UPDATE").param("asset", a.getId()).scalar(Integer.class);
-        Integer last = cs.sql("SELECT max(seq) FROM asset_event WHERE asset_id = :asset").param("asset", a.getId()).scalar(Integer.class);
-        boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
-        OffsetDateTime now = AppTime.now();
-        cs.sql("""
-                        INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, occurred_at, actor_type, actor_id,
-                                                 actor_email, data, created_at, created_by)
-                        VALUES (:id, :org, :asset, :seq, :type, :at, :actorType, CAST(:actorId AS uuid), :email,
-                                CAST(:data AS jsonb), :at, :email)""")
-                .param("id", JavaUtils.genId())
-                .param("org", a.getOrganisationId())
-                .param("asset", a.getId())
-                .param("seq", AssetRules.nextSeq(last))
-                .param("type", type)
-                .param("at", now)
-                .param("actorType", support ? "PLATFORM_ADMIN" : "USER")
-                .param("actorId", support ? null : CurrentUser.id().toString())
-                .param("email", Auditor.current())
-                .param("data", JSON.writeValueAsString(data))
-                .update();
+        ledger.append(a, type, data);
     }
 
     /** The asset as the ledger records it: plain values, one entry per attribute ({@code attributes.<key>}). */

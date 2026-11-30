@@ -20,7 +20,7 @@ class RowLevelSecurityTest {
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
             "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
             "import_job", "import_row_error", "saved_view",
-            "evidence_rule");
+            "evidence_rule", "approval_rule", "approval");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -65,6 +65,13 @@ class RowLevelSecurityTest {
                 // a rule: a photo of every new asset
                 s.execute("INSERT INTO evidence_rule (id, organisation_id, event_type, media_kind) VALUES ('" + UUID.randomUUID()
                         + "', '" + b[1] + "', 'REGISTERED', 'PHOTO')");
+                // an approval rule for exits, and one pending step of a request
+                UUID approvalRule = UUID.randomUUID();
+                s.execute("INSERT INTO approval_rule (id, organisation_id, subject_type) VALUES ('" + approvalRule + "', '" + b[1]
+                        + "', 'EXIT')");
+                s.execute("INSERT INTO approval (id, organisation_id, subject_type, subject_id, rule_id, level, requested_by_membership_id) "
+                        + "SELECT '" + UUID.randomUUID() + "', '" + b[1] + "', 'EXIT', '" + UUID.randomUUID() + "', '" + approvalRule
+                        + "', 1, id FROM membership WHERE organisation_id = '" + b[1] + "' LIMIT 1");
                 // a site under the Head office
                 s.execute("INSERT INTO location (id, organisation_id, branch_id, label, path, depth, type, name) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + b[0] + "', 'l1', 'l1', 1, 'SITE', 'Main site')");

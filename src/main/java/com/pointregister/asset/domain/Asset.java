@@ -16,8 +16,11 @@ import java.util.UUID;
 @Entity
 @Table(name = "asset")
 public class Asset extends OrganisationRecord {
-    /** DISPOSED is set by the disposal workflow only, never by a plain edit. */
-    public enum Status { IN_USE, IN_STORE, UNDER_REPAIR, MISSING, DISPOSED }
+    /**
+     * DISPOSED is set by the exit workflow only; IN_TRANSIT and WITH_THIRD_PARTY by movements only. Moves between
+     * statuses follow {@code AssetRules.TRANSITIONS}.
+     */
+    public enum Status { IN_USE, IN_STORE, UNDER_REPAIR, MISSING, IN_TRANSIT, WITH_THIRD_PARTY, DISPOSED }
 
     public enum Condition { NEW, GOOD, FAIR, POOR, BROKEN }
 

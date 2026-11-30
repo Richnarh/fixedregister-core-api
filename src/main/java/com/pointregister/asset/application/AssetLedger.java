@@ -1,0 +1,270 @@
+package com.pointregister.asset.application;
+
+import com.pointregister.access.application.AccessService;
+import com.pointregister.access.application.MemberService;
+import com.pointregister.asset.domain.Asset;
+import com.pointregister.asset.domain.AssetEventType;
+import com.pointregister.config.Auditor;
+import com.pointregister.exception.ApiError;
+import com.pointregister.factory.CrudService;
+import com.pointregister.location.application.LocationService;
+import com.pointregister.organisation.domain.Branch;
+import com.pointregister.utils.AppTime;
+import com.pointregister.utils.CurrentUser;
+import com.pointregister.utils.JavaUtils;
+import com.pointregister.utils.RequestContext;
+import jakarta.persistence.LockModeType;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+/**
+ * The one way other modules change an asset's place, holder, status or condition, and write to its ledger. Every
+ * change locks the asset's row, checks the status transition ({@link AssetRules#TRANSITIONS}) and appends its event in
+ * the caller's transaction, so the asset and its history never disagree. Holds ({@link AssetHold}) are checked with
+ * {@link #requireFree}; the caller decides which hold of its own to ignore.
+ */
+@Service
+@Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+public class AssetLedger {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private final CrudService cs;
+    private final AccessService access;
+    private final LocationService locations;
+    private final MemberService members;
+    private final List<AssetHold> holds;
+
+    public AssetLedger(CrudService cs, AccessService access, LocationService locations, MemberService members,
+                       List<AssetHold> holds) {
+        this.cs = cs;
+        this.access = access;
+        this.locations = locations;
+        this.members = members;
+        this.holds = List.copyOf(holds);
+    }
+
+    /** What other modules see of an asset. */
+    public record AssetRef(UUID id, String sectorCode, UUID categoryId, UUID branchId, UUID locationId,
+                           UUID custodianMembershipId, String code, String name, Asset.Status status,
+                           Asset.Condition currentCondition, BigDecimal acquisitionCost, String currency, long version) {
+    }
+
+    /**
+     * A change of an asset. Null values are left as they are; {@code clearLocation} and {@code clearCustodian} empty
+     * them. A new branch without a location clears the location (a room belongs to one branch).
+     */
+    public record Change(UUID branchId, UUID locationId, boolean clearLocation, UUID custodianMembershipId,
+                         boolean clearCustodian, Asset.Status status, Asset.Condition condition) {
+        public static Change none() {
+            return new Change(null, null, false, null, false, null, null);
+        }
+
+        public Change withStatus(Asset.Status s) {
+            return new Change(branchId, locationId, clearLocation, custodianMembershipId, clearCustodian, s, condition);
+        }
+
+        public Change withCondition(Asset.Condition c) {
+            return new Change(branchId, locationId, clearLocation, custodianMembershipId, clearCustodian, status, c);
+        }
+
+        public Change withPlace(UUID branch, UUID location) {
+            return new Change(branch, location, location == null, custodianMembershipId, clearCustodian, status, condition);
+        }
+
+        public Change withCustodian(UUID membershipId) {
+            return new Change(branchId, locationId, clearLocation, membershipId, membershipId == null, status, condition);
+        }
+    }
+
+    // ---- reading
+
+    /** The asset, if it exists and its branch and sector are within reach; 404 {@code ASSET_NOT_FOUND} otherwise. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public AssetRef reachable(UUID id) {
+        return ref(reachableEntity(id));
+    }
+
+    /** These assets, in the order asked, each reachable as above; 404 {@code ASSET_NOT_FOUND} when any one is not. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public List<AssetRef> reachable(Collection<UUID> ids) {
+        List<AssetRef> out = new ArrayList<>();
+        for (UUID id : new LinkedHashSet<>(ids)) out.add(reachable(id));
+        return out;
+    }
+
+    /** The asset of the organisation, whatever the reach (for steps that cross branches, e.g. receiving); 404. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public AssetRef find(UUID id) {
+        return ref(entity(id));
+    }
+
+    // ---- holds
+
+    /**
+     * 409 {@code ASSET_HELD} when anything holds one of these assets against the purpose; the holds are listed in
+     * {@code data}. A hold of {@code exceptKind}/{@code exceptRef} (the caller's own record) is ignored.
+     */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public void requireFree(Collection<UUID> assetIds, AssetHold.Purpose purpose, String exceptKind, UUID exceptRef) {
+        List<AssetHold.Held> found = holdsOf(assetIds, purpose).stream()
+                .filter(h -> !(Objects.equals(h.kind(), exceptKind) && Objects.equals(h.refId(), exceptRef)))
+                .toList();
+        if (found.isEmpty()) return;
+        AssetHold.Held first = found.getFirst();
+        String what = first.kind().toLowerCase(Locale.ROOT).replace('_', ' ');
+        String message = found.size() == 1
+                ? "This asset is held by " + what + (first.reference() == null ? "" : " " + first.reference()) + " until it closes."
+                : found.size() + " of these assets are held by open movements, stock-takes or exits.";
+        List<Map<String, Object>> data = found.stream().map(h -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("assetId", h.assetId());
+            m.put("kind", h.kind());
+            m.put("refId", h.refId());
+            m.put("reference", h.reference());
+            return m;
+        }).toList();
+        throw new ApiError(HttpStatus.CONFLICT, message, "ASSET_HELD", data);
+    }
+
+    /** Every hold on these assets that blocks the purpose. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    public List<AssetHold.Held> holdsOf(Collection<UUID> assetIds, AssetHold.Purpose purpose) {
+        if (assetIds == null || assetIds.isEmpty()) return List.of();
+        List<UUID> ids = List.copyOf(new LinkedHashSet<>(assetIds));
+        List<AssetHold.Held> out = new ArrayList<>();
+        for (AssetHold h : holds) out.addAll(h.holds(ids, purpose));
+        return out;
+    }
+
+    // ---- writing
+
+    /**
+     * Applies the change to the asset and appends an event of {@code type}. The event's data is {@code data} plus
+     * {@code changes}: {@code {"field": [old, new]}} for what changed. The asset must not be disposed of (409
+     * {@code ASSET_DISPOSED}) unless the change disposes of it; the status move must be allowed (409
+     * {@code STATUS_TRANSITION_NOT_ALLOWED}); a new branch must exist and be open (404 {@code BRANCH_NOT_FOUND}, 409
+     * {@code BRANCH_CLOSED}); a location must be open and of the asset's (new) branch (400
+     * {@code LOCATION_BRANCH_MISMATCH}, 409 {@code LOCATION_CLOSED}); a custodian must be an active member (400
+     * {@code CUSTODIAN_INACTIVE}). No reach or hold check: the caller has done those. Returns the event's id.
+     */
+    public UUID apply(UUID assetId, AssetEventType type, Change change, Map<String, ?> data) {
+        Asset a = cs.getEm().find(Asset.class, assetId, LockModeType.PESSIMISTIC_WRITE);
+        if (a == null || a.getDeletedAt() != null) throw notFound();
+        Change c = change == null ? Change.none() : change;
+        if (a.getStatus() == Asset.Status.DISPOSED) {
+            throw new ApiError(HttpStatus.CONFLICT, "A disposed asset can no longer be changed.", "ASSET_DISPOSED");
+        }
+        Map<String, Object> before = AssetService.snapshot(a);
+
+        if (c.branchId() != null && !c.branchId().equals(a.getBranchId())) {
+            Branch branch = cs.findById(Branch.class, c.branchId()).orElse(null);
+            if (branch == null || branch.getDeletedAt() != null) {
+                throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+            }
+            if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
+            a.setBranchId(branch.getId());
+            if (c.locationId() == null) a.setLocationId(null);
+        }
+        if (c.clearLocation()) a.setLocationId(null);
+        if (c.locationId() != null) {
+            LocationService.LocationRef ref = locations.requireUnderBranch(c.locationId(), a.getBranchId());
+            if (!ref.active()) throw new ApiError(HttpStatus.CONFLICT, "This location is closed.", "LOCATION_CLOSED");
+            a.setLocationId(ref.id());
+        }
+        if (c.clearCustodian()) a.setCustodianMembershipId(null);
+        if (c.custodianMembershipId() != null) {
+            var member = members.get(c.custodianMembershipId());
+            if (!"ACTIVE".equals(member.status())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "The custodian must be an active member.", "CUSTODIAN_INACTIVE");
+            }
+            a.setCustodianMembershipId(member.id());
+        }
+        if (c.status() != null) {
+            AssetRules.requireTransition(a.getStatus(), c.status());
+            a.setStatus(c.status());
+        }
+        if (c.condition() != null) a.setCurrentCondition(c.condition());
+
+        Map<String, List<Object>> changes = AssetRules.diff(before, AssetService.snapshot(a));
+        if (!changes.isEmpty()) {
+            cs.save(a);
+            cs.flush();
+        }
+        Map<String, Object> eventData = new LinkedHashMap<>();
+        if (data != null) eventData.putAll(data);
+        if (!changes.isEmpty()) eventData.put("changes", changes);
+        return append(a, type.name(), eventData);
+    }
+
+    /** Appends an event that changes nothing on the asset itself (e.g. a damage report). 409 {@code ASSET_DISPOSED}. */
+    public UUID record(UUID assetId, AssetEventType type, Map<String, ?> data) {
+        Asset a = entity(assetId);
+        if (a.getStatus() == Asset.Status.DISPOSED && type != AssetEventType.DISPOSED) {
+            throw new ApiError(HttpStatus.CONFLICT, "A disposed asset can no longer be changed.", "ASSET_DISPOSED");
+        }
+        return append(a, type.name(), data == null ? Map.of() : data);
+    }
+
+    // ---- the event writer (also used by AssetService)
+
+    /** Appends one event to the asset's ledger, numbered after its last one, and returns its id. */
+    UUID append(Asset a, String type, Map<String, ?> data) {
+        // the asset's row lock orders its events: two writers at once would otherwise both take the next number
+        cs.sql("SELECT 1 FROM asset WHERE id = :asset FOR UPDATE").param("asset", a.getId()).scalar(Integer.class);
+        Integer last = cs.sql("SELECT max(seq) FROM asset_event WHERE asset_id = :asset").param("asset", a.getId()).scalar(Integer.class);
+        boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
+        boolean signedIn = RequestContext.find().isPresent();
+        OffsetDateTime now = AppTime.now();
+        UUID id = JavaUtils.genId();
+        cs.sql("""
+                        INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, occurred_at, actor_type, actor_id,
+                                                 actor_email, data, created_at, created_by)
+                        VALUES (:id, :org, :asset, :seq, :type, :at, :actorType, CAST(:actorId AS uuid), :email,
+                                CAST(:data AS jsonb), :at, :email)""")
+                .param("id", id)
+                .param("org", a.getOrganisationId())
+                .param("asset", a.getId())
+                .param("seq", AssetRules.nextSeq(last))
+                .param("type", type)
+                .param("at", now)
+                .param("actorType", !signedIn ? "SYSTEM" : support ? "PLATFORM_ADMIN" : "USER")
+                .param("actorId", !signedIn || support ? null : CurrentUser.id().toString())
+                .param("email", Auditor.current())
+                .param("data", JSON.writeValueAsString(data))
+                .update();
+        return id;
+    }
+
+    // ---- helpers
+
+    private Asset entity(UUID id) {
+        Asset a = id == null ? null : Asset.query(cs.getEm()).where(Asset._id, id).andWhereIsNull(Asset._deletedAt).execute();
+        if (a == null) throw notFound();
+        return a;
+    }
+
+    private Asset reachableEntity(UUID id) {
+        Asset a = entity(id);
+        if (!access.sectorScope().reaches(a.getSectorCode())) throw notFound();
+        Branch branch = cs.findById(Branch.class, a.getBranchId()).orElse(null);
+        if (branch == null || !access.scope().reaches(branch.getPath())) throw notFound();
+        return a;
+    }
+
+    static AssetRef ref(Asset a) {
+        return new AssetRef(a.getId(), a.getSectorCode(), a.getCategoryId(), a.getBranchId(), a.getLocationId(),
+                a.getCustodianMembershipId(), a.getCode(), a.getName(), a.getStatus(), a.getCurrentCondition(),
+                a.getAcquisitionCost(), a.getCurrency(), a.getVersion());
+    }
+
+    private static ApiError notFound() {
+        return new ApiError(HttpStatus.NOT_FOUND, "Asset not found", "ASSET_NOT_FOUND");
+    }
+}

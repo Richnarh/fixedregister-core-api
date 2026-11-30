@@ -36,6 +36,43 @@ class AssetRulesTest {
     }
 
     @Test
+    void awayStatusesAreSetByMovementsOnly() {
+        assertThat(code(() -> AssetRules.settableStatus(Asset.Status.IN_TRANSIT))).isEqualTo("STATUS_NOT_ALLOWED");
+        assertThat(code(() -> AssetRules.settableStatus(Asset.Status.WITH_THIRD_PARTY))).isEqualTo("STATUS_NOT_ALLOWED");
+        // an edit cannot bring an asset back from a movement either
+        assertThat(code(() -> AssetRules.editStatus(Asset.Status.IN_TRANSIT, Asset.Status.IN_USE))).isEqualTo("ASSET_AWAY");
+        assertThat(code(() -> AssetRules.editStatus(Asset.Status.WITH_THIRD_PARTY, Asset.Status.IN_STORE))).isEqualTo("ASSET_AWAY");
+        assertThat(AssetRules.editStatus(Asset.Status.IN_TRANSIT, Asset.Status.IN_TRANSIT)).isEqualTo(Asset.Status.IN_TRANSIT);
+        assertThat(code(() -> AssetRules.editStatus(Asset.Status.IN_TRANSIT, Asset.Status.DISPOSED))).isEqualTo("STATUS_NOT_ALLOWED");
+        assertThat(AssetRules.editStatus(Asset.Status.MISSING, Asset.Status.IN_USE)).isEqualTo(Asset.Status.IN_USE);
+    }
+
+    @Test
+    void onlyAllowedTransitions() {
+        for (Asset.Status s : Asset.Status.values()) {
+            assertThat(AssetRules.allowed(s, s)).as(s.name()).isTrue();
+            assertThat(AssetRules.TRANSITIONS).containsKey(s);
+        }
+        for (Asset.Status s : Asset.Status.values()) {
+            if (s != Asset.Status.DISPOSED) {
+                assertThat(AssetRules.allowed(Asset.Status.DISPOSED, s)).as("disposed is final").isFalse();
+            }
+        }
+        // a missing asset is found or written off, never sent anywhere
+        assertThat(AssetRules.allowed(Asset.Status.MISSING, Asset.Status.IN_TRANSIT)).isFalse();
+        assertThat(AssetRules.allowed(Asset.Status.MISSING, Asset.Status.WITH_THIRD_PARTY)).isFalse();
+        assertThat(AssetRules.allowed(Asset.Status.MISSING, Asset.Status.DISPOSED)).isTrue();
+        // in transit: received, damaged on receipt or short; never straight to a third party or disposed of
+        assertThat(AssetRules.allowed(Asset.Status.IN_TRANSIT, Asset.Status.UNDER_REPAIR)).isTrue();
+        assertThat(AssetRules.allowed(Asset.Status.IN_TRANSIT, Asset.Status.MISSING)).isTrue();
+        assertThat(AssetRules.allowed(Asset.Status.IN_TRANSIT, Asset.Status.WITH_THIRD_PARTY)).isFalse();
+        assertThat(AssetRules.allowed(Asset.Status.IN_TRANSIT, Asset.Status.DISPOSED)).isFalse();
+        assertThat(AssetRules.allowed(Asset.Status.WITH_THIRD_PARTY, Asset.Status.IN_TRANSIT)).isFalse();
+        assertThat(code(() -> AssetRules.requireTransition(Asset.Status.DISPOSED, Asset.Status.IN_USE)))
+                .isEqualTo("STATUS_TRANSITION_NOT_ALLOWED");
+    }
+
+    @Test
     void codesAndNames() {
         assertThat(AssetRules.code("  SCH-DSK-0001 ")).isEqualTo("SCH-DSK-0001");
         assertThat(AssetRules.code("   ")).isNull();

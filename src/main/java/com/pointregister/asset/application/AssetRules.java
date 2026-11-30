@@ -27,13 +27,82 @@ public final class AssetRules {
         throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch the asset belongs to.", "BRANCH_REQUIRED");
     }
 
-    /** Statuses a registration or an edit may set: every one but DISPOSED, which only the disposal workflow sets. */
+    /** Statuses only a workflow sets: DISPOSED (exits), IN_TRANSIT and WITH_THIRD_PARTY (movements). */
+    public static final Set<Asset.Status> WORKFLOW_ONLY = EnumSet.of(Asset.Status.DISPOSED, Asset.Status.IN_TRANSIT,
+            Asset.Status.WITH_THIRD_PARTY);
+
+    /**
+     * The statuses an asset may go to from each status. DISPOSED is final. An asset in transit is received (in use,
+     * in store, under repair when damaged) or reported missing; one with a third party comes back (also under repair)
+     * or is written off.
+     */
+    public static final Map<Asset.Status, Set<Asset.Status>> TRANSITIONS;
+
+    static {
+        Map<Asset.Status, Set<Asset.Status>> t = new EnumMap<>(Asset.Status.class);
+        Set<Asset.Status> onSite = EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
+                Asset.Status.MISSING, Asset.Status.IN_TRANSIT, Asset.Status.WITH_THIRD_PARTY, Asset.Status.DISPOSED);
+        t.put(Asset.Status.IN_USE, onSite);
+        t.put(Asset.Status.IN_STORE, onSite);
+        t.put(Asset.Status.UNDER_REPAIR, onSite);
+        t.put(Asset.Status.MISSING, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
+                Asset.Status.DISPOSED));
+        t.put(Asset.Status.IN_TRANSIT, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
+                Asset.Status.MISSING));
+        t.put(Asset.Status.WITH_THIRD_PARTY, EnumSet.of(Asset.Status.IN_USE, Asset.Status.IN_STORE, Asset.Status.UNDER_REPAIR,
+                Asset.Status.MISSING, Asset.Status.DISPOSED));
+        t.put(Asset.Status.DISPOSED, EnumSet.noneOf(Asset.Status.class));
+        for (Asset.Status s : Asset.Status.values()) {
+            if (!t.containsKey(s)) throw new IllegalStateException("No transitions for " + s);
+        }
+        TRANSITIONS = Collections.unmodifiableMap(t);
+    }
+
+    /** Whether an asset may go from one status to the other; staying where it is is always allowed. */
+    public static boolean allowed(Asset.Status from, Asset.Status to) {
+        return from == to || TRANSITIONS.get(from).contains(to);
+    }
+
+    /** 409 {@code STATUS_TRANSITION_NOT_ALLOWED} unless {@link #allowed}. */
+    public static void requireTransition(Asset.Status from, Asset.Status to) {
+        if (!allowed(from, to)) {
+            throw new ApiError(HttpStatus.CONFLICT, "An asset cannot go from " + label(from) + " to " + label(to) + ".",
+                    "STATUS_TRANSITION_NOT_ALLOWED");
+        }
+    }
+
+    private static String label(Asset.Status s) {
+        return s.name().toLowerCase(Locale.ROOT).replace('_', ' ');
+    }
+
+    /**
+     * Statuses a registration or an edit may set: not DISPOSED, IN_TRANSIT or WITH_THIRD_PARTY, which only their
+     * workflows set (400 {@code STATUS_NOT_ALLOWED}).
+     */
     public static Asset.Status settableStatus(Asset.Status status) {
         if (status == Asset.Status.DISPOSED) {
-            throw new ApiError(HttpStatus.BAD_REQUEST, "An asset is disposed of through the disposal workflow, not an edit.",
+            throw new ApiError(HttpStatus.BAD_REQUEST, "An asset is disposed of through the exit workflow, not an edit.",
                     "STATUS_NOT_ALLOWED");
         }
+        if (WORKFLOW_ONLY.contains(status)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "This status is set by a movement, not an edit.", "STATUS_NOT_ALLOWED");
+        }
         return status;
+    }
+
+    /**
+     * An edit's new status: settable (above), and an asset away (in transit, with a third party) comes back only
+     * through its movement (409 {@code ASSET_AWAY}); otherwise the transition must be allowed.
+     */
+    public static Asset.Status editStatus(Asset.Status from, Asset.Status to) {
+        // a form sends back the status it read: that is no change
+        if (from == to) return to;
+        settableStatus(to);
+        if (from == Asset.Status.IN_TRANSIT || from == Asset.Status.WITH_THIRD_PARTY) {
+            throw new ApiError(HttpStatus.CONFLICT, "This asset is away; it comes back through its movement.", "ASSET_AWAY");
+        }
+        requireTransition(from, to);
+        return to;
     }
 
     /** A disposed asset is read only. */

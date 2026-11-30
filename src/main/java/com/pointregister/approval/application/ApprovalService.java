@@ -1,0 +1,290 @@
+package com.pointregister.approval.application;
+
+import com.pointregister.access.application.AccessService;
+import com.pointregister.access.application.PermissionCatalog;
+import com.pointregister.approval.domain.Approval;
+import com.pointregister.approval.domain.ApprovalRule;
+import com.pointregister.exception.ApiError;
+import com.pointregister.factory.CrudService;
+import com.pointregister.utils.AppTime;
+import com.pointregister.utils.CurrentUser;
+import com.pointregister.utils.JavaUtils;
+import com.pointregister.utils.RequestContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.*;
+
+/**
+ * Approval rules and the approvals of movements and exits.
+ * <ul>
+ *   <li>The workflow calls {@link #open} when a request is made: one PENDING step per level that applies (see
+ *       {@link ApprovalRules#steps}). With no rule applying the request is approved at once.</li>
+ *   <li>{@link #decide} takes the lowest pending level. A rejection ends the request; the later steps are CANCELLED.</li>
+ *   <li>Whether the caller may approve the subject at all is the workflow's permission ({@code MOVEMENT_APPROVE},
+ *       {@code EXIT_APPROVE}) and branch reach; this service adds the step's approver role and "never your own
+ *       request".</li>
+ * </ul>
+ */
+@Service
+@Transactional(readOnly = true, noRollbackFor = ApiError.class)
+public class ApprovalService {
+    /** The kinds a rule may name, per subject: the movement types and the exit types. */
+    public static final Map<ApprovalRule.Subject, Set<String>> KINDS = Map.of(
+            ApprovalRule.Subject.MOVEMENT, Set.of("WITHIN_BRANCH", "BRANCH_TO_BRANCH", "THIRD_PARTY", "DISPOSAL"),
+            ApprovalRule.Subject.EXIT, Set.of("SOLD", "DONATED", "SCRAPPED", "DESTROYED", "LOST", "STOLEN", "RETURNED_TO_LESSOR"));
+    /** The permission a role needs to approve each subject. */
+    public static final Map<ApprovalRule.Subject, String> APPROVE_PERMISSION = Map.of(
+            ApprovalRule.Subject.MOVEMENT, "MOVEMENT_APPROVE", ApprovalRule.Subject.EXIT, "EXIT_APPROVE");
+
+    private final CrudService cs;
+    private final AccessService access;
+    private final PermissionCatalog catalog;
+
+    public ApprovalService(CrudService cs, AccessService access, PermissionCatalog catalog) {
+        this.cs = cs;
+        this.access = access;
+        this.catalog = catalog;
+    }
+
+    public record RuleView(UUID id, ApprovalRule.Subject subjectType, String subjectKind, BigDecimal minValue, int level,
+                           String approverRole, String description, boolean active, OffsetDateTime createdAt, long version) {
+    }
+
+    public record NewRule(ApprovalRule.Subject subjectType, String subjectKind, BigDecimal minValue, Integer level,
+                          String approverRole, String description) {
+    }
+
+    /** Only the values sent change; {@code anyRole: true} clears the approver role; {@code version} is the one read. */
+    public record RuleChange(Long version, BigDecimal minValue, Integer level, String approverRole, Boolean anyRole,
+                             String description, Boolean active) {
+    }
+
+    public record StepView(UUID id, ApprovalRule.Subject subjectType, UUID subjectId, int level, String approverRole,
+                           Approval.Status status, UUID requestedByMembershipId, UUID decidedByMembershipId,
+                           OffsetDateTime decidedAt, String note, OffsetDateTime createdAt) {
+    }
+
+    /** Where a request stands and its steps, lowest level first. */
+    public record State(ApprovalRules.Outcome outcome, List<StepView> steps) {
+    }
+
+    // ---- rules
+
+    /** Every rule, inactive ones too (flagged), by subject, kind and level. */
+    public List<RuleView> rules() {
+        return ApprovalRule.query(cs.getEm()).whereIsNull(ApprovalRule._deletedAt).list().stream()
+                .sorted(Comparator.comparing((ApprovalRule r) -> r.getSubjectType().name())
+                        .thenComparing(r -> Objects.toString(r.getSubjectKind(), ""))
+                        .thenComparingInt(ApprovalRule::getLevel)
+                        .thenComparing(ApprovalRule::getMinValue))
+                .map(ApprovalService::view).toList();
+    }
+
+    /**
+     * Adds a rule. 400 {@code SUBJECT_REQUIRED}, {@code KIND_INVALID}, {@code LEVEL_INVALID}, {@code MIN_VALUE_INVALID},
+     * {@code ROLE_INVALID} (unknown, or a role without the subject's approve permission), {@code DESCRIPTION_TOO_LONG};
+     * 409 {@code APPROVAL_RULE_EXISTS} (same subject, kind, level and minimum).
+     */
+    @Transactional
+    public RuleView create(NewRule in) {
+        if (in.subjectType() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose what the rule is for.", "SUBJECT_REQUIRED");
+        String kind = ApprovalRules.kind(in.subjectKind(), KINDS.get(in.subjectType()));
+        BigDecimal min = ApprovalRules.minValue(in.minValue());
+        int level = ApprovalRules.level(in.level());
+        String role = role(in.approverRole(), in.subjectType());
+        String description = description(in.description());
+        requireUnique(in.subjectType(), kind, level, min, null);
+        ApprovalRule r = new ApprovalRule();
+        r.setId(JavaUtils.genId());
+        r.setOrganisationId(CurrentUser.organisationId());
+        r.setSubjectType(in.subjectType());
+        r.setSubjectKind(kind);
+        r.setMinValue(min);
+        r.setLevel(level);
+        r.setApproverRole(role);
+        r.setDescription(description);
+        cs.save(r);
+        cs.flush();
+        return view(r);
+    }
+
+    /** Changes a rule. 404 {@code APPROVAL_RULE_NOT_FOUND}; 400 {@code VERSION_REQUIRED} and as {@link #create}; 409 {@code VERSION_CONFLICT}. */
+    @Transactional
+    public RuleView update(UUID id, RuleChange in) {
+        ApprovalRule r = ApprovalRule.query(cs.getEm()).where(ApprovalRule._id, id).andWhereIsNull(ApprovalRule._deletedAt).execute();
+        if (r == null) throw new ApiError(HttpStatus.NOT_FOUND, "Approval rule not found", "APPROVAL_RULE_NOT_FOUND");
+        if (in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
+        if (in.version() != r.getVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "This rule was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
+        }
+        BigDecimal min = in.minValue() == null ? r.getMinValue() : ApprovalRules.minValue(in.minValue());
+        int level = in.level() == null ? r.getLevel() : ApprovalRules.level(in.level());
+        String role = Boolean.TRUE.equals(in.anyRole()) ? null
+                : in.approverRole() != null ? role(in.approverRole(), r.getSubjectType()) : r.getApproverRole();
+        String description = in.description() == null ? r.getDescription() : description(in.description());
+        boolean active = in.active() != null ? in.active() : r.isActive();
+        if (active) requireUnique(r.getSubjectType(), r.getSubjectKind(), level, min, r.getId());
+        r.setMinValue(min);
+        r.setLevel(level);
+        r.setApproverRole(role);
+        r.setDescription(description);
+        r.setActive(active);
+        cs.save(r);
+        cs.flush();
+        return view(r);
+    }
+
+    // ---- requests (called by the movement and exit workflows, inside their transaction)
+
+    /**
+     * Opens the approval of a new request: one PENDING step per level that applies. Returns the state: APPROVED at
+     * once when no rule applies.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public State open(ApprovalRule.Subject subject, UUID subjectId, String kind, BigDecimal value) {
+        if (!Approval.query(cs.getEm()).where(Approval._subjectType, subject).andWhere(Approval._subjectId, subjectId).list().isEmpty()) {
+            throw new IllegalStateException("The approval of " + subject + " " + subjectId + " is already open");
+        }
+        List<ApprovalRules.Rule> rules = ApprovalRule.query(cs.getEm())
+                .where(ApprovalRule._subjectType, subject)
+                .andWhere(ApprovalRule._active, true)
+                .andWhereIsNull(ApprovalRule._deletedAt)
+                .list().stream()
+                .map(r -> new ApprovalRules.Rule(r.getId(), r.getSubjectKind(), r.getMinValue(), r.getLevel(), r.getApproverRole()))
+                .toList();
+        UUID requester = CurrentUser.membershipId();
+        for (ApprovalRules.Step step : ApprovalRules.steps(rules, kind, value)) {
+            Approval a = new Approval();
+            a.setId(JavaUtils.genId());
+            a.setOrganisationId(CurrentUser.organisationId());
+            a.setSubjectType(subject);
+            a.setSubjectId(subjectId);
+            a.setRuleId(step.ruleId());
+            a.setLevel(step.level());
+            a.setApproverRole(step.approverRole());
+            a.setRequestedByMembershipId(requester);
+            cs.save(a);
+        }
+        cs.flush();
+        return state(subject, subjectId);
+    }
+
+    /**
+     * Decides the lowest pending step. 409 {@code NOTHING_TO_APPROVE} (no pending step), {@code SELF_APPROVAL}; 403
+     * {@code APPROVER_ROLE_REQUIRED}; 400 {@code NOTE_TOO_LONG}, {@code NOTE_REQUIRED} (a rejection says why).
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public State decide(ApprovalRule.Subject subject, UUID subjectId, boolean approve, String note) {
+        String n = ApprovalRules.note(note);
+        if (!approve && n == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why the request is rejected.", "NOTE_REQUIRED");
+        List<Approval> steps = steps(subject, subjectId);
+        Approval current = steps.stream().filter(s -> s.getStatus() == Approval.Status.PENDING).findFirst()
+                .orElseThrow(() -> new ApiError(HttpStatus.CONFLICT, "There is nothing to approve.", "NOTHING_TO_APPROVE"));
+        RequestContext ctx = RequestContext.current();
+        ApprovalRules.requireApprover(current.getApproverRole(), current.getRequestedByMembershipId(), ctx.membershipId(), ctx.role());
+        OffsetDateTime now = AppTime.now();
+        current.setStatus(approve ? Approval.Status.APPROVED : Approval.Status.REJECTED);
+        current.setDecidedByMembershipId(ctx.membershipId());
+        current.setDecidedAt(now);
+        current.setNote(n);
+        cs.save(current);
+        if (!approve) {
+            for (Approval s : steps) {
+                if (s.getStatus() == Approval.Status.PENDING) {
+                    s.setStatus(Approval.Status.CANCELLED);
+                    cs.save(s);
+                }
+            }
+        }
+        cs.flush();
+        return state(subject, subjectId);
+    }
+
+    /** Cancels the pending steps of a withdrawn request. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void cancel(ApprovalRule.Subject subject, UUID subjectId) {
+        for (Approval s : steps(subject, subjectId)) {
+            if (s.getStatus() == Approval.Status.PENDING) {
+                s.setStatus(Approval.Status.CANCELLED);
+                cs.save(s);
+            }
+        }
+        cs.flush();
+    }
+
+    /** Where a request stands. */
+    public State state(ApprovalRule.Subject subject, UUID subjectId) {
+        List<Approval> steps = steps(subject, subjectId);
+        return new State(ApprovalRules.outcome(steps.stream().map(Approval::getStatus).toList()),
+                steps.stream().map(ApprovalService::view).toList());
+    }
+
+    /**
+     * The steps waiting for the caller: the lowest pending step of each request, for their role (or any role), not of
+     * their own requests, of subjects their role may approve. The workflows check branch reach when the step is decided.
+     */
+    public List<StepView> waitingForMe() {
+        RequestContext ctx = RequestContext.current();
+        List<StepView> out = new ArrayList<>();
+        Map<String, Approval> lowest = new LinkedHashMap<>();
+        for (Approval a : Approval.query(cs.getEm()).where(Approval._status, Approval.Status.PENDING).orderByAsc(Approval._createdAt).list()) {
+            lowest.merge(a.getSubjectType() + ":" + a.getSubjectId(), a, (x, y) -> x.getLevel() <= y.getLevel() ? x : y);
+        }
+        for (Approval a : lowest.values()) {
+            if (!access.can(APPROVE_PERMISSION.get(a.getSubjectType()))) continue;
+            if (ctx.membershipId() != null && ctx.membershipId().equals(a.getRequestedByMembershipId())) continue;
+            if (a.getApproverRole() != null && !a.getApproverRole().equals(ctx.role()) && !"OWNER".equals(ctx.role())) continue;
+            out.add(view(a));
+        }
+        return out;
+    }
+
+    // ---- helpers
+
+    private List<Approval> steps(ApprovalRule.Subject subject, UUID subjectId) {
+        return Approval.query(cs.getEm()).where(Approval._subjectType, subject).andWhere(Approval._subjectId, subjectId)
+                .orderByAsc(Approval._level).list();
+    }
+
+    private String role(String role, ApprovalRule.Subject subject) {
+        if (role == null || role.isBlank()) return null;
+        String r = role.trim().toUpperCase(Locale.ROOT);
+        if (!catalog.all().containsKey(r) || !catalog.has(r, APPROVE_PERMISSION.get(subject))) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "Choose a role that may approve " + subject.name().toLowerCase(Locale.ROOT) + "s.",
+                    "ROLE_INVALID");
+        }
+        return r;
+    }
+
+    private static String description(String description) {
+        if (description == null || description.isBlank()) return null;
+        String d = description.trim();
+        if (d.length() > 500) throw new ApiError(HttpStatus.BAD_REQUEST, "A description is at most 500 characters.", "DESCRIPTION_TOO_LONG");
+        return d;
+    }
+
+    private void requireUnique(ApprovalRule.Subject subject, String kind, int level, BigDecimal min, UUID self) {
+        boolean taken = ApprovalRule.query(cs.getEm()).where(ApprovalRule._subjectType, subject).andWhere(ApprovalRule._active, true)
+                .andWhereIsNull(ApprovalRule._deletedAt).list().stream()
+                .anyMatch(r -> !r.getId().equals(self) && Objects.equals(r.getSubjectKind(), kind) && r.getLevel() == level
+                        && r.getMinValue().compareTo(min) == 0);
+        if (taken) {
+            throw new ApiError(HttpStatus.CONFLICT, "There is already a rule for this, at this level and value.", "APPROVAL_RULE_EXISTS");
+        }
+    }
+
+    private static RuleView view(ApprovalRule r) {
+        return new RuleView(r.getId(), r.getSubjectType(), r.getSubjectKind(), r.getMinValue(), r.getLevel(), r.getApproverRole(),
+                r.getDescription(), r.isActive(), r.getCreatedAt(), r.getVersion());
+    }
+
+    private static StepView view(Approval a) {
+        return new StepView(a.getId(), a.getSubjectType(), a.getSubjectId(), a.getLevel(), a.getApproverRole(), a.getStatus(),
+                a.getRequestedByMembershipId(), a.getDecidedByMembershipId(), a.getDecidedAt(), a.getNote(), a.getCreatedAt());
+    }
+}
