@@ -36,6 +36,43 @@ public class AccessService {
         this.catalog = catalog;
     }
 
+    /** A member to notify, with the email they sign in with. */
+    public record Recipient(UUID membershipId, String email, String fullName) {
+    }
+
+    /**
+     * Who to tell about something at these branches: the active members of the organisation whose role grants
+     * {@code permission} and who reach at least one of the branches (every branch, or a home or extra branch at or
+     * above it) and every sector in {@code sectorCodes} (or all sectors), plus the members in {@code alsoMembers} while
+     * they are active. For notifications: no check of the
+     * caller's reach, and it works without a signed-in person (the overdue job binds the organisation itself).
+     */
+    public List<Recipient> recipients(UUID organisationId, String permission, Collection<UUID> branchIds,
+                                      Collection<String> sectorCodes, Collection<UUID> alsoMembers) {
+        List<String> sectors = sectorCodes == null ? List.of() : sectorCodes.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        List<String> roles = catalog.all().entrySet().stream().filter(e -> e.getValue().contains(permission))
+                .map(java.util.Map.Entry::getKey).toList();
+        List<UUID> branches = branchIds == null ? List.of() : branchIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        List<UUID> also = alsoMembers == null ? List.of() : alsoMembers.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        return cs.sql("""
+                        SELECT m.id, u.email::text AS email, u.full_name
+                        FROM membership m JOIN app_user u ON u.id = m.user_id
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND (m.id IN (:also) OR (m.role_code IN (:roles) AND (m.branch_scope = 'ALL'
+                            OR EXISTS (SELECT 1 FROM branch target JOIN branch own ON own.organisation_id = target.organisation_id
+                                       WHERE target.id IN (:branches) AND target.path <@ own.path
+                                         AND (own.id = m.home_branch_id
+                                              OR own.id IN (SELECT mb.branch_id FROM membership_branch mb WHERE mb.membership_id = m.id))))
+                            AND (m.sector_scope = 'ALL' OR NOT EXISTS (SELECT 1 FROM unnest(CAST(:sectors AS text[])) AS wanted(code)
+                                 WHERE wanted.code NOT IN (SELECT ms.sector_code FROM membership_sector ms WHERE ms.membership_id = m.id))))))
+                        ORDER BY m.id""")
+                .param("org", organisationId)
+                .param("also", also.isEmpty() ? List.of(new UUID(0, 0)) : also)
+                .param("roles", roles.isEmpty() ? List.of("") : roles)
+                .param("branches", branches.isEmpty() ? List.of(new UUID(0, 0)) : branches)
+                .param("sectors", "{" + String.join(",", sectors.stream().map(c -> "\"" + c.replace("\"", "") + "\"").toList()) + "}")
+                .list(r -> new Recipient((UUID) r.get(0), r.getString(1), r.getString(2)));
+    }
+
     /** The signed-in role has the permission. */
     public boolean can(String permission) {
         return RequestContext.find().map(ctx -> catalog.has(ctx.role(), permission)).orElse(false);

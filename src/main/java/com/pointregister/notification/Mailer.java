@@ -9,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.UUID;
+
 /**
  * The application's emails (verification now; invitations and resets later), sent through {@link EmailService}
  * once the transaction that asked for them has committed, so a rolled-back sign-up sends nothing.
@@ -121,6 +123,21 @@ public class Mailer {
                 .subject("You're invited to " + organisationName)
                 .textContent(inviter + " has invited you to join " + organisationName + " as " + roleName + ".\n\n"
                         + "Accept the invitation: " + link + "\n\nThe link is valid for 7 days.")
+                .send());
+    }
+
+    /**
+     * A movement past its expected date, to the requester and the branch managers. {@code what} says where the assets
+     * are, e.g. "3 assets in transit from Accra Head Office to Tema Depot, expected on 2 Dec 2026".
+     */
+    public void sendMovementOverdue(String to, String fullName, String number, String what, UUID movementId) {
+        String link = appUrl + "/movements/" + movementId;
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject("Overdue: movement " + number)
+                .textContent("Hello " + name + ",\n\nMovement " + number + " is overdue: " + what + ".\n\n"
+                        + "Open it to receive the assets, report a difference or move the expected date: " + link)
                 .send());
     }
 

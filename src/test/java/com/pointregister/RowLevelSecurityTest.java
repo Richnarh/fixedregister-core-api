@@ -20,7 +20,8 @@ class RowLevelSecurityTest {
             "idempotency_key", "org_counter", "organisation_sector", "asset_category", "field_definition", "category_field", "location",
             "asset", "asset_event", "asset_code_setting", "code_pattern", "code_counter", "asset_code_alias", "media",
             "import_job", "import_row_error", "saved_view",
-            "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit");
+            "evidence_rule", "approval_rule", "approval", "custody_assignment", "damage_report", "asset_exit",
+            "third_party", "movement_route_setting", "movement", "movement_item", "movement_step");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
@@ -109,6 +110,20 @@ class RowLevelSecurityTest {
                 // the Owner's saved view
                 s.execute("INSERT INTO saved_view (id, organisation_id, owner_membership_id, name) SELECT '" + UUID.randomUUID()
                         + "', '" + b[1] + "', id, 'My desks' FROM membership WHERE organisation_id = '" + b[1] + "'");
+                // a repairer, the default days in transit, and the desk on its way to the repairer
+                UUID party = UUID.randomUUID();
+                s.execute("INSERT INTO third_party (id, organisation_id, name, type) VALUES ('" + party + "', '" + b[1]
+                        + "', 'Kofi Repairs', 'VENDOR_REPAIRER')");
+                s.execute("INSERT INTO movement_route_setting (id, organisation_id, expected_days) VALUES ('" + UUID.randomUUID()
+                        + "', '" + b[1] + "', 3)");
+                UUID movement = UUID.randomUUID();
+                s.execute("INSERT INTO movement (id, organisation_id, number, type, status, from_branch_id, third_party_id, purpose) VALUES ('"
+                        + movement + "', '" + b[1] + "', 'MV-2026-00001', 'THIRD_PARTY', 'REQUESTED', '" + b[0] + "', '" + party
+                        + "', 'REPAIR')");
+                s.execute("INSERT INTO movement_item (id, organisation_id, movement_id, asset_id, prior_status) VALUES ('"
+                        + UUID.randomUUID() + "', '" + b[1] + "', '" + movement + "', '" + asset + "', 'IN_USE')");
+                s.execute("INSERT INTO movement_step (id, organisation_id, movement_id, step) VALUES ('" + UUID.randomUUID()
+                        + "', '" + b[1] + "', '" + movement + "', 'REQUESTED')");
                 // an import with one problem in its report
                 UUID job = UUID.randomUUID();
                 s.execute("INSERT INTO import_job (id, organisation_id, sector_code, file_key, status) VALUES ('" + job + "', '"

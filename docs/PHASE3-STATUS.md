@@ -120,3 +120,77 @@ Spec: [Technical Spec — Phase 3](https://claude.ai/artifact/NAtR54mj8aEmEbpRTp
   pending exit. Neither run.
 - Not yet: the search endpoint (`/assets/search`) still lists disposed assets with the rest; a single-owner
   organisation with an exit rule cannot approve its own request (409 `SELF_APPROVAL`), so it cancels or removes the rule.
+
+## Movements and third parties (V34)
+
+- Done: third parties (`third_party`), the organisation's register of repairers, customers, contractors, lessors,
+  government agencies and individuals outside the platform.
+  - `GET /third-parties?q=&type=&active=` and `GET /{id}` (`MOVEMENT_VIEW` or `THIRD_PARTY_MANAGE`), with what each
+    holds now (`assetsHeld`, `valueHeld`). `POST` (opted into `Idempotency-Key`), `PATCH /{id}` with the version,
+    `POST /{id}/close` and `/reopen` (`THIRD_PARTY_MANAGE`).
+  - Name unique per organisation ignoring case (409 `THIRD_PARTY_NAME_TAKEN`); email, phone and GhanaPost digital
+    address checked (400 `EMAIL_INVALID`, `PHONE_INVALID`, `DIGITAL_ADDRESS_INVALID`). A closed one takes no new
+    movement (409 `THIRD_PARTY_CLOSED`).
+- Done: movements (`movement`, `movement_item`, `movement_step`), numbered `MV-2026-00042` per organisation and year.
+  Types: WITHIN_BRANCH (to a location of the branch), BRANCH_TO_BRANCH, THIRD_PARTY (purpose, expected return date),
+  DISPOSAL. To another organisation comes in Phase 4.
+
+  | Step | Endpoint (permission) | Status |
+  |---|---|---|
+  | Request | `POST /movements` (`MOVEMENT_CREATE`) | REQUESTED, or APPROVED at once when no approval rule applies |
+  | Approve, reject | `POST /{id}/approve`, `/reject` (`MOVEMENT_APPROVE`, sending branch) | APPROVED once every level is approved; a rejection (note required) cancels |
+  | Dispatch scan | `POST /{id}/dispatch` (`MOVEMENT_DISPATCH`, sending branch) | IN_TRANSIT, or WITH_THIRD_PARTY |
+  | Receive scan | `POST /{id}/receive` (`MOVEMENT_RECEIVE`, receiving branch) | COMPLETED when all arrived; RECEIVED while a difference is open |
+  | Differences | `POST /{id}/report-difference` (`MOVEMENT_RECEIVE`), `POST /{id}/items/{itemId}/resolve` (`MOVEMENT_APPROVE`) | SHORT: the asset becomes MISSING; DAMAGED: its condition changes; resolved as FOUND, REPAIRED, CLAIMED or WRITTEN_OFF |
+  | Extend, recall | `POST /{id}/extend`, `/recall` (`MOVEMENT_CREATE`) | a later expected date; a recall is recorded on the third party's assets |
+  | Complete | `POST /{id}/complete` (`MOVEMENT_RECEIVE`) | a received movement with no open difference; a disposal once every asset's exit is done |
+  | Cancel | `POST /{id}/cancel` (`MOVEMENT_CREATE`, sending branch) | before dispatch only; the assets are released |
+
+  - Every step sends the movement's `version` (409 `VERSION_CONFLICT`); a step in the wrong status is 409
+    `MOVEMENT_STATUS`. Phones may send `latitude`/`longitude` (400 `GPS_INVALID`); they go on the timeline.
+  - Dispatch scans every item, or `dropUnscanned` leaves the rest behind (400 `ITEMS_NOT_SCANNED`, the asset ids in
+    `data`). A dispatch with no expected date gets the route's days (below).
+  - On receipt each asset is placed in the receiving branch and location (`toLocationId`, else the movement's; back
+    from a third party, its old location) with the status it had before. Under branch-scoped codes its code follows
+    it into the new branch (the old one stays its alias); a code already used there stops the receipt before any
+    asset moves (409 `ASSET_CODE_TAKEN`).
+  - A disposal does not change the asset's status: its exit (`POST /asset-exits`) disposes of it and retires its
+    code, then the movement completes. Assets with a custodian are taken back first (409 `ASSET_IN_CUSTODY`).
+  - Ledger events: MOVEMENT_DISPATCHED, SENT_TO_THIRD_PARTY, MOVEMENT_RECEIVED, RETURNED_FROM_THIRD_PARTY,
+    REPORTED_SHORT, DAMAGE_REPORTED, FOUND, MOVEMENT_RECALLED, MOVEMENT_DIFFERENCE_RESOLVED.
+  - Holds: an asset in an open movement (requested, on its way, or short and unresolved) cannot be moved, handed
+    over, disposed of, adjusted or edited (409 `ASSET_HELD`); the database lets it be in one open movement only. An
+    asset dispatched in a disposal may be disposed of.
+  - Each step is one transaction and rolls back on any error, so a step over many assets never stops halfway.
+- Done: reading. `GET /movements` (`MOVEMENT_VIEW`), open ones unless `status` or `includeClosed`; filters `type`,
+  `status`, `branchId` with `direction` INCOMING or OUTGOING (the branch and those below it), `thirdPartyId`,
+  `overdue`, `withExceptions`, `requestedFrom`/`To`, `valueMin`/`Max`, `categoryId`, `q` (number, reference, waybill);
+  sorts `requestedAt`, `number`, `expectedOn`, `totalValue`, `status`. `GET /movements/{id}`: header, assets with
+  condition out and in and their difference, approval steps, timeline.
+  - A movement is seen by the members who reach its origin or destination branch (others 404). A member limited to
+    some sectors sees the movements carrying their assets, and only those assets, counts and value; acting on one
+    needs all its assets in their sectors (403 `MOVEMENT_OUT_OF_SCOPE`).
+- Done: `GET /movements/summary?level=organisation|branch&branchId=&asAt=`: totals (away, in transit, with third
+  parties, leaving the organisation, each count and value; overdue; expected today; open exceptions; short or
+  damaged this month), the branch tree with counts rolled up, routes with average days in transit, age bands (0-2,
+  3-7, 8-30, 31+ days), the top overdue movements and third parties, and the weekly trend (12 weeks). `asAt` rebuilds
+  it from the movements' own dates at the end of that day (with today's expected dates).
+- Done: `GET /movements/exceptions?branchId=`, the open differences, oldest first.
+- Done: evidence. `POST /movements/{id}/media {mediaId}` attaches an uploaded file (waybill, photos, signed hand-over,
+  receipt), locked; `GET /movements/{id}/media`.
+- Done: `GET /movements/{id}/gate-pass` (approved or on its way; a QR code opening `<web>/movements/{id}/gate`) and
+  `GET /movements/{id}/transfer-note` (a hand-over note for a third party, a disposal note), A4 PDFs with signature lines.
+- Done: expected days in transit, `GET /movements/route-settings` and `PUT` (`APPROVAL_RULE_MANAGE`)
+  `{fromBranchId?, toBranchId?, days}`: the organisation's default (3 when unset) or one route's; `days` null removes it.
+- Done: overdue alerts. An hourly job emails the requester and the members who approve movements at either branch
+  (and cover all its sectors), once per expected date; extending re-arms it. It runs without a signed-in person:
+  `movement_orgs_with_overdue(date)` (SECURITY DEFINER, owner-only read policy, EXECUTE for `asset_app` only) tells it
+  which organisations have something to announce, and returns their ids only; each organisation is then processed
+  bound under row-level security.
+- Done (Phase 2 carry-over): re-claiming a BRANCH-scoped asset code when the asset changes branch (on receipt).
+- Tests: `MovementRulesTest`, `ThirdPartyRulesTest`, `MovementListSqlTest`, `MovementDocumentsTest`,
+  `MovementServiceTest`, `ModuleBoundaryTest`. `RowLevelSecurityTest` lists the five tables; `CrossTenantApiTest` has
+  B's third party, movement and item. Neither run, nor a database test of `movement_orgs_with_overdue` (integration
+  tests are off).
+- Not yet: Excel and PDF export of the overview; "As at" uses the current expected dates; a movement's value adds
+  assets of different currencies as one.

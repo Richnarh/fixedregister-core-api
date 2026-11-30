@@ -264,6 +264,64 @@ public class AssetCodeService {
         return code;
     }
 
+    // ---- a change of branch under branch scope (movements)
+
+    /**
+     * Whether the asset's code can follow it to another branch. Only branch-scoped codes are per branch: the code must
+     * be free in the new branch, or be one the asset itself had there. 409 {@code ASSET_CODE_TAKEN} otherwise. Nothing
+     * changes; a receipt checks every asset before it moves any.
+     */
+    public void checkFollows(UUID assetId, UUID toBranchId) {
+        Optional<String[]> move = follow(assetId, toBranchId, false);
+        if (move.isPresent() && move.get()[2] != null && !assetId.toString().equals(move.get()[2])) throw taken(move.get()[0]);
+    }
+
+    /**
+     * Moves the asset's current code into the new branch's scope. The code it had in the old branch stays there as one
+     * of its aliases (scans still find it, nobody else gets it). Under organisation or sector scope nothing changes.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void followBranch(UUID assetId, UUID toBranchId) {
+        follow(assetId, toBranchId, true);
+    }
+
+    /** {code, new scope key, asset holding the code there or null}; empty when the code stays as it is. */
+    private Optional<String[]> follow(UUID assetId, UUID toBranchId, boolean write) {
+        if (scope() != Scope.BRANCH) return Optional.empty();
+        Optional<String[]> current = cs.sql("SELECT code, scope_key FROM asset_code_alias WHERE asset_id = :asset AND kind = 'CURRENT'")
+                .param("asset", assetId)
+                .first(r -> new String[]{r.getString("code"), r.getString("scope_key")});
+        if (current.isEmpty()) return Optional.empty();
+        String code = current.get()[0];
+        String newKey = AssetCodes.scopeKey(Scope.BRANCH, null, toBranchId);
+        if (newKey.equals(current.get()[1])) return Optional.empty();
+        Optional<Object[]> there = cs.sql("SELECT asset_id, kind FROM asset_code_alias WHERE scope_key = :scope AND code = :code")
+                .param("scope", newKey)
+                .param("code", code)
+                .first(r -> new Object[]{r.get("asset_id"), r.getString("kind")});
+        boolean own = there.isPresent() && assetId.equals(there.get()[0]) && !"RETIRED".equals(there.get()[1]);
+        String holder = there.isEmpty() ? null : String.valueOf(there.get()[0]);
+        if (!write) return Optional.of(new String[]{code, newKey, own ? assetId.toString() : holder});
+        if (there.isPresent() && !own) throw taken(code);
+        cs.sql("UPDATE asset_code_alias SET kind = 'ALIAS', updated_at = now(), updated_by = :by, version = version + 1 "
+                        + "WHERE asset_id = :asset AND kind = 'CURRENT'")
+                .param("asset", assetId)
+                .param("by", Auditor.current())
+                .update();
+        if (own) {
+            cs.sql("UPDATE asset_code_alias SET kind = 'CURRENT', updated_at = now(), updated_by = :by, version = version + 1 "
+                            + "WHERE asset_id = :asset AND scope_key = :scope AND code = :code")
+                    .param("asset", assetId)
+                    .param("scope", newKey)
+                    .param("code", code)
+                    .param("by", Auditor.current())
+                    .update();
+        } else if (!claim(assetId, newKey, code)) {
+            throw taken(code);
+        }
+        return Optional.of(new String[]{code, newKey, assetId.toString()});
+    }
+
     /** A disposed asset's code: kept in the registry as RETIRED, so it is never given out again. */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public void retire(UUID assetId) {

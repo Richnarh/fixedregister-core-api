@@ -120,6 +120,12 @@ class CrossTenantApiTest {
         idsOfB.put("media/id", uploadPhoto(tokenB));
         idsOfB.put("saved-views/id", api.post("/saved-views", tokenB, Map.of("name", "Bravo desks", "shared", true))
                 .data().path("id").asString());
+        idsOfB.put("third-parties/id", api.post("/third-parties", tokenB, Map.of("name", "Bravo Repairs", "type", "VENDOR_REPAIRER"))
+                .data().path("id").asString());
+        JsonNode movementB = api.post("/movements", tokenB, Map.of("type", "BRANCH_TO_BRANCH", "toBranchId", branchB,
+                "assetIds", List.of(idsOfB.get("assets/id")))).data();
+        idsOfB.put("movements/id", movementB.path("movement").path("id").asString());
+        idsOfB.put("movements/itemId", movementB.path("items").get(0).path("id").asString());
         idsOfB.put("members/id", memberB);
         idsOfB.put("invitations/id", invitationB);
         idsOfB.put("me/factorId", factorB);

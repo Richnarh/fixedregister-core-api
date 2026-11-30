@@ -28,6 +28,7 @@ public enum AssetEventType {
     SENT_TO_THIRD_PARTY,
     RETURNED_FROM_THIRD_PARTY,
     REPORTED_SHORT,
+    MOVEMENT_DIFFERENCE_RESOLVED,
 
     // condition
     CONDITION_CHANGED,
