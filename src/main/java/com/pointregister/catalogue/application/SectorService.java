@@ -122,6 +122,17 @@ public class SectorService {
         return codes;
     }
 
+    /** The codes of the organisation's sectors in use: on trial or active (not suspended or cancelled). */
+    public Set<String> activeCodes() {
+        Set<String> codes = new TreeSet<>();
+        for (OrganisationSector o : OrganisationSector.query(cs.getEm()).whereIsNull(OrganisationSector._deletedAt).list()) {
+            if (o.getStatus() == OrganisationSector.Status.TRIAL || o.getStatus() == OrganisationSector.Status.ACTIVE) {
+                codes.add(o.getSectorCode());
+            }
+        }
+        return codes;
+    }
+
     /**
      * Enables one or more sectors and sets each up from its current template. 400 {@code SECTOR_UNKNOWN} for a code
      * the catalogue does not offer; 409 {@code SECTOR_ALREADY_ENABLED} when one is already enabled (then none is).

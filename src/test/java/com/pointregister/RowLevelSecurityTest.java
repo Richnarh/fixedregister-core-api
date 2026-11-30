@@ -24,7 +24,8 @@ class RowLevelSecurityTest {
             "third_party", "movement_route_setting", "movement", "movement_item", "movement_step",
             "stocktake", "stocktake_scope", "stocktake_variance", "stocktake_scan",
             "inventory_snapshot_run", "inventory_snapshot", "data_export",
-            "organisation_transfer_settings", "asset_lineage");
+            "organisation_transfer_settings", "asset_lineage",
+            "sync_tombstone", "device", "device_code_block", "device_sync_item", "sync_action", "sync_conflict");
 
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();

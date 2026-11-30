@@ -332,6 +332,63 @@ public class AssetCodeService {
                 .update();
     }
 
+    // ---- blocks of numbers for devices (the sync module)
+
+    /**
+     * Numbers {@code from}..{@code to} taken from a counter for codes made offline: a code is {@code prefix} + the
+     * number padded to {@code width} + {@code suffix}. Nothing else draws them, but a code typed on the web may still
+     * clash; the registry checks each one when the asset arrives.
+     */
+    public record Reserved(String scopeKey, String counterName, String prefix, String suffix, int width, long from, long to) {
+        public String render(long n) {
+            return new AssetCodes.Template(prefix, suffix, width).render(n);
+        }
+    }
+
+    /**
+     * Reserves {@code size} numbers of the counter the target's pattern draws from (the upsert locks its row, so a
+     * registration on the web never gets one of them). 409 {@code CODE_PATTERN_EXHAUSTED} when the codes would no
+     * longer be valid.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public Reserved reserve(Target t, int size) {
+        if (size < 1) throw new IllegalArgumentException("size " + size);
+        Settings settings = settings();
+        String scopeKey = AssetCodes.scopeKey(settings.scope(), t.sectorCode(), t.branchId());
+        AssetCodes.Template template = template(settings, t);
+        String counter = AssetCodes.counterKey(scopeKey, template);
+        Long to = cs.sql("""
+                        INSERT INTO code_counter (id, organisation_id, counter_key, value, created_at)
+                        VALUES (:id, :org, :key, :size, now())
+                        ON CONFLICT (organisation_id, counter_key)
+                        DO UPDATE SET value = code_counter.value + EXCLUDED.value, updated_at = now(), version = code_counter.version + 1
+                        RETURNING value""")
+                .param("id", JavaUtils.genId())
+                .param("org", CurrentUser.organisationId())
+                .param("key", counter)
+                .param("size", (long) size)
+                .scalar(Long.class);
+        if (to == null) throw new IllegalStateException("Counter " + counter + " did not return a value");
+        if (!AssetCodes.valid(template.render(to))) throw exhausted();
+        return new Reserved(scopeKey, counter, template.prefix(), template.suffix(), template.width(), to - size + 1, to);
+    }
+
+    /**
+     * Gives back the unused end of a block: when nothing has drawn on the counter since ({@code to} is still its
+     * value), the counter goes back to {@code usedUpTo}, so those numbers are handed out again. Otherwise they are
+     * skipped. Returns whether the numbers went back.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public boolean release(String counterName, long to, long usedUpTo) {
+        if (usedUpTo >= to) return false;
+        return cs.sql("UPDATE code_counter SET value = :used, updated_at = now(), version = version + 1 "
+                        + "WHERE counter_key = :key AND value = :to")
+                .param("used", usedUpTo)
+                .param("key", counterName)
+                .param("to", to)
+                .update() == 1;
+    }
+
     // ---- helpers
 
     /** Inserts the code for the asset; false when the scope already has it (no exception, the transaction lives on). */

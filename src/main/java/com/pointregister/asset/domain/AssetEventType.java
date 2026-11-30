@@ -52,7 +52,10 @@ public enum AssetEventType {
     TRANSFER_REQUESTED,
     TRANSFER_CLOSED,
     TRANSFERRED_OUT,
-    TRANSFERRED_IN;
+    TRANSFERRED_IN,
+
+    // mobile sync: an offline edit that clashed with the server, settled on the web
+    SYNC_CONFLICT_RESOLVED;
 
     /** The type named, or null when the name is not one of the ledger's types. */
     public static AssetEventType of(String name) {

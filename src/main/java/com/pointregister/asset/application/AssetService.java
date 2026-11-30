@@ -165,6 +165,54 @@ public class AssetService {
                         r.getString("actor_email"), JSON.readTree(r.getString("data"))));
     }
 
+    // ---- for offline edits (the sync module)
+
+    /**
+     * The asset's values as its ledger records them ({@code name}, {@code locationId}, {@code attributes.<key>} ...), and
+     * its version. 404 {@code ASSET_NOT_FOUND} when out of reach.
+     */
+    public record Values(Map<String, Object> values, long version) {
+    }
+
+    public Values values(UUID id) {
+        Asset a = reachable(id);
+        return new Values(snapshot(a), a.getVersion());
+    }
+
+    /**
+     * The fields (as {@link #values}) changed by events after the asset was at {@code version}, or null when that cannot
+     * be told: events from before versions were recorded on them. 404 {@code ASSET_NOT_FOUND} when out of reach.
+     */
+    public Set<String> changedSince(UUID id, long version) {
+        return changedSince(id, version, null);
+    }
+
+    /**
+     * As {@link #changedSince(UUID, long)}, leaving out what {@code deviceId} itself changed (its own earlier offline
+     * edits, applied before this one: they are not the server's changes).
+     */
+    public Set<String> changedSince(UUID id, long version, UUID deviceId) {
+        Asset a = reachable(id);
+        if (a.getVersion() <= version) return Set.of();
+        Set<String> fields = new TreeSet<>();
+        long newest = version;
+        // an edit's UPDATED event is the changes themselves; the ledger's events carry them under "changes"
+        for (var row : cs.sql("""
+                        SELECT asset_version, data -> 'device' ->> 'deviceId' AS device_id,
+                               CAST(CASE WHEN event_type = 'UPDATED' THEN data - 'device' ELSE data -> 'changes' END AS text) AS changes
+                        FROM asset_event WHERE asset_id = :asset AND asset_version > :version ORDER BY seq""")
+                .param("asset", a.getId())
+                .param("version", version)
+                .rows()) {
+            newest = Math.max(newest, row.getLong("asset_version"));
+            if (deviceId != null && deviceId.toString().equals(row.getString("device_id"))) continue;
+            String changes = row.getString("changes");
+            if (changes != null) JSON.readTree(changes).propertyNames().forEach(fields::add);
+        }
+        // a version reached without a recorded event (history from before Phase 4): unknown
+        return newest < a.getVersion() ? null : fields;
+    }
+
     // ---- writing
 
     /**
@@ -176,6 +224,21 @@ public class AssetService {
      */
     @Transactional
     public AssetView create(NewAsset in) {
+        return create(JavaUtils.genId(), in);
+    }
+
+    /**
+     * As {@link #create(NewAsset)}, with the id the asset gets: a UUID v7 made on a device that registered it offline
+     * (400 {@code ENTITY_ID_INVALID} otherwise). 409 {@code ASSET_EXISTS} when an asset already has that id.
+     */
+    @Transactional
+    public AssetView create(UUID id, NewAsset in) {
+        if (id == null || id.version() != 7) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The asset's id must be a UUID v7.", "ENTITY_ID_INVALID");
+        }
+        if (cs.sql("SELECT count(*) FROM asset WHERE id = :id").param("id", id).scalar(Long.class) > 0) {
+            throw new ApiError(HttpStatus.CONFLICT, "An asset with this id already exists.", "ASSET_EXISTS");
+        }
         if (in.categoryId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the asset's category.", "CATEGORY_REQUIRED");
         AssetCategory category = category(in.categoryId());
         if (category.isHidden()) {
@@ -186,7 +249,7 @@ public class AssetService {
         if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
 
         Asset a = new Asset();
-        a.setId(JavaUtils.genId());
+        a.setId(id);
         a.setOrganisationId(CurrentUser.organisationId());
         a.setSectorCode(category.getSectorCode());
         a.setCategoryId(category.getId());
@@ -503,6 +566,21 @@ public class AssetService {
         return codes.check(code, target(branch, category), a.getId());
     }
 
+    /**
+     * Reserves {@code size} code numbers for assets of this category (and branch) registered offline. 404
+     * {@code CATEGORY_NOT_FOUND}, {@code BRANCH_NOT_FOUND}; 400 {@code CATEGORY_REQUIRED}, {@code BRANCH_REQUIRED}.
+     */
+    @Transactional
+    public AssetCodeService.Reserved reserveCodes(UUID categoryId, UUID branchId, int size) {
+        return codes.reserve(target(categoryId, branchId), size);
+    }
+
+    /** Gives back the unused end of a reserved block (see {@link AssetCodeService#release}). */
+    @Transactional
+    public boolean releaseCodes(String counterName, long to, long usedUpTo) {
+        return codes.release(counterName, to, usedUpTo);
+    }
+
     private AssetCodeService.Target target(UUID categoryId, UUID branchId) {
         if (categoryId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the asset's category.", "CATEGORY_REQUIRED");
         AssetCategory category = category(categoryId);
@@ -522,6 +600,10 @@ public class AssetService {
             cs.flush();
         } catch (org.hibernate.exception.ConstraintViolationException e) {
             if (e.getConstraintName() != null && e.getConstraintName().contains("uq_asset_tag_code")) throw tagTaken(a.getTagCode());
+            // an id of another organisation's asset (row-level security hid it from the check before)
+            if (e.getConstraintName() != null && e.getConstraintName().contains("asset_pkey")) {
+                throw new ApiError(HttpStatus.CONFLICT, "An asset with this id already exists.", "ASSET_EXISTS");
+            }
             throw e;
         }
     }

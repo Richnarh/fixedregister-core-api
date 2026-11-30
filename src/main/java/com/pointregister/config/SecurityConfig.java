@@ -58,6 +58,16 @@ public class SecurityConfig {
         return registration;
     }
 
+    /** The mobile app's X-App-Version (426 below the minimum) and X-Device-Id (401 once revoked), after the security filters. */
+    @Bean
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<DeviceFilter> deviceFilter(
+            com.pointregister.sync.application.DeviceService devices,
+            @Value("${pointregister.mobile.min-app-version:1.0.0}") String minimumVersion) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new DeviceFilter(devices, minimumVersion));
+        registration.setOrder(org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties.DEFAULT_FILTER_ORDER + 4);
+        return registration;
+    }
+
     /** Every request of a support session, written to the organisation's audit log (after the security filters). */
     @Bean
     public org.springframework.boot.web.servlet.FilterRegistrationBean<SupportAudit> supportAuditFilter(
@@ -82,7 +92,8 @@ public class SecurityConfig {
                 .filter(s -> !s.isEmpty())
                 .toList());
         cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-Request-Id"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Requested-With", "Idempotency-Key", "X-Request-Id",
+                "X-Device-Id", "X-App-Version"));
         cors.setExposedHeaders(List.of("Idempotency-Replayed", "Retry-After", "X-Request-Id", "Content-Disposition",
                 "X-Label-Count", "X-Page-Count"));
         cors.setAllowCredentials(true);

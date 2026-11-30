@@ -75,6 +75,9 @@ pointregister:
   # the demo organisation (docs/DEMO-DATA.md): off here; on by default in the local profile
   demo:
     enabled: false
+  # the mobile app: requests with an X-App-Version below this answer 426 UPGRADE_REQUIRED
+  mobile:
+    min-app-version: ${MOBILE_MIN_APP_VERSION:1.0.0}
   # per member, a minute: upload tickets and confirmations together, and label PDFs
   rate-limits:
     uploads-per-minute: ${UPLOADS_PER_MINUTE:120}

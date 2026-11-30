@@ -11,6 +11,7 @@ import com.pointregister.location.application.LocationService;
 import com.pointregister.organisation.domain.Branch;
 import com.pointregister.utils.AppTime;
 import com.pointregister.utils.CurrentUser;
+import com.pointregister.utils.DeviceContext;
 import com.pointregister.utils.JavaUtils;
 import com.pointregister.utils.RequestContext;
 import jakarta.persistence.LockModeType;
@@ -233,30 +234,40 @@ public class AssetLedger {
 
     // ---- the event writer (also used by AssetService)
 
-    /** Appends one event to the asset's ledger, numbered after its last one, and returns its id. */
+    /**
+     * Appends one event to the asset's ledger, numbered after its last one, and returns its id. The event keeps the
+     * asset's version after the change ({@code asset_version}), so an offline edit can tell what changed since it read.
+     * Applied from a device ({@link DeviceContext}), the device, when it happened there ({@code occurredAt}) and its
+     * position go in the data; the event's own time stays the server's, as "as at" inventory replays events by it.
+     */
     UUID append(Asset a, String type, Map<String, ?> data) {
         // the asset's row lock orders its events: two writers at once would otherwise both take the next number
-        cs.sql("SELECT 1 FROM asset WHERE id = :asset FOR UPDATE").param("asset", a.getId()).scalar(Integer.class);
+        Long assetVersion = cs.sql("SELECT version FROM asset WHERE id = :asset FOR UPDATE").param("asset", a.getId()).scalar(Long.class);
         Integer last = cs.sql("SELECT max(seq) FROM asset_event WHERE asset_id = :asset").param("asset", a.getId()).scalar(Integer.class);
         boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
         boolean signedIn = RequestContext.find().isPresent();
         OffsetDateTime now = AppTime.now();
+        DeviceContext device = DeviceContext.current().orElse(null);
+        Map<String, Object> stored = new LinkedHashMap<>(data);
+        if (device != null) stored.put("device", device.describe());
         UUID id = JavaUtils.genId();
         cs.sql("""
                         INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, occurred_at, actor_type, actor_id,
-                                                 actor_email, data, created_at, created_by)
-                        VALUES (:id, :org, :asset, :seq, :type, :at, :actorType, CAST(:actorId AS uuid), :email,
-                                CAST(:data AS jsonb), :at, :email)""")
+                                                 actor_email, data, asset_version, created_at, created_by)
+                        VALUES (:id, :org, :asset, :seq, :type, :occurred, :actorType, CAST(:actorId AS uuid), :email,
+                                CAST(:data AS jsonb), :assetVersion, :at, :email)""")
                 .param("id", id)
                 .param("org", a.getOrganisationId())
                 .param("asset", a.getId())
                 .param("seq", AssetRules.nextSeq(last))
                 .param("type", type)
+                .param("occurred", now)
+                .param("assetVersion", assetVersion)
                 .param("at", now)
                 .param("actorType", !signedIn ? "SYSTEM" : support ? "PLATFORM_ADMIN" : "USER")
                 .param("actorId", !signedIn || support ? null : CurrentUser.id().toString())
                 .param("email", Auditor.current())
-                .param("data", JSON.writeValueAsString(data))
+                .param("data", JSON.writeValueAsString(stored))
                 .update();
         return id;
     }
