@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /**
  * The database-level cross-tenant suite: connected as asset_app with organisation A set, no tenant table returns a
  * row of organisation B, and a row for B cannot be written. Without any organisation set, nothing is visible.
+ * Transfers from A to B are seen by each side as V41/V44 allow, and by a third organisation C not at all.
  */
 class RowLevelSecurityTest {
     private static final List<String> TENANT_TABLES = List.of("organisation", "branch", "membership",
@@ -27,23 +28,35 @@ class RowLevelSecurityTest {
             "organisation_transfer_settings", "asset_lineage",
             "sync_tombstone", "device", "device_code_block", "device_sync_item", "sync_action", "sync_conflict");
 
+    /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */
+    private static final List<String> TRANSFER_TABLES = List.of("org_transfer", "org_transfer_item", "org_transfer_file",
+            "org_transfer_approval", "org_transfer_event");
+
     private static String url;
     private static final UUID ORG_A = UUID.randomUUID();
     private static final UUID ORG_B = UUID.randomUUID();
+    private static final UUID ORG_C = UUID.randomUUID();
     private static final UUID USER_A = UUID.randomUUID();
     private static final UUID USER_B = UUID.randomUUID();
+    private static final UUID USER_C = UUID.randomUUID();
+    private static final UUID BRANCH_A = UUID.randomUUID();
     private static final UUID BRANCH_B = UUID.randomUUID();
+    /** A's transfers to B: one sent, one cancelled while still a draft (never sent). */
+    private static final UUID TRANSFER_SENT = UUID.randomUUID();
+    private static final UUID TRANSFER_UNSENT = UUID.randomUUID();
+    private static UUID assetA;
 
     @BeforeAll
     static void seed() throws SQLException {
         url = TestDatabases.createMigrated("asset_rls");
         // seeded as the owner-superuser, which row-level security does not restrict
         try (Connection c = TestDatabases.connectAsOwner(url); Statement s = c.createStatement()) {
-            for (Object[] o : new Object[][]{{ORG_A, "ORG-AAAAAA", USER_A, "a@example.test"}, {ORG_B, "ORG-BBBBBB", USER_B, "b@example.test"}}) {
+            for (Object[] o : new Object[][]{{ORG_A, "ORG-AAAAAA", USER_A, "a@example.test"}, {ORG_B, "ORG-BBBBBB", USER_B, "b@example.test"},
+                    {ORG_C, "ORG-CCCCCC", USER_C, "c@example.test"}}) {
                 s.execute("INSERT INTO app_user (id, email) VALUES ('" + o[2] + "', '" + o[3] + "')");
                 s.execute("INSERT INTO organisation (id, code, name, region_code) VALUES ('" + o[0] + "', '" + o[1] + "', 'Org', 'GA')");
             }
-            for (Object[] b : new Object[][]{{UUID.randomUUID(), ORG_A, USER_A}, {BRANCH_B, ORG_B, USER_B}}) {
+            for (Object[] b : new Object[][]{{BRANCH_A, ORG_A, USER_A}, {BRANCH_B, ORG_B, USER_B}}) {
                 s.execute("INSERT INTO branch (id, organisation_id, label, path, depth, name, type) VALUES ('"
                         + b[0] + "', '" + b[1] + "', 'b1', 'b1', 1, 'Head office', 'HEAD_OFFICE')");
                 s.execute("INSERT INTO membership (id, organisation_id, user_id, role_code, home_branch_id) VALUES ('"
@@ -82,6 +95,7 @@ class RowLevelSecurityTest {
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + b[0] + "', 'l1', 'l1', 1, 'SITE', 'Main site')");
                 // an asset of that category in the Head office, with its first ledger event
                 UUID asset = UUID.randomUUID();
+                if (ORG_A.equals(b[1])) assetA = asset;
                 s.execute("INSERT INTO asset (id, organisation_id, sector_code, category_id, branch_id, name) VALUES ('"
                         + asset + "', '" + b[1] + "', 'EDUCATION', '" + category + "', '" + b[0] + "', 'Desk')");
                 s.execute("INSERT INTO asset_event (id, organisation_id, asset_id, seq, event_type, actor_type) VALUES ('"
@@ -161,6 +175,103 @@ class RowLevelSecurityTest {
                 s.execute("INSERT INTO import_row_error (id, organisation_id, import_job_id, row_number, message) VALUES ('"
                         + UUID.randomUUID() + "', '" + b[1] + "', '" + job + "', 3, 'Name is required')");
             }
+            // C: a member with a branch, and no part in any transfer
+            UUID branchC = UUID.randomUUID();
+            s.execute("INSERT INTO branch (id, organisation_id, label, path, depth, name, type) VALUES ('" + branchC + "', '" + ORG_C
+                    + "', 'b1', 'b1', 1, 'Head office', 'HEAD_OFFICE')");
+            s.execute("INSERT INTO membership (id, organisation_id, user_id, role_code, home_branch_id) VALUES ('" + UUID.randomUUID()
+                    + "', '" + ORG_C + "', '" + USER_C + "', 'OWNER', '" + branchC + "')");
+            // A's transfers to B, each with an item and a file; the sent one also with both sides' decisions and events
+            String creatorA = "(SELECT id FROM membership WHERE organisation_id = '" + ORG_A + "')";
+            for (Object[] t : new Object[][]{{TRANSFER_SENT, "TR-2026-00001", "PENDING_RECEIVER", "now()"},
+                    {TRANSFER_UNSENT, "TR-2026-00002", "CANCELLED", "NULL"}}) {
+                s.execute("INSERT INTO org_transfer (id, number, sender_org_id, receiver_org_id, sender_org_name, sender_org_code, "
+                        + "receiver_org_name, receiver_org_code, status, reason, sender_branch_id, created_by_membership_id, sent_at) VALUES ('"
+                        + t[0] + "', '" + t[1] + "', '" + ORG_A + "', '" + ORG_B + "', 'Org', 'ORG-AAAAAA', 'Org', 'ORG-BBBBBB', '" + t[2]
+                        + "', 'DONATION', '" + BRANCH_A + "', " + creatorA + ", " + t[3] + ")");
+                UUID item = UUID.randomUUID();
+                s.execute("INSERT INTO org_transfer_item (id, transfer_id, source_asset_id) VALUES ('" + item + "', '" + t[0] + "', '"
+                        + assetA + "')");
+                s.execute("INSERT INTO org_transfer_file (id, transfer_id, item_id, source_media_id, kind) VALUES ('" + UUID.randomUUID()
+                        + "', '" + t[0] + "', '" + item + "', '" + UUID.randomUUID() + "', 'PHOTO')");
+                s.execute("INSERT INTO org_transfer_event (id, transfer_id, type, visibility, at) VALUES ('" + UUID.randomUUID() + "', '"
+                        + t[0] + "', 'CREATED', 'SENDER', now())");
+            }
+            s.execute("INSERT INTO org_transfer_approval (id, transfer_id, side, membership_id, decision, decided_at) SELECT '"
+                    + UUID.randomUUID() + "', '" + TRANSFER_SENT + "', 'SENDER', id, 'APPROVED', now() FROM membership WHERE organisation_id = '"
+                    + ORG_A + "'");
+            s.execute("INSERT INTO org_transfer_approval (id, transfer_id, side, membership_id, decision, decided_at) SELECT '"
+                    + UUID.randomUUID() + "', '" + TRANSFER_SENT + "', 'RECEIVER', id, 'CHANGES_REQUESTED', now() FROM membership "
+                    + "WHERE organisation_id = '" + ORG_B + "'");
+            for (String visibility : List.of("BOTH", "RECEIVER")) {
+                s.execute("INSERT INTO org_transfer_event (id, transfer_id, type, visibility, at) VALUES ('" + UUID.randomUUID() + "', '"
+                        + TRANSFER_SENT + "', 'SENT', '" + visibility + "', now())");
+            }
+        }
+    }
+
+    @Test
+    void aThirdOrganisationSeesAndWritesNothingOfATransfer() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_C, USER_C);
+            for (String table : TRANSFER_TABLES) {
+                assertEquals(0, count(c, "SELECT count(*) FROM " + table), table + " shows C a transfer between A and B");
+            }
+            assertEquals(0, update(c, "UPDATE org_transfer SET status = 'CANCELLED' WHERE id = '" + TRANSFER_SENT + "'"));
+            SQLException forged = assertThrows(SQLException.class, () -> exec(c,
+                    "INSERT INTO org_transfer (id, number, sender_org_id, receiver_org_id, sender_org_name, sender_org_code, receiver_org_name, "
+                            + "receiver_org_code, reason, sender_branch_id, created_by_membership_id) VALUES ('" + UUID.randomUUID()
+                            + "', 'TR-2026-09999', '" + ORG_A + "', '" + ORG_B + "', 'Org', 'ORG-AAAAAA', 'Org', 'ORG-BBBBBB', 'DONATION', '"
+                            + BRANCH_A + "', '" + UUID.randomUUID() + "')"));
+            assertTrue(forged.getMessage().contains("row-level security"), forged.getMessage());
+            c.rollback();
+            bind(c, ORG_C, USER_C);
+            SQLException event = assertThrows(SQLException.class, () -> exec(c, "INSERT INTO org_transfer_event (id, transfer_id, type, at) "
+                    + "VALUES ('" + UUID.randomUUID() + "', '" + TRANSFER_SENT + "', 'FORGED', now())"));
+            assertTrue(event.getMessage().contains("row-level security"), event.getMessage());
+            c.rollback();
+        }
+    }
+
+    @Test
+    void theReceiverSeesASentTransferAndItsSideOnly() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_B, USER_B);
+            // never the draft, even cancelled (V44: sent_at, not the status)
+            assertEquals(1, count(c, "SELECT count(*) FROM org_transfer"));
+            assertEquals(0, count(c, "SELECT count(*) FROM org_transfer WHERE id = '" + TRANSFER_UNSENT + "'"));
+            assertEquals(1, count(c, "SELECT count(*) FROM org_transfer_item"));
+            assertEquals(1, count(c, "SELECT count(*) FROM org_transfer_file"));
+            // its own decisions, not the sender's approvals; the events for both sides and its own
+            assertEquals(1, count(c, "SELECT count(*) FROM org_transfer_approval WHERE side = 'RECEIVER'"));
+            assertEquals(0, count(c, "SELECT count(*) FROM org_transfer_approval WHERE side = 'SENDER'"));
+            assertEquals(2, count(c, "SELECT count(*) FROM org_transfer_event"));
+            assertEquals(0, count(c, "SELECT count(*) FROM org_transfer_event WHERE visibility = 'SENDER'"));
+            // and never the sender's asset behind an item
+            assertEquals(0, count(c, "SELECT count(*) FROM asset WHERE id = '" + assetA + "'"));
+            // a receiver writes only its own side's decision
+            SQLException approval = assertThrows(SQLException.class, () -> exec(c, "INSERT INTO org_transfer_approval (id, transfer_id, side, "
+                    + "membership_id, decision, decided_at) VALUES ('" + UUID.randomUUID() + "', '" + TRANSFER_SENT + "', 'SENDER', '"
+                    + UUID.randomUUID() + "', 'APPROVED', now())"));
+            assertTrue(approval.getMessage().contains("row-level security"), approval.getMessage());
+            c.rollback();
+        }
+    }
+
+    @Test
+    void theSenderSeesAllItsTransfersButNotTheReceiversOwnEvents() throws SQLException {
+        try (Connection c = TestDatabases.connectAsApp(url)) {
+            c.setAutoCommit(false);
+            bind(c, ORG_A, USER_A);
+            assertEquals(2, count(c, "SELECT count(*) FROM org_transfer"));
+            assertEquals(2, count(c, "SELECT count(*) FROM org_transfer_item"));
+            assertEquals(2, count(c, "SELECT count(*) FROM org_transfer_file"));
+            assertEquals(2, count(c, "SELECT count(*) FROM org_transfer_approval"), "both sides' decisions");
+            assertEquals(0, count(c, "SELECT count(*) FROM org_transfer_event WHERE visibility = 'RECEIVER'"));
+            assertEquals(3, count(c, "SELECT count(*) FROM org_transfer_event"));
+            c.rollback();
         }
     }
 
@@ -202,6 +313,9 @@ class RowLevelSecurityTest {
         try (Connection c = TestDatabases.connectAsApp(url)) {
             c.setAutoCommit(false);
             for (String table : TENANT_TABLES) {
+                assertEquals(0, count(c, "SELECT count(*) FROM " + table), table + " is visible without a tenant");
+            }
+            for (String table : TRANSFER_TABLES) {
                 assertEquals(0, count(c, "SELECT count(*) FROM " + table), table + " is visible without a tenant");
             }
             // a setting used earlier on the connection reads as '' afterwards: still nothing, and no cast error
