@@ -120,7 +120,7 @@ public class MaintenanceReports {
                         SELECT w.number, w.type, a.code, a.name AS asset_name, b.name AS branch_name, w.assignee_membership_id, w.completion_due_at, w.due_date
                         FROM work_order w JOIN asset a ON a.id = w.asset_id JOIN branch b ON b.id = w.branch_id
                         WHERE w.deleted_at IS NULL AND w.status IN ('OPEN', 'PENDING_APPROVAL', 'ASSIGNED', 'IN_PROGRESS', 'ON_HOLD')
-                          AND (w.completion_due_at < :now OR (w.type = 'PREVENTIVE' AND w.due_date < :today)) AND """ + s.where()
+                          AND (w.completion_due_at < :now OR (w.type = 'PREVENTIVE' AND w.due_date < :today)) AND\s""" + s.where()
                         + " ORDER BY COALESCE(w.completion_due_at::date, w.due_date) LIMIT " + MAX_ROWS)
                 .params(p).list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7)});
         Map<UUID, String> names = memberNames(rows.stream().map(r -> (UUID) r[5]).filter(Objects::nonNull).toList());
@@ -216,7 +216,7 @@ public class MaintenanceReports {
         List<AssetDown> assets = cs.sql("""
                         SELECT DISTINCT a.id, a.code || ' ' || a.name AS label, a.category_id, c.name AS category FROM downtime d JOIN asset a ON a.id = d.asset_id
                         JOIN asset_category c ON c.id = a.category_id
-                        WHERE d.deleted_at IS NULL AND d.started_at < :end AND (d.ended_at IS NULL OR d.ended_at > :start) AND """
+                        WHERE d.deleted_at IS NULL AND d.started_at < :end AND (d.ended_at IS NULL OR d.ended_at > :start) AND\s"""
                         + s.whereAsset() + " LIMIT " + MAX_ROWS).params(p)
                 .list(r -> new AssetDown((UUID) r.get(0), r.getString(1), (UUID) r.get(2), r.getString(3)));
         TableBuilder byAsset = new TableBuilder("By asset", ReportLayouts.MAINT_DOWNTIME);
@@ -296,7 +296,7 @@ public class MaintenanceReports {
                                    m.by_membership_id
                             FROM part_movement m JOIN part p ON p.id = m.part_id JOIN store st ON st.id = m.store_id
                             LEFT JOIN work_order w ON w.id = m.work_order_id
-                            WHERE m.store_id IN (:stores) AND m.deleted_at IS NULL AND m.at >= :start AND m.at < :end ORDER BY m.at LIMIT """ + MAX_ROWS)
+                            WHERE m.store_id IN (:stores) AND m.deleted_at IS NULL AND m.at >= :start AND m.at < :end ORDER BY m.at LIMIT\s""" + MAX_ROWS)
                     .param("stores", stores).param("start", period.start()).param("end", period.end())
                     .list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6), r.get(7), r.get(8)});
             Map<UUID, String> names = memberNames(rows.stream().map(r -> (UUID) r[8]).filter(Objects::nonNull).toList());
@@ -339,7 +339,7 @@ public class MaintenanceReports {
                              ORDER BY w.completed_at DESC NULLS LAST LIMIT 1) AS last_number
                         FROM plan_asset_state ps JOIN maintenance_plan pl ON pl.id = ps.plan_id JOIN asset a ON a.id = ps.asset_id
                         JOIN branch b ON b.id = a.branch_id
-                        WHERE pl.plan_type = 'CALIBRATION' AND pl.deleted_at IS NULL AND ps.deleted_at IS NULL AND """ + s.whereAsset()
+                        WHERE pl.plan_type = 'CALIBRATION' AND pl.deleted_at IS NULL AND ps.deleted_at IS NULL AND\s""" + s.whereAsset()
                         + " ORDER BY ps.next_due_date NULLS LAST, a.code LIMIT " + MAX_ROWS).params(s.params())
                 .list(r -> {
                     LocalDate last = MaintenanceInsights.localDate(r.get(4));

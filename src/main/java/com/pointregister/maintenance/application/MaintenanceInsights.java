@@ -245,7 +245,7 @@ public class MaintenanceInsights {
         BigDecimal downHours = cs.sql("""
                         SELECT COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(d.ended_at, :now) - GREATEST(d.started_at, :month))) / 3600), 0)
                         FROM downtime d JOIN asset a ON a.id = d.asset_id
-                        WHERE d.deleted_at IS NULL AND (d.ended_at IS NULL OR d.ended_at > :month) AND """ + s.whereAsset()).params(p)
+                        WHERE d.deleted_at IS NULL AND (d.ended_at IS NULL OR d.ended_at > :month) AND\s""" + s.whereAsset()).params(p)
                 .scalar(BigDecimal.class);
         BigDecimal costMonth = costSql("w.created_at >= :month AND " + s.where(), p);
         BigDecimal percent = settings.current(CurrentUser.organisationId()).getRepairReplacePercent();
@@ -275,25 +275,25 @@ public class MaintenanceInsights {
         return cs.sql("""
                         SELECT b.id, b.name, b.parent_id,
                           (SELECT count(*) FROM work_order w JOIN asset a ON a.id = w.asset_id JOIN branch wb ON wb.id = w.branch_id
-                             WHERE w.deleted_at IS NULL AND wb.path <@ b.path AND w.status IN """ + OPEN + " AND " + s.where() + """
+                             WHERE w.deleted_at IS NULL AND wb.path <@ b.path AND w.status IN\s""" + OPEN + " AND " + s.where() + """
                           ) AS open_n,
                           (SELECT count(*) FROM work_order w JOIN asset a ON a.id = w.asset_id JOIN branch wb ON wb.id = w.branch_id
-                             WHERE w.deleted_at IS NULL AND wb.path <@ b.path AND w.status IN """ + OPEN + " AND w.completion_due_at < :now AND " + s.where() + """
+                             WHERE w.deleted_at IS NULL AND wb.path <@ b.path AND w.status IN\s""" + OPEN + " AND w.completion_due_at < :now AND " + s.where() + """
                           ) AS overdue_n,
                           (SELECT count(*) FROM fault_request f JOIN asset a ON a.id = f.asset_id JOIN branch fb ON fb.id = f.branch_id
-                             WHERE f.deleted_at IS NULL AND f.status = 'NEW' AND fb.path <@ b.path AND """ + s.whereAsset().replace("a.branch_id", "f.branch_id") + """
+                             WHERE f.deleted_at IS NULL AND f.status = 'NEW' AND fb.path <@ b.path AND\s""" + s.whereAsset().replace("a.branch_id", "f.branch_id") + """
                           ) AS faults_n,
                           (SELECT count(*) FROM downtime d JOIN asset a ON a.id = d.asset_id JOIN branch db ON db.id = a.branch_id
-                             WHERE d.deleted_at IS NULL AND d.ended_at IS NULL AND db.path <@ b.path AND """ + s.whereAsset() + """
+                             WHERE d.deleted_at IS NULL AND d.ended_at IS NULL AND db.path <@ b.path AND\s""" + s.whereAsset() + """
                           ) AS out_n,
                           (SELECT COALESCE(sum(""" + COST + """
                           ), 0) FROM work_order w JOIN asset a ON a.id = w.asset_id JOIN branch wb ON wb.id = w.branch_id
                              WHERE w.deleted_at IS NULL AND w.status NOT IN ('CANCELLED', 'REJECTED') AND wb.path <@ b.path
-                               AND w.created_at >= :month AND """ + s.where() + """
+                               AND w.created_at >= :month AND\s""" + s.where() + """
                           ) AS cost_month,
                           (SELECT COALESCE(sum(EXTRACT(EPOCH FROM (COALESCE(d.ended_at, :now) - GREATEST(d.started_at, :month))) / 3600), 0)
                              FROM downtime d JOIN asset a ON a.id = d.asset_id JOIN branch db ON db.id = a.branch_id
-                             WHERE d.deleted_at IS NULL AND (d.ended_at IS NULL OR d.ended_at > :month) AND db.path <@ b.path AND """ + s.whereAsset() + """
+                             WHERE d.deleted_at IS NULL AND (d.ended_at IS NULL OR d.ended_at > :month) AND db.path <@ b.path AND\s""" + s.whereAsset() + """
                           ) AS down_hours
                         FROM branch b WHERE b.organisation_id = :org AND b.deleted_at IS NULL""" + s.branchFilter() + " ORDER BY b.path")
                 .params(q)

@@ -436,7 +436,7 @@ public class ServiceContractService implements ContractCover {
                                COALESCE(sum((SELECT COALESCE(sum(l.amount), 0) FROM work_order_labour l WHERE l.work_order_id = w.id AND l.deleted_at IS NULL)
                                           + (SELECT COALESCE(sum(c.amount), 0) FROM work_order_cost c WHERE c.work_order_id = w.id AND c.deleted_at IS NULL)), 0) AS cost,
                                count(*) FILTER (WHERE w.completed_at >= :yearStart) AS visits
-                        FROM work_order w WHERE w.contract_id IN (:ids) AND w.deleted_at IS NULL AND """ + reachSql() + """
+                        FROM work_order w WHERE w.contract_id IN (:ids) AND w.deleted_at IS NULL AND\s""" + reachSql() + " " + """
                         GROUP BY w.contract_id""")
                 .params(reachParams())
                 .param("ids", contractIds)
