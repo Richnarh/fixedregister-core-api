@@ -58,8 +58,12 @@ class TransferCompletion {
     private final AccessService access;
     private final AuditService audit;
 
+    private final List<com.pointregister.asset.application.AssetLeaving> leaving;
+
     TransferCompletion(CrudService cs, TransferService transfers, MovementService movements, AssetLedger ledger, AssetService assets,
-                       MediaService media, AccessService access, AuditService audit) {
+                       MediaService media, AccessService access, AuditService audit,
+                       List<com.pointregister.asset.application.AssetLeaving> leaving) {
+        this.leaving = leaving;
         this.access = access;
         this.audit = audit;
         this.cs = cs;
@@ -223,6 +227,13 @@ class TransferCompletion {
             data.put("proceeds", i.getPriceShare() == null ? java.math.BigDecimal.ZERO : i.getPriceShare());
             data.put("currency", t.getCurrency());
             if (member != null) data.put("receivedBy", member);
+            // the books close as a disposal at the price share (Phase 7): steps 4 and 5 of the disposal workflow
+            for (com.pointregister.asset.application.AssetLeaving l : leaving) {
+                l.leaving(new com.pointregister.asset.application.AssetLeaving.Leaving(sender, i.getSourceAssetId(), AppTime.today(),
+                        i.getPriceShare() == null ? java.math.BigDecimal.ZERO : i.getPriceShare(), t.getCurrency(),
+                        com.pointregister.asset.application.AssetLeaving.Source.TRANSFER, t.getId(), t.getNumber(), t.getReason().name(),
+                        "Transferred to " + t.getReceiverOrgName(), t.getReceiverOrgName()));
+            }
             ledger.apply(i.getSourceAssetId(), AssetEventType.TRANSFERRED_OUT, AssetLedger.Change.none().withStatus(Asset.Status.TRANSFERRED_OUT), data);
             lineage.put(i.getId(), senderLineage(sender, i.getSourceAssetId()));
         }

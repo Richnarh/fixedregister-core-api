@@ -254,6 +254,14 @@ public class ApprovalService {
      * approve permission; reaching the request's branches and sectors; not the requester) that it waits for them, once
      * per step. Work orders announce their own steps (maintenance notices).
      */
+    private boolean wholeLot(Set<UUID> branchIds, Set<String> sectorCodes) {
+        var sectors = access.sectorScope();
+        if (!sectorCodes.stream().allMatch(sectors::reaches)) return false;
+        var reach = access.scope();
+        if (reach.all()) return true;
+        return new HashSet<>(branches.reachableIds(reach)).containsAll(branchIds);
+    }
+
     private void announce(ApprovalRule.Subject subject, UUID subjectId) {
         if (subject == ApprovalRule.Subject.WORK_ORDER) return;
         Approval next = steps(subject, subjectId).stream().filter(s -> s.getStatus() == Approval.Status.PENDING).findFirst().orElse(null);
@@ -266,8 +274,15 @@ public class ApprovalService {
         Set<UUID> branchIds = where == null ? Set.of() : where.branchesOf(List.of(subjectId)).getOrDefault(subjectId, Set.of());
         Set<String> sectorCodes = where == null ? Set.of() : where.sectorsOf(List.of(subjectId)).getOrDefault(subjectId, Set.of());
         UUID org = next.getOrganisationId();
-        List<UUID> people = access.inReach(org, roles, null, branchIds, sectorCodes).stream()
-                .filter(m -> !m.equals(next.getRequestedByMembershipId())).toList();
+        List<UUID> people = new ArrayList<>(access.inReach(org, roles, null, branchIds, sectorCodes));
+        // a disposal is opened only by those who reach its whole lot
+        if (subject == ApprovalRule.Subject.DISPOSAL) {
+            for (UUID b : branchIds) {
+                if (people.isEmpty()) break;
+                people.retainAll(access.inReach(org, roles, people, List.of(b), sectorCodes));
+            }
+        }
+        people.removeIf(m -> m.equals(next.getRequestedByMembershipId()));
         if (people.isEmpty()) return;
         String what = switch (subject) {
             case MOVEMENT -> "A movement";
@@ -374,6 +389,9 @@ public class ApprovalService {
         }
         return out.stream()
                 .filter(v -> allowed == null || where.getOrDefault(v.subjectId(), Set.of()).stream().anyMatch(allowed::contains))
+                // a disposal's lot: every branch and sector within reach, or it is not the caller's to decide
+                .filter(v -> v.subjectType() != ApprovalRule.Subject.DISPOSAL || wholeLot(where.getOrDefault(v.subjectId(), Set.of()),
+                        sectorsOf.getOrDefault(v.subjectId(), Set.of())))
                 .filter(v -> code == null || sectorsOf.getOrDefault(v.subjectId(), Set.of()).contains(code))
                 .map(v -> v.where(
                         where.getOrDefault(v.subjectId(), Set.of()).stream().map(b -> new BranchRef(b, names.get(b)))

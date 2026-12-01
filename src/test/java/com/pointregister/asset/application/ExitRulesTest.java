@@ -62,7 +62,7 @@ class ExitRulesTest {
         AssetLedger ledger = mock(AssetLedger.class);
         ExitService service = new ExitService(mock(CrudService.class), mock(AccessService.class), mock(BranchService.class), ledger,
                 mock(AssetService.class), mock(ApprovalService.class), mock(OrgCounters.class),
-                mock(BranchSubtree.class));
+                mock(BranchSubtree.class), List.of());
         UUID asset = UUID.randomUUID();
         assertThat(code(() -> service.request(new ExitService.NewExit(null, 0L, AssetExit.Type.SOLD, "Sold", null, null, null,
                 null, null, List.of(UUID.randomUUID()))))).isEqualTo("ASSET_REQUIRED");

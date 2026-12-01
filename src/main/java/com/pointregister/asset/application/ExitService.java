@@ -57,10 +57,12 @@ public class ExitService {
     private final ApprovalService approvals;
     private final OrgCounters counters;
     private final BranchSubtree subtree;
+    private final List<AssetLeaving> leaving;
 
     public ExitService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, AssetService assets,
-                       ApprovalService approvals, OrgCounters counters, BranchSubtree subtree) {
+                       ApprovalService approvals, OrgCounters counters, BranchSubtree subtree, List<AssetLeaving> leaving) {
         this.subtree = subtree;
+        this.leaving = leaving;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -208,6 +210,11 @@ public class ExitService {
         data.put("type", e.getExitType().name());
         data.put("exitDate", e.getExitDate().toString());
         if (e.getProceeds() != null) data.put("proceeds", e.getProceeds());
+        // the books close as an executed disposal (Phase 7) before the asset leaves
+        for (AssetLeaving l : leaving) {
+            l.leaving(new AssetLeaving.Leaving(e.getOrganisationId(), e.getAssetId(), e.getExitDate(), e.getProceeds(), e.getCurrency(),
+                    AssetLeaving.Source.EXIT, e.getId(), e.getNumber(), e.getExitType().name(), e.getReason(), e.getCounterparty()));
+        }
         UUID event = ledger.apply(e.getAssetId(), AssetEventType.DISPOSED, AssetLedger.Change.none().withStatus(Asset.Status.DISPOSED), data);
         e.setStatus(AssetExit.Status.COMPLETED);
         e.setDecidedAt(AppTime.now());

@@ -89,13 +89,13 @@ public class AssetLedger {
     // ---- reading
 
     /** The asset, if it exists and its branch and sector are within reach; 404 {@code ASSET_NOT_FOUND} otherwise. */
-    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true, noRollbackFor = ApiError.class)
     public AssetRef reachable(UUID id) {
         return ref(reachableEntity(id));
     }
 
     /** These assets, in the order asked, each reachable as above; 404 {@code ASSET_NOT_FOUND} when any one is not. */
-    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true, noRollbackFor = ApiError.class)
     public List<AssetRef> reachable(Collection<UUID> ids) {
         List<AssetRef> out = new ArrayList<>();
         for (UUID id : new LinkedHashSet<>(ids)) out.add(reachable(id));

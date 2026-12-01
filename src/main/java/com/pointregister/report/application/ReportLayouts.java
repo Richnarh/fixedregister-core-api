@@ -142,6 +142,35 @@ public final class ReportLayouts {
     public static final Layout TRANSFER_CERTIFICATE = portrait("transfer_certificate", t("#", 4), t("Sender's code", 16),
             t("Receiver's code", 16), t("Asset", 34), t("Serial number", 18), t("Condition", 12));
 
+    // ---- finance (Phase 7)
+
+    /** The fixed asset schedule: the movement of net book value per group, with the difference that should be 0. */
+    public static final Layout FIN_SCHEDULE = landscape("fin_schedule", t("Group", 24), n("Opening", 12), n("Additions", 11), n("Depreciation", 12),
+            n("Revaluation", 11), n("Impairment", 11), n("Disposals", 11), n("Closing", 12), n("Difference", 9));
+    public static final Layout FIN_COST_SCHEDULE = landscape("fin_cost_schedule", t("Group", 30), n("Opening cost", 14),
+            n("Opening accumulated", 14), n("Closing cost", 14), n("Closing accumulated", 14), n("Closing NBV", 14));
+    public static final Layout FIN_DEPRECIATION = landscape("fin_depreciation", t("Run", 13), t("Month", 9), t("Code", 12), t("Asset", 21),
+            t("Category", 14), t("Branch", 13), t("Kind", 9), n("Months", 6), n("Charge", 11), n("NBV after", 11));
+    public static final Layout FIN_FORECAST = landscape("fin_forecast", t("Code", 13), t("Asset", 25), t("Category", 16), t("Method", 14),
+            t("Year", 7), n("Charge", 12), n("NBV at year end", 13));
+    public static final Layout FIN_NBV_REGISTER = landscape("fin_nbv_register", t("Code", 12), t("Asset", 24), t("Category", 15),
+            t("Branch", 14), t("In service", 10), n("Cost", 12), n("Accumulated", 12), n("NBV", 12));
+    public static final Layout FIN_ADDITIONS = landscape("fin_additions", t("Date", 10), t("Code", 12), t("Asset", 24), t("Category", 15),
+            t("Branch", 14), t("Kind", 12), n("Amount", 12));
+    public static final Layout FIN_DISPOSALS = landscape("fin_disposals", t("Number", 13), t("Date", 10), t("Code", 12), t("Asset", 19),
+            t("Method", 10), t("Buyer", 14), n("Proceeds", 11), n("NBV", 11), n("Gain or loss", 11));
+    public static final Layout FIN_CAPITAL_ALLOWANCE = landscape("fin_capital_allowance", t("Class", 10), t("Pool", 18), n("Opening WDV", 12),
+            n("Additions", 12), n("Disposal proceeds", 12), n("Allowance", 12), n("Balancing charge", 12), n("Closing WDV", 12), t("Status", 8));
+    public static final Layout FIN_REVALUATIONS = landscape("fin_revaluations", t("Date", 10), t("Type", 14), t("Code", 12), t("Asset", 22),
+            t("Valuer", 16), n("NBV before", 12), n("NBV after", 12), n("Change", 12));
+    public static final Layout FIN_NON_CAPITALISED = landscape("fin_non_capitalised", t("Code", 13), t("Asset", 26), t("Category", 16),
+            t("Branch", 15), t("Acquired", 10), n("Cost", 12));
+    public static final Layout FIN_RECONCILIATION = portrait("fin_reconciliation", t("Check", 40), n("Register", 15), n("Books", 15),
+            n("Journal", 15), n("Difference", 15));
+    /** The disposal certificate's assets and their share of the proceeds. */
+    public static final Layout DISPOSAL_CERTIFICATE = portrait("disposal_certificate", t("#", 4), t("Code", 15), t("Asset", 35),
+            t("Serial number", 18), n("Proceeds", 14));
+
     private ReportLayouts() {
     }
 
