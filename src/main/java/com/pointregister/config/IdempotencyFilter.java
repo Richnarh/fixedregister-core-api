@@ -48,7 +48,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             "/organisation/sectors", "/categories", "/fields",
             "/locations", "/assets", "/imports",
             "/media", "/saved-views", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes",
-            "/org-transfers",
+            "/org-transfers", "/maintenance-plans", "/work-orders",
             "/exports", "/devices");
 
     /** Responses worth replaying: success, and errors the same request always gets again. */

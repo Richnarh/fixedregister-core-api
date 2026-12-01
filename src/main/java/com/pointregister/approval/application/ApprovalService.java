@@ -36,10 +36,12 @@ public class ApprovalService {
     /** The kinds a rule may name, per subject: the movement types and the exit types. */
     public static final Map<ApprovalRule.Subject, Set<String>> KINDS = Map.of(
             ApprovalRule.Subject.MOVEMENT, Set.of("WITHIN_BRANCH", "BRANCH_TO_BRANCH", "THIRD_PARTY", "DISPOSAL"),
-            ApprovalRule.Subject.EXIT, Set.of("SOLD", "DONATED", "SCRAPPED", "DESTROYED", "LOST", "STOLEN", "RETURNED_TO_LESSOR"));
+            ApprovalRule.Subject.EXIT, Set.of("SOLD", "DONATED", "SCRAPPED", "DESTROYED", "LOST", "STOLEN", "RETURNED_TO_LESSOR"),
+            ApprovalRule.Subject.WORK_ORDER, Set.of("PREVENTIVE", "CORRECTIVE", "INSPECTION", "CALIBRATION"));
     /** The permission a role needs to approve each subject. */
     public static final Map<ApprovalRule.Subject, String> APPROVE_PERMISSION = Map.of(
-            ApprovalRule.Subject.MOVEMENT, "MOVEMENT_APPROVE", ApprovalRule.Subject.EXIT, "EXIT_APPROVE");
+            ApprovalRule.Subject.MOVEMENT, "MOVEMENT_APPROVE", ApprovalRule.Subject.EXIT, "EXIT_APPROVE",
+            ApprovalRule.Subject.WORK_ORDER, "WORK_ORDER_APPROVE");
 
     private final CrudService cs;
     private final AccessService access;
@@ -164,7 +166,7 @@ public class ApprovalService {
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
     public State open(ApprovalRule.Subject subject, UUID subjectId, String kind, BigDecimal value) {
-        if (!Approval.query(cs.getEm()).where(Approval._subjectType, subject).andWhere(Approval._subjectId, subjectId).list().isEmpty()) {
+        if (!steps(subject, subjectId).isEmpty()) {
             throw new IllegalStateException("The approval of " + subject + " " + subjectId + " is already open");
         }
         List<ApprovalRules.Rule> rules = ApprovalRule.query(cs.getEm())
@@ -239,6 +241,23 @@ public class ApprovalService {
         }
         cs.flush();
         return state(subject, subjectId);
+    }
+
+    /**
+     * A new round for a request decided or withdrawn before (a work order whose estimate went up): the earlier steps
+     * are set aside (pending ones cancelled first, then all kept out of the state) and the levels that apply now are
+     * opened, as {@link #open}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public State reopen(ApprovalRule.Subject subject, UUID subjectId, String kind, BigDecimal value) {
+        OffsetDateTime now = AppTime.now();
+        for (Approval s : steps(subject, subjectId)) {
+            if (s.getStatus() == Approval.Status.PENDING) s.setStatus(Approval.Status.CANCELLED);
+            s.setDeletedAt(now);
+            cs.save(s);
+        }
+        cs.flush();
+        return open(subject, subjectId, kind, value);
     }
 
     /** Cancels the pending steps of a withdrawn request. */
@@ -366,7 +385,7 @@ public class ApprovalService {
 
     private List<Approval> steps(ApprovalRule.Subject subject, UUID subjectId) {
         return Approval.query(cs.getEm()).where(Approval._subjectType, subject).andWhere(Approval._subjectId, subjectId)
-                .orderByAsc(Approval._level).list();
+                .andWhereIsNull(Approval._deletedAt).orderByAsc(Approval._level).list();
     }
 
     private String role(String role, ApprovalRule.Subject subject) {

@@ -49,7 +49,7 @@ public class ReferenceService {
 
     public List<RoleView> roles() {
         // in the order of the permission matrix: most rights first
-        List<String> order = List.of("OWNER", "ADMIN", "ASSET_MANAGER", "FINANCE", "AUDITOR", "FIELD_OFFICER", "VIEWER");
+        List<String> order = List.of("OWNER", "ADMIN", "ASSET_MANAGER", "FINANCE", "AUDITOR", "FIELD_OFFICER", "TECHNICIAN", "VIEWER");
         return Role.query(cs.getEm())
                 .whereIsNull(Role._deletedAt)
                 .list().stream()

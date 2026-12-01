@@ -54,6 +54,17 @@ public enum AssetEventType {
     TRANSFERRED_OUT,
     TRANSFERRED_IN,
 
+    // maintenance (the maintenance module)
+    FAULT_REPORTED,
+    REPAIR_STARTED,
+    REPAIR_FINISHED,
+    SERVICE_COMPLETED,
+    INSPECTION_COMPLETED,
+    CALIBRATED,
+    METER_READING,
+    DOWNTIME_STARTED,
+    DOWNTIME_ENDED,
+
     // mobile sync: an offline edit that clashed with the server, settled on the web
     SYNC_CONFLICT_RESOLVED;
 

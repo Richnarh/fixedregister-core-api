@@ -137,6 +137,11 @@ class CrossTenantApiTest {
         String codeA = api.get("/organisation", tokenA).data().path("code").asString();
         idsOfB.put("org-transfers/id", api.post("/org-transfers", tokenB, Map.of("receiverCode", codeA, "senderBranchId", headB,
                 "reason", "DONATION")).data().path("id").asString());
+        // B's maintenance: a plan for its desk every 3 months, and a corrective work order on it
+        idsOfB.put("maintenance-plans/id", api.post("/maintenance-plans", tokenB, Map.of("name", "Desk check", "assetId", idsOfB.get("assets/id"),
+                "calendarInterval", 3, "calendarUnit", "MONTH")).data().path("id").asString());
+        idsOfB.put("work-orders/id", api.post("/work-orders", tokenB, Map.of("assetId", idsOfB.get("assets/id"), "type", "CORRECTIVE",
+                "title", "Wobbly leg")).data().path("workOrder").path("id").asString());
         // a month's last day, not an id, from before any organisation existed: A finds no snapshot of its own (404)
         idsOfB.put("inventory/period", "2000-01-31");
         idsOfB.put("exports/id", api.post("/exports", tokenB, Map.of("includeMedia", false)).data().path("id").asString());
