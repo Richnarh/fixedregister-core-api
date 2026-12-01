@@ -45,6 +45,10 @@ class SyncPushServiceTest {
     com.pointregister.transfer.application.TransferReceiving receiving = mock(com.pointregister.transfer.application.TransferReceiving.class);
     SyncPushService service = new SyncPushService(cs, access, devices, assets, mock(EvidenceService.class),
             mock(ConditionService.class), mock(StocktakeService.class), mock(MovementService.class), transfers, handover, receiving,
+            mock(com.pointregister.maintenance.application.FaultRequestService.class),
+            mock(com.pointregister.maintenance.application.MeterReadingService.class),
+            mock(com.pointregister.maintenance.application.WorkOrderService.class),
+            mock(com.pointregister.maintenance.application.WorkOrderCostService.class),
             mock(PlatformTransactionManager.class));
     UUID deviceId = UUID.randomUUID();
     Device device = new Device();

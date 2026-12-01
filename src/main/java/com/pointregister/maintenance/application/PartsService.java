@@ -137,7 +137,7 @@ public class PartsService {
     @Transactional
     public StoreView updateStore(UUID id, StoreIn in) {
         Store s = store(id);
-        lockAt(s, in.version(), s.getVersion());
+        lockAt(s, in.version(), s::getVersion);
         if (in.branchId() != null && !in.branchId().equals(s.getBranchId())) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "A store keeps its branch: make a new one and transfer the stock.", "BRANCH_LOCKED");
         }
@@ -152,8 +152,8 @@ public class PartsService {
 
     // ---- the catalogue
 
-    /** {@code GET /parts}: by part number; {@code q} in the number or name; {@code storeId} narrows the totals to it. */
-    public PagedResult<PartView> parts(String q, String category, Boolean active, Boolean belowMinimum, Pageable pageable) {
+    /** {@code GET /parts}: by part number; {@code q} in the number or name; {@code branchId} narrows the stock totals to its stores and those below. */
+    public PagedResult<PartView> parts(String q, String category, Boolean active, Boolean belowMinimum, UUID branchId, Pageable pageable) {
         StringBuilder sql = new StringBuilder("SELECT p.id FROM part p WHERE p.deleted_at IS NULL");
         Map<String, Object> params = new HashMap<>();
         String query = JavaUtils.trimToNull(q);
@@ -169,7 +169,8 @@ public class PartsService {
             sql.append(" AND p.active = :active");
             params.put("active", active);
         }
-        List<UUID> stores = reachableStoreIds();
+        // the branch switcher: stock in the stores of that branch and those below it
+        List<UUID> stores = storesWithin(branchId);
         if (Boolean.TRUE.equals(belowMinimum)) {
             sql.append(" AND EXISTS (SELECT 1 FROM part_stock s WHERE s.part_id = p.id AND s.store_id IN (:stores) AND s.deleted_at IS NULL"
                     + " AND s.min_level IS NOT NULL AND s.quantity < s.min_level)");
@@ -209,7 +210,7 @@ public class PartsService {
     @Transactional
     public PartView updatePart(UUID id, PartIn in) {
         Part p = partEntity(id);
-        lockAt(p, in.version(), p.getVersion());
+        lockAt(p, in.version(), p::getVersion);
         if (in.partNumber() != null) p.setPartNumber(partNumber(in.partNumber(), p.getId()));
         if (in.name() != null) p.setName(name(in.name(), 200));
         if (in.unit() != null) p.setUnit(unit(in.unit()));
@@ -243,8 +244,10 @@ public class PartsService {
     public StockView setLevels(UUID partId, Levels in) {
         partEntity(partId);
         Store store = store(in.storeId());
+        if (in.version() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read (0 for a part the store never had).",
+                "VERSION_REQUIRED");
         PartStock s = ledger.lock(partId, store.getId());
-        if (in.version() != null && in.version() != s.getVersion()) throw versionConflict();
+        if (in.version() != s.getVersion()) throw versionConflict();
         BigDecimal min = level(in.minLevel());
         BigDecimal reorder = level(in.reorderLevel());
         if (min != null && reorder != null && reorder.compareTo(min) < 0) {
@@ -270,6 +273,20 @@ public class PartsService {
         Store store = openStore(in.storeId());
         String reference = MaintenanceRules.note(in.reference(), 120);
         String reason = MaintenanceRules.note(in.reason(), 500);
+        // every check before the first stock row is touched (a refused movement leaves nothing behind)
+        if (in.kind() == MovementKind.ADJUST) {
+            if (in.quantity() == null || in.quantity().signum() == 0) StockRules.requirePositive(in.quantity());
+            StockRules.requirePositive(in.quantity().abs());
+            if (reason == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say why the stock is adjusted.", "REASON_REQUIRED");
+            if (in.unitCost() != null) cost(in.unitCost());
+        } else {
+            StockRules.requirePositive(in.quantity());
+        }
+        if (in.kind() == MovementKind.RECEIVE) cost(in.unitCost());
+        if (in.kind() == MovementKind.TRANSFER) {
+            Store to = openStore(in.toStoreId());
+            if (to.getId().equals(store.getId())) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose another store.", "SAME_STORE");
+        }
         List<PartStockLedger.Moved> moved = new ArrayList<>();
         switch (in.kind()) {
             case RECEIVE -> moved.add(ledger.in(part.getId(), store.getId(), PartMovement.Type.RECEIVE, in.quantity(), cost(in.unitCost()),
@@ -311,8 +328,8 @@ public class PartsService {
     }
 
     /** {@code GET /part-movements}: newest first, of stores in reach (a part, a store, a work order). */
-    public PagedResult<MovementView> movements(UUID partId, UUID storeId, UUID workOrderId, Pageable pageable) {
-        List<UUID> stores = reachableStoreIds();
+    public PagedResult<MovementView> movements(UUID partId, UUID storeId, UUID workOrderId, UUID branchId, Pageable pageable) {
+        List<UUID> stores = storesWithin(branchId);
         StringBuilder sql = new StringBuilder("SELECT m.id FROM part_movement m WHERE m.deleted_at IS NULL AND m.store_id IN (:stores)");
         Map<String, Object> p = new HashMap<>();
         p.put("stores", stores.isEmpty() ? List.of(new UUID(0, 0)) : stores);
@@ -380,6 +397,14 @@ public class PartsService {
                 .filter(s -> reach == null || reach.contains(s.getBranchId())).map(Store::getId).toList();
     }
 
+    /** The stores in reach, narrowed to a branch and those below it when given. */
+    List<UUID> storesWithin(UUID branchId) {
+        if (branchId == null) return reachableStoreIds();
+        List<UUID> within = reachWithin(branchId);
+        return Store.query(cs.getEm()).whereIsNull(Store._deletedAt).list().stream()
+                .filter(s -> within == null || within.contains(s.getBranchId())).map(Store::getId).toList();
+    }
+
     MovementView movementView(PartMovement m) {
         return movementViews(List.of(m)).getFirst();
     }
@@ -420,10 +445,11 @@ public class PartsService {
         return v.id();
     }
 
-    private void lockAt(Object entity, Long version, long current) {
+    /** Locks the row and checks the version read against the one now committed (read after the lock). */
+    private void lockAt(Object entity, Long version, java.util.function.LongSupplier current) {
         if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
         cs.getEm().refresh(entity, LockModeType.PESSIMISTIC_WRITE);
-        if (version != current) throw versionConflict();
+        if (version != current.getAsLong()) throw versionConflict();
     }
 
     private String partNumber(String value, UUID self) {
@@ -512,8 +538,9 @@ public class PartsService {
                 .list(r -> names.put((UUID) r.get(0), r.getString(1)));
         Map<UUID, Object[]> totals = new HashMap<>();
         cs.sql("""
-                        SELECT store_id, count(*) FILTER (WHERE quantity > 0),
-                               count(*) FILTER (WHERE min_level IS NOT NULL AND quantity < min_level), COALESCE(sum(quantity * avg_cost), 0)
+                        SELECT store_id, count(*) FILTER (WHERE quantity > 0) AS parts,
+                               count(*) FILTER (WHERE min_level IS NOT NULL AND quantity < min_level) AS below,
+                               COALESCE(sum(quantity * avg_cost), 0) AS value
                         FROM part_stock WHERE store_id IN (:ids) AND deleted_at IS NULL GROUP BY store_id""")
                 .param("ids", list.stream().map(Store::getId).toList())
                 .list(r -> totals.put((UUID) r.get(0), new Object[]{r.get(1), r.get(2), r.get(3)}));
@@ -530,8 +557,8 @@ public class PartsService {
         Map<UUID, Object[]> totals = new HashMap<>();
         if (!stores.isEmpty()) {
             cs.sql("""
-                            SELECT part_id, COALESCE(sum(quantity), 0), COALESCE(sum(quantity * avg_cost), 0),
-                                   bool_or(min_level IS NOT NULL AND quantity < min_level)
+                            SELECT part_id, COALESCE(sum(quantity), 0) AS on_hand, COALESCE(sum(quantity * avg_cost), 0) AS value,
+                                   bool_or(min_level IS NOT NULL AND quantity < min_level) AS below
                             FROM part_stock WHERE part_id IN (:parts) AND store_id IN (:stores) AND deleted_at IS NULL GROUP BY part_id""")
                     .param("parts", list.stream().map(Part::getId).toList()).param("stores", stores)
                     .list(r -> totals.put((UUID) r.get(0), new Object[]{r.get(1), r.get(2), r.get(3)}));

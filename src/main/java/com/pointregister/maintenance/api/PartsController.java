@@ -61,13 +61,13 @@ public class PartsController {
 
     @GetMapping("/parts")
     @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
-    @Operation(summary = "The part catalogue with stock on hand in the stores in reach (?q=&category=&active=&belowMinimum=&page=&size=)")
+    @Operation(summary = "The part catalogue with stock on hand in the stores in reach (?q=&category=&active=&belowMinimum=&branchId=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<PartsService.PartView>>> parts(@RequestParam(required = false) @Nullable String q,
             @RequestParam(required = false) @Nullable String category, @RequestParam(required = false) @Nullable Boolean active,
-            @RequestParam(required = false) @Nullable Boolean belowMinimum,
+            @RequestParam(required = false) @Nullable Boolean belowMinimum, @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Parts retrieved successfully", HttpStatus.OK,
-                parts.parts(q, category, active, belowMinimum, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
+                parts.parts(q, category, active, belowMinimum, branchId, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
     }
 
     @PostMapping("/parts")
@@ -116,12 +116,13 @@ public class PartsController {
 
     @GetMapping("/part-movements")
     @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
-    @Operation(summary = "Part movements of the stores in reach, newest first (?partId=&storeId=&workOrderId=&page=&size=)")
+    @Operation(summary = "Part movements of the stores in reach, newest first (?partId=&storeId=&workOrderId=&branchId=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<PartsService.MovementView>>> movements(@RequestParam(required = false) @Nullable UUID partId,
             @RequestParam(required = false) @Nullable UUID storeId, @RequestParam(required = false) @Nullable UUID workOrderId,
+            @RequestParam(required = false) @Nullable UUID branchId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Part movements retrieved successfully", HttpStatus.OK,
-                parts.movements(partId, storeId, workOrderId, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
+                parts.movements(partId, storeId, workOrderId, branchId, Pagination.pageRequest(page, size, MAX_PAGE_SIZE))));
     }
 
     // ---- a work order's costs

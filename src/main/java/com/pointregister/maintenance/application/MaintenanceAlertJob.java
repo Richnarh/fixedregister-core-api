@@ -47,6 +47,55 @@ class MaintenanceAlertJob {
         alert(AppTime.now());
     }
 
+    @Scheduled(fixedDelayString = "PT6H", initialDelayString = "PT7M")
+    void contracts() {
+        remindContracts(AppTime.now().atZoneSameInstant(MaintenanceNotifications.ZONE).toLocalDate());
+    }
+
+    /**
+     * Service contracts ending in 60, 30 or 7 days: each reminder once (V51 {@code expiry_reminded_days}; a new end date
+     * re-arms them). Returns how many were sent.
+     */
+    int remindContracts(LocalDate today) {
+        List<UUID> orgs = SystemContext.run(() -> tx.execute(s -> cs.sql("SELECT maintenance_orgs_with_contracts_ending(CAST(:today AS date))")
+                .param("today", today).list(r -> (UUID) r.get(0))));
+        int sent = 0;
+        for (UUID org : orgs == null ? List.<UUID>of() : orgs) {
+            try {
+                Integer n = SystemContext.run(() -> tx.execute(s -> {
+                    TenantSession.bind(cs.getEm(), org, null);
+                    int count = 0;
+                    for (Object[] r : cs.sql("""
+                                    SELECT c.id, c.number, c.end_date, c.expiry_reminded_days, t.name, c.scope::text FROM service_contract c
+                                    JOIN third_party t ON t.id = c.vendor_id
+                                    WHERE c.organisation_id = :org AND c.active AND c.deleted_at IS NULL
+                                      AND c.end_date >= CAST(:today AS date) AND c.end_date <= CAST(:today AS date) + 60 ORDER BY c.id""")
+                            .param("org", org).param("today", today)
+                            .list(r -> new Object[]{r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5)})) {
+                        LocalDate end = r[2] instanceof java.sql.Date d ? d.toLocalDate() : (LocalDate) r[2];
+                        Integer last = r[3] == null ? null : ((Number) r[3]).intValue();
+                        Integer due = ContractRules.reminderDue(end, today, last);
+                        if (due == null) continue;
+                        int marked = cs.sql("UPDATE service_contract SET expiry_reminded_days = :days WHERE id = :id"
+                                        + " AND (expiry_reminded_days IS NULL OR expiry_reminded_days > :days)")
+                                .param("days", due).param("id", r[0]).update();
+                        if (marked == 0) continue;
+                        // those who manage contracts where it applies (all of them for an organisation-wide one)
+                        List<UUID> where = List.copyOf(ServiceContractService.read((String) r[5]).branchIds());
+                        notifications.contractExpiring(org, (UUID) r[0], (String) r[1], (String) r[4], end,
+                                (int) java.time.temporal.ChronoUnit.DAYS.between(today, end), where);
+                        count++;
+                    }
+                    return count;
+                }));
+                sent += n == null ? 0 : n;
+            } catch (RuntimeException e) {
+                log.warn("Contract reminders failed for an organisation: {}", e.getClass().getSimpleName());
+            }
+        }
+        return sent;
+    }
+
     /**
      * The alerts due for a work order now, of those not yet sent. RESPONSE_*: assigned and not yet started;
      * COMPLETION_*: assigned, in progress or on hold; *_SOON in the last quarter of the window from {@code from} (when

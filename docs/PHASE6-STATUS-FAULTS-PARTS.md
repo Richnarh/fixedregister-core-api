@@ -2,13 +2,7 @@
 
 This is my share of Phase 6. The foundation, plans, meter readings, the scheduler and the work-order lifecycle are the core session's (V49).
 
-Still to come from me:
-- service contracts (the `ContractCover` the core asks for)
-- operating hours and uptime
-- the asset's Maintenance tab and the dashboards
-- reports
-- the contract-expiry and part alerts' job
-- the sync actions
+This covers all of my share: faults and the public page, stores, parts and costs, contracts, operating hours and uptime, the asset's Maintenance tab, the dashboards, the reports, the notifications and the sync actions.
 
 ## Endpoints
 
@@ -40,6 +34,14 @@ Still to come from me:
 | DELETE | /work-orders/{id}/costs/{lineId} | WORK_ORDER_EXECUTE | Remove a vendor or other cost. Parts are returned instead. |
 | POST | /work-orders/{id}/parts | WORK_ORDER_EXECUTE | ISSUE from a store (average cost now) or RETURN (at the issue cost, up to what is out). |
 | GET, PUT | /maintenance/labour-rates/{membershipId} | MAINTENANCE_VIEW / MAINTENANCE_SETTINGS | A member's hourly rate (`membership.labour_rate`). |
+| GET, POST | /service-contracts | MAINTENANCE_VIEW / VENDOR_CONTRACT_MANAGE | Contracts by end date. Filters: vendorId, active, expiringWithin, assetId (covering it today). |
+| GET, PATCH | /service-contracts/{id} | MAINTENANCE_VIEW / VENDOR_CONTRACT_MANAGE | One contract with its performance. A new end date re-arms its reminders. |
+| GET, POST | /service-contracts/{id}/documents | MAINTENANCE_VIEW / VENDOR_CONTRACT_MANAGE | Its documents, attached as evidence. |
+| GET | /maintenance/operating-hours | MAINTENANCE_VIEW | Categories with their own weekly schedule. |
+| PUT | /maintenance/operating-hours/{categoryId} | MAINTENANCE_SETTINGS | `{weeklySchedule}`: `{}` is 24/7, null takes the parent's. |
+| GET | /assets/{id}/maintenance | MAINTENANCE_VIEW | Plans and next due, open work, history, downtime, lifetime and 12-month cost, uptime (30 days, 12 months), repair-or-replace. |
+| GET | /maintenance/summary | MAINTENANCE_VIEW | `?level=organisation\|branch&branchId=&sector=`: dashboard figures. The organisation level adds branches rolled up, vendors' service levels, and the 12-month cost trend. |
+| GET | /reports/maintenance/{type} | MAINTENANCE_VIEW | PDF or Excel: overdue, work-orders, costs, repair-replace, downtime, vendors, stock, part-movements, below-minimum, calibration (`?format=&from=&to=&branchId=&sector=&disposition=inline`). |
 
 ## How it works
 
@@ -70,6 +72,24 @@ Still to come from me:
 - Transfers lock both stores in id order, so two transfers in opposite directions cannot deadlock.
 - A store crossing below its minimum emails its branch's PARTS_MANAGE holders.
 
+### Contracts
+
+- `ServiceContractService` implements the core's `ContractCover`. A contract covers the assets it names, and the assets of its categories and the categories below them. With branches named, only those branches and the ones below them.
+- When several contracts cover an asset, the one naming the asset wins, then the nearest category, then the latest start. Its targets come before the organisation's.
+- Expiry reminders go 60, 30 and 7 days before the end date (V51 `expiry_reminded_days`, checked every 6 hours) to VENDOR_CONTRACT_MANAGE holders.
+
+### Uptime and the dashboards
+
+- Operating hours are set per category; a category without them takes its nearest parent's, else 24/7.
+- Uptime counts downtime only inside those hours (`UptimeRules`).
+- The dashboard follows reach and both switchers. A Technician's covers only their own work.
+- Repair-or-replace: the 12-month cost is above the setting's % of the asset's cost (its book value until Phase 7).
+
+### Sync actions (`/sync/push`)
+
+- FAULT_REPORT, METER_READING (source MOBILE), WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE and PART_ISSUE.
+- They use the same services as the web. Work-order steps are taken at the current version.
+
 ### Costs
 
 - Every change locks the work order at the version read (`lockForCosts`), then calls `costsChanged(total)`. An extra above the tolerance is re-approved by the core.
@@ -89,6 +109,9 @@ Still to come from me:
 - Service-level alerts cover a response or completion target in its last quarter (SOON) or missed (BREACHED), and preventive work past its due date. Each is sent once per target (`work_order.sla_alerts`, V50); a new target re-arms it.
 
 ## Known limits
+
+- **Not built yet:** counting a store's parts on the Phase 3 stock-take screen ("parts mode"). Until then a count is recorded as an ADJUST movement with its reason.
+- **Costs after completion:** they skip re-approval. The work-order core's `costsChanged` acts only while the work is in progress or on hold; the core session is deciding the fix.
 
 - **Uploads:** no virus scanning yet; photos are checked by size and file signature only. Upload tickets that are never used leave objects under `incoming/`. A bucket lifecycle rule (expire `org/*/media/incoming/` after a day) should be set in R2/S3.
 - **Fault references:** the public reference is sequential (FR-2026-00042), as the other numbers are.

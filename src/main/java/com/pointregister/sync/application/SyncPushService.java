@@ -51,7 +51,9 @@ public class SyncPushService {
 
     public enum Type {
         ASSET_CREATE, ASSET_UPDATE, EVIDENCE_ATTACH, STOCKTAKE_SCAN, MOVEMENT_DISPATCH_SCAN, MOVEMENT_RECEIVE_SCAN,
-        TRANSFER_DISPATCH_SCAN, TRANSFER_RECEIVE_SCAN, CONDITION_REPORT
+        TRANSFER_DISPATCH_SCAN, TRANSFER_RECEIVE_SCAN, CONDITION_REPORT,
+        // Phase 6: maintenance
+        FAULT_REPORT, METER_READING, WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE, PART_ISSUE
     }
 
     public record Gps(Double lat, Double lng, Double accuracy) {
@@ -91,11 +93,23 @@ public class SyncPushService {
     private final TransferHandoverService handover;
     private final TransferReceiving receiving;
     private final TransactionTemplate tx;
+    private final com.pointregister.maintenance.application.FaultRequestService faults;
+    private final com.pointregister.maintenance.application.MeterReadingService meters;
+    private final com.pointregister.maintenance.application.WorkOrderService workOrders;
+    private final com.pointregister.maintenance.application.WorkOrderCostService costs;
 
     public SyncPushService(CrudService cs, AccessService access, DeviceService devices, AssetService assets, EvidenceService evidence,
                            ConditionService condition, StocktakeService stocktakes, MovementService movements,
                            TransferService transfers, TransferHandoverService handover, TransferReceiving receiving,
+                           com.pointregister.maintenance.application.FaultRequestService faults,
+                           com.pointregister.maintenance.application.MeterReadingService meters,
+                           com.pointregister.maintenance.application.WorkOrderService workOrders,
+                           com.pointregister.maintenance.application.WorkOrderCostService costs,
                            PlatformTransactionManager tm) {
+        this.faults = faults;
+        this.meters = meters;
+        this.workOrders = workOrders;
+        this.costs = costs;
         this.receiving = receiving;
         this.transfers = transfers;
         this.handover = handover;
@@ -371,6 +385,9 @@ public class SyncPushService {
             case MOVEMENT_RECEIVE_SCAN -> receive(a, gps);
             case CONDITION_REPORT -> report(a);
             case TRANSFER_DISPATCH_SCAN -> dispatchTransfer(a, gps);
+            case FAULT_REPORT -> reportFault(a);
+            case METER_READING -> meterReading(a, occurred);
+            case WORK_ORDER_START, WORK_ORDER_TASKS, WORK_ORDER_COMPLETE, PART_ISSUE -> work(type, a);
             // handled before any transaction of this push (see receiveTransfer)
             case TRANSFER_RECEIVE_SCAN -> throw new IllegalStateException("TRANSFER_RECEIVE_SCAN runs on its own");
         };
@@ -518,6 +535,51 @@ public class SyncPushService {
         if (!data.has("longitude") && gps.lng() != null) data.put("longitude", gps.lng());
         TransferService.TransferView v = handover.dispatch(id, read(data, TransferHandoverService.Dispatch.class));
         return Outcome.applied(v.version(), Map.of("status", v.status().name()));
+    }
+
+    // ---- maintenance (Phase 6): the same services as the web
+
+    /** {@code FAULT_REPORT}: a fault on the asset {@code entityId}; data as POST /fault-requests. */
+    private Outcome reportFault(Action a) {
+        require("FAULT_REPORT");
+        ObjectNode data = object(a.data());
+        data.put("assetId", entity(a).toString());
+        var v = faults.create(read(data, com.pointregister.maintenance.application.FaultRequestService.NewFault.class));
+        return Outcome.applied(null, Map.of("faultRequestId", v.id(), "reference", v.reference()));
+    }
+
+    /** {@code METER_READING}: a reading of the asset {@code entityId} (source MOBILE; read when it happened on the device). */
+    private Outcome meterReading(Action a, OffsetDateTime occurred) {
+        require("METER_READING_ENTER");
+        ObjectNode data = object(a.data());
+        data.put("source", "MOBILE");
+        if (!data.has("readAt") && occurred != null) data.put("readAt", occurred.toString());
+        var r = meters.add(entity(a), read(data, com.pointregister.maintenance.application.MeterReadingService.ReadingIn.class));
+        return Outcome.applied(null, Map.of("workOrdersCreated", r.workOrdersCreated()));
+    }
+
+    /**
+     * {@code WORK_ORDER_START}, {@code WORK_ORDER_TASKS}, {@code WORK_ORDER_COMPLETE}, {@code PART_ISSUE} on the work order
+     * {@code entityId}, at its current version (a step done on the device is not an edit that can conflict); data as the
+     * web's start, tasks, complete and parts (an issue unless {@code action} says RETURN).
+     */
+    private Outcome work(Type type, Action a) {
+        require("WORK_ORDER_EXECUTE");
+        UUID id = entity(a);
+        ObjectNode data = object(a.data());
+        data.put("version", workOrders.get(id).workOrder().version());
+        com.pointregister.maintenance.application.WorkOrderService.WorkOrderDetail d = switch (type) {
+            case WORK_ORDER_START -> workOrders.start(id, read(data, com.pointregister.maintenance.application.WorkOrderService.Step.class));
+            case WORK_ORDER_TASKS -> workOrders.tasks(id, read(data, com.pointregister.maintenance.application.WorkOrderService.TaskResults.class));
+            case WORK_ORDER_COMPLETE -> workOrders.complete(id, read(data, com.pointregister.maintenance.application.WorkOrderService.Completion.class));
+            case PART_ISSUE -> {
+                if (!data.has("action")) data.put("action", "ISSUE");
+                costs.parts(id, read(data, com.pointregister.maintenance.application.WorkOrderCostService.PartsIn.class));
+                yield workOrders.get(id);
+            }
+            default -> throw new IllegalStateException(type.name());
+        };
+        return Outcome.applied(d.workOrder().version(), Map.of("status", d.workOrder().status().name()));
     }
 
     /** The scan in of a movement, as {@link #dispatch}. */

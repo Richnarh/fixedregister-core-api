@@ -191,11 +191,12 @@ class MaintenanceNotifications implements WorkOrderListener {
     }
 
     /** A service contract expiring in {@code days}: those who manage contracts. */
-    void contractExpiring(UUID organisationId, UUID contractId, String number, String vendor, java.time.LocalDate endDate, int days) {
+    void contractExpiring(UUID organisationId, UUID contractId, String number, String vendor, java.time.LocalDate endDate, int days,
+                          List<UUID> branchIds) {
         String subject = "Contract " + number + " expires in " + days + " days";
         String text = "The service contract " + number + " with " + vendor + " ends on "
                 + DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(endDate) + ". Renew it, or plan for its end.";
-        later(() -> send(organisationId, () -> access.recipients(organisationId, "VENDOR_CONTRACT_MANAGE", List.of(), List.of(), List.of()),
+        later(() -> send(organisationId, () -> access.recipients(organisationId, "VENDOR_CONTRACT_MANAGE", branchIds, List.of(), List.of()),
                 subject, text, "/service-contracts/" + contractId));
     }
 

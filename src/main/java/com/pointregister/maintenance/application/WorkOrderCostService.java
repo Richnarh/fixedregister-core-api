@@ -35,8 +35,11 @@ public class WorkOrderCostService {
     private final WorkOrderService workOrders;
     private final PartsService parts;
     private final PartStockLedger ledger;
+    private final com.pointregister.audit.application.AuditService audit;
 
-    public WorkOrderCostService(CrudService cs, AccessService access, WorkOrderService workOrders, PartsService parts, PartStockLedger ledger) {
+    public WorkOrderCostService(CrudService cs, AccessService access, WorkOrderService workOrders, PartsService parts, PartStockLedger ledger,
+                                com.pointregister.audit.application.AuditService audit) {
+        this.audit = audit;
         this.cs = cs;
         this.access = access;
         this.workOrders = workOrders;
@@ -245,9 +248,9 @@ public class WorkOrderCostService {
 
     private Out outOf(UUID workOrderId, UUID partId, UUID storeId) {
         Object[] row = cs.sql("""
-                        SELECT COALESCE(-sum(quantity), 0),
+                        SELECT COALESCE(-sum(quantity), 0) AS out_qty,
                                COALESCE(sum(CASE WHEN type = 'ISSUE' THEN -quantity * unit_cost END)
-                                        / NULLIF(sum(CASE WHEN type = 'ISSUE' THEN -quantity END), 0), 0)
+                                        / NULLIF(sum(CASE WHEN type = 'ISSUE' THEN -quantity END), 0), 0) AS out_cost
                         FROM part_movement WHERE work_order_id = :wo AND part_id = :part AND store_id = :store
                           AND type IN ('ISSUE', 'RETURN') AND deleted_at IS NULL""")
                 .param("wo", workOrderId).param("part", partId).param("store", storeId)
@@ -271,8 +274,13 @@ public class WorkOrderCostService {
     public Rate setRate(UUID membershipId, BigDecimal rate) {
         requireMember(membershipId);
         BigDecimal r = MaintenanceRules.money(rate);
+        BigDecimal before = rateOf(membershipId);
         cs.sql("UPDATE membership SET labour_rate = :rate, updated_at = now(), updated_by = :by, version = version + 1 WHERE id = :id")
                 .param("rate", r).param("by", com.pointregister.config.Auditor.current()).param("id", membershipId).update();
+        // native SQL: the audit listener does not see it
+        Map<String, Object> change = new LinkedHashMap<>();
+        change.put("labourRate", Arrays.asList(before, r));
+        audit.record(CurrentUser.organisationId(), CurrentUser.id(), "LABOUR_RATE_SET", "membership", membershipId, change);
         return new Rate(membershipId, r);
     }
 
@@ -336,7 +344,8 @@ public class WorkOrderCostService {
 
     private List<PartLine> partsOut(UUID workOrderId) {
         return cs.sql("""
-                        SELECT m.part_id, p.part_number, p.name, m.store_id, s.name, -sum(m.quantity), -sum(m.quantity * m.unit_cost)
+                        SELECT m.part_id, p.part_number, p.name AS part_name, m.store_id, s.name AS store_name, -sum(m.quantity) AS qty,
+                               -sum(m.quantity * m.unit_cost) AS amount
                         FROM part_movement m JOIN part p ON p.id = m.part_id JOIN store s ON s.id = m.store_id
                         WHERE m.work_order_id = :wo AND m.type IN ('ISSUE', 'RETURN') AND m.deleted_at IS NULL
                         GROUP BY m.part_id, p.part_number, p.name, m.store_id, s.name ORDER BY p.part_number""")

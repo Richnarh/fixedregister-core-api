@@ -113,6 +113,29 @@ public final class ReportLayouts {
     public static final Layout TRANSFER_NOTE = portrait("transfer_note", t("#", 4), t("Code", 14), t("Asset", 32), n("Value", 14),
             t("Out", 10), t("In", 10), t("Status", 16));
 
+    // ---- maintenance (Phase 6)
+
+    public static final Layout MAINT_WORK_ORDERS = landscape("maint_work_orders", t("Number", 13), t("Type", 11), t("Priority", 8),
+            t("Status", 11), t("Code", 13), t("Asset", 18), t("Branch", 13), t("Created", 10), t("Due", 10), t("Completed", 10), n("Cost", 11));
+    public static final Layout MAINT_OVERDUE = landscape("maint_overdue", t("Number", 13), t("Type", 11), t("Code", 13), t("Asset", 20),
+            t("Branch", 14), t("Assigned to", 16), t("Due", 11), n("Days late", 9));
+    public static final Layout MAINT_COSTS = landscape("maint_costs", t("Group", 30), n("Work orders", 10), n("Labour", 12), n("Parts", 12),
+            n("Vendor", 12), n("Other", 12), n("Total", 13));
+    public static final Layout MAINT_REPAIR_REPLACE = landscape("maint_repair_replace", t("Code", 14), t("Asset", 24), t("Branch", 16),
+            n("Asset cost", 13), n("12-month cost", 13), n("Threshold", 13), n("% of cost", 9));
+    public static final Layout MAINT_DOWNTIME = landscape("maint_downtime", t("Group", 34), n("Downtimes", 10), n("Down hours", 12),
+            n("Scheduled hours", 14), n("Uptime %", 10));
+    public static final Layout MAINT_VENDORS = landscape("maint_vendors", t("Vendor", 26), n("Work orders", 10), n("Response met", 11),
+            n("Response missed", 11), n("Resolution met", 11), n("Resolution missed", 11), n("Met %", 8), n("Cost", 12));
+    public static final Layout MAINT_STOCK = landscape("maint_stock", t("Store", 18), t("Part number", 14), t("Part", 24), t("Unit", 8),
+            n("On hand", 10), n("Average cost", 11), n("Value", 12), n("Minimum", 9));
+    public static final Layout MAINT_PART_MOVEMENTS = landscape("maint_part_movements", t("When", 14), t("Store", 15), t("Part number", 12),
+            t("Part", 18), t("Type", 11), n("Quantity", 9), n("Unit cost", 10), n("Value", 11), t("Work order", 12), t("By", 14));
+    public static final Layout MAINT_BELOW_MINIMUM = landscape("maint_below_minimum", t("Store", 18), t("Part number", 14), t("Part", 26),
+            n("On hand", 10), n("Minimum", 10), n("Reorder level", 11), n("Suggested order", 11));
+    public static final Layout MAINT_CALIBRATION = landscape("maint_calibration", t("Code", 14), t("Asset", 22), t("Branch", 15), t("Plan", 20),
+            t("Last done", 11), t("Next due", 11), t("Last work order", 14));
+
     // ---- transfers between organisations
 
     /** The transfer certificate's assets: the sender's code and the receiver's, what it is and how it arrived. */
