@@ -133,7 +133,7 @@ public class GlobalSearch {
         for (String key : IDENTITY_KEYS) identity.append(" OR lower(coalesce(a.attributes ->> '").append(key).append("', '')) LIKE :like ESCAPE '\\'");
         String sql = """
                 SELECT a.id, a.code, a.tag_code, a.name, c.name AS category_name, a.branch_id, b.name AS branch_name, a.status,
-                       CASE WHEN lower(coalesce(a.code, '')) = :exact OR lower(coalesce(a.tag_code, '')) = :exact THEN 'CODE'
+                       CASE WHEN lower(coalesce(a.code, '')) = :exact OR lower(coalesce(a.tag_code, '')) = :exact THEN 'EXACT_CODE'
                             WHEN lower(coalesce(a.code, '')) LIKE :prefix ESCAPE '\\' OR lower(coalesce(a.tag_code, '')) LIKE :prefix ESCAPE '\\' THEN 'CODE'
                             WHEN EXISTS (SELECT 1 FROM asset_code_alias x WHERE x.asset_id = a.id AND x.deleted_at IS NULL
                                          AND lower(x.code) LIKE :prefix ESCAPE '\\') THEN 'OTHER_CODE'
@@ -162,7 +162,7 @@ public class GlobalSearch {
         String mine = technician() ? " AND w.assignee_membership_id = :me" : "";
         if (!mine.isEmpty()) p.put("me", CurrentUser.membershipId());
         String sql = """
-                SELECT w.id, w.number, w.title, w.status, w.priority, a.id, a.code, a.name
+                SELECT w.id AS wo_id, w.number, w.title, w.status, w.priority, a.id AS asset_id, a.code AS asset_code, a.name AS asset_name
                 FROM work_order w JOIN asset a ON a.id = w.asset_id
                 WHERE w.organisation_id = :org AND w.deleted_at IS NULL
                   AND (lower(w.number) LIKE :prefix ESCAPE '\\' OR lower(w.title) LIKE :like ESCAPE '\\'
@@ -183,7 +183,7 @@ public class GlobalSearch {
                 : " AND EXISTS (SELECT 1 FROM movement_item i JOIN asset ia ON ia.id = i.asset_id WHERE i.movement_id = m.id"
                 + " AND i.deleted_at IS NULL AND ia.sector_code IN (:sectors))";
         String sql = """
-                SELECT m.id, m.number, m.type, m.status, fb.name, coalesce(tb.name, tp.name, m.to_organisation_name), m.reference
+                SELECT m.id, m.number, m.type, m.status, fb.name AS from_name, coalesce(tb.name, tp.name, m.to_organisation_name) AS to_name, m.reference
                 FROM movement m
                 JOIN branch fb ON fb.id = m.from_branch_id
                 LEFT JOIN branch tb ON tb.id = m.to_branch_id
@@ -205,8 +205,8 @@ public class GlobalSearch {
         String receiver = s.branches == null ? "" : " AND (t.receiver_branch_id IS NULL OR t.receiver_branch_id IN (:branches))";
         String sql = """
                 SELECT t.id, t.number, t.status,
-                       CASE WHEN t.sender_org_id = :org THEN 'SENDER' ELSE 'RECEIVER' END,
-                       CASE WHEN t.sender_org_id = :org THEN t.receiver_org_name ELSE t.sender_org_name END
+                       CASE WHEN t.sender_org_id = :org THEN 'SENDER' ELSE 'RECEIVER' END AS side,
+                       CASE WHEN t.sender_org_id = :org THEN t.receiver_org_name ELSE t.sender_org_name END AS other_org
                 FROM org_transfer t
                 WHERE t.deleted_at IS NULL
                   AND ((t.sender_org_id = :org %s) OR (t.receiver_org_id = :org AND t.sent_at IS NOT NULL %s))
@@ -220,7 +220,7 @@ public class GlobalSearch {
 
     private List<StocktakeHit> stocktakes(Map<String, Object> p, Scope s) {
         String sql = """
-                SELECT st.id, st.number, st.name, st.status, b.name
+                SELECT st.id, st.number, st.name, st.status, b.name AS branch_name
                 FROM stocktake st JOIN branch b ON b.id = st.branch_id
                 WHERE st.organisation_id = :org AND st.deleted_at IS NULL
                   AND (lower(st.number) LIKE :prefix ESCAPE '\\' OR lower(st.name) LIKE :like ESCAPE '\\')
@@ -233,7 +233,7 @@ public class GlobalSearch {
 
     private List<ExitHit> exits(Map<String, Object> p, Scope s) {
         String sql = """
-                SELECT e.id, e.number, e.exit_type, e.status, a.id, a.code, a.name
+                SELECT e.id AS exit_id, e.number, e.exit_type, e.status, a.id AS asset_id, a.code AS asset_code, a.name AS asset_name
                 FROM asset_exit e JOIN asset a ON a.id = e.asset_id
                 WHERE e.organisation_id = :org AND e.deleted_at IS NULL
                   AND (lower(e.number) LIKE :prefix ESCAPE '\\' OR lower(coalesce(a.code, '')) LIKE :prefix ESCAPE '\\'
@@ -248,7 +248,7 @@ public class GlobalSearch {
 
     private List<LocationHit> locations(Map<String, Object> p, Scope s) {
         String sql = """
-                SELECT l.id, l.name, l.type, l.branch_id, b.name
+                SELECT l.id, l.name, l.type, l.branch_id, b.name AS branch_name
                 FROM location l JOIN branch b ON b.id = l.branch_id
                 WHERE l.organisation_id = :org AND l.deleted_at IS NULL AND lower(l.name) LIKE :like ESCAPE '\\'
                   %s

@@ -876,22 +876,37 @@ public class WorkOrderService {
 
     /**
      * {@code GET /maintenance/assignees?branchId=&sector=}: who may carry out work at a branch (and of a sector), for a
-     * plan's default assignee. 404 {@code BRANCH_NOT_FOUND}, {@code SECTOR_NOT_FOUND} out of reach.
+     * plan's default assignee; with no branch, at every branch the caller reaches. 404 {@code BRANCH_NOT_FOUND},
+     * {@code SECTOR_NOT_FOUND} out of reach.
      */
     public List<Assignee> assignees(UUID branchId, String sector) {
-        if (branchId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch.", "BRANCH_REQUIRED");
-        try {
-            branches.getReachable(branchId);
-        } catch (ApiError e) {
-            throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+        List<UUID> at;
+        if (branchId != null) {
+            try {
+                branches.getReachable(branchId);
+            } catch (ApiError e) {
+                throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+            }
+            at = List.of(branchId);
+        } else {
+            // no branch: everyone who works at a branch the caller reaches
+            BranchScope scope = access.scope();
+            at = scope.all()
+                    ? cs.sql("SELECT id FROM branch WHERE organisation_id = :org AND deleted_at IS NULL")
+                    .param("org", CurrentUser.organisationId()).list(r -> (UUID) r.get(0))
+                    : branches.reachableIds(scope);
         }
         String code = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(Locale.ROOT);
         if (code != null) access.requireSector(code);
-        return eligible(CurrentUser.organisationId(), branchId, code);
+        return eligible(CurrentUser.organisationId(), at, code);
     }
 
     private List<Assignee> eligible(UUID org, UUID branchId, String sector) {
-        return access.recipients(org, "WORK_ORDER_EXECUTE", List.of(branchId), sector == null ? List.of() : List.of(sector), List.of())
+        return eligible(org, List.of(branchId), sector);
+    }
+
+    private List<Assignee> eligible(UUID org, List<UUID> branchIds, String sector) {
+        return access.recipients(org, "WORK_ORDER_EXECUTE", branchIds, sector == null ? List.of() : List.of(sector), List.of())
                 .stream().map(r -> new Assignee(r.membershipId(), r.fullName(), r.email()))
                 .sorted(Comparator.comparing((Assignee a) -> Objects.toString(a.fullName(), a.email()), String.CASE_INSENSITIVE_ORDER))
                 .toList();
