@@ -237,6 +237,34 @@ public final class SyncRules {
         }
     }
 
+    // ---- a transfer's receipt sent again
+
+    /** A line of a receipt: the item by id or by the sender's code or tag, and the outcome sent. */
+    public record Line(UUID itemId, String code, String outcome) {
+    }
+
+    /** An item of the transfer: its id, the sender's code and tag as printed, and its status now. */
+    public record Held(UUID id, String code, String tagCode, String status) {
+    }
+
+    /** Whether every line's item already holds the outcome the line sends (the receipt got through before). */
+    public static boolean allReceived(List<Line> lines, List<Held> items) {
+        if (lines.isEmpty()) return false;
+        for (Line l : lines) {
+            Held match = null;
+            for (Held i : items) {
+                if (l.itemId() != null ? l.itemId().equals(i.id())
+                        : l.code() != null && (l.code().trim().equalsIgnoreCase(String.valueOf(i.code()))
+                        || l.code().trim().equalsIgnoreCase(String.valueOf(i.tagCode())))) {
+                    match = i;
+                    break;
+                }
+            }
+            if (match == null || !l.outcome().equals(match.status())) return false;
+        }
+        return true;
+    }
+
     // ---- codes from a device's block
 
     /**

@@ -12,6 +12,9 @@ import com.pointregister.stocktake.application.StocktakeService;
 import com.pointregister.stocktake.domain.StocktakeScan;
 import com.pointregister.sync.domain.Device;
 import com.pointregister.sync.domain.SyncConflict;
+import com.pointregister.transfer.application.TransferHandoverService;
+import com.pointregister.transfer.application.TransferReceiving;
+import com.pointregister.transfer.application.TransferService;
 import com.pointregister.utils.AppTime;
 import com.pointregister.utils.CurrentUser;
 import com.pointregister.utils.DeviceContext;
@@ -84,11 +87,18 @@ public class SyncPushService {
     private final ConditionService condition;
     private final StocktakeService stocktakes;
     private final MovementService movements;
+    private final TransferService transfers;
+    private final TransferHandoverService handover;
+    private final TransferReceiving receiving;
     private final TransactionTemplate tx;
 
     public SyncPushService(CrudService cs, AccessService access, DeviceService devices, AssetService assets, EvidenceService evidence,
                            ConditionService condition, StocktakeService stocktakes, MovementService movements,
+                           TransferService transfers, TransferHandoverService handover, TransferReceiving receiving,
                            PlatformTransactionManager tm) {
+        this.receiving = receiving;
+        this.transfers = transfers;
+        this.handover = handover;
         this.cs = cs;
         this.access = access;
         this.devices = devices;
@@ -129,6 +139,10 @@ public class SyncPushService {
                     "rejected", null, "IDEMPOTENCY_KEY_INVALID", "Each action needs an idempotency key of 8 to 128 letters, digits or . _ : -",
                     List.of(), null);
         }
+        // the receipt of a transfer runs in transactions of its own (receipt and completion across both organisations)
+        if (Type.TRANSFER_RECEIVE_SCAN.name().equalsIgnoreCase(a.type() == null ? "" : a.type().trim())) {
+            return receiveTransfer(deviceId, a);
+        }
         try {
             return tx.execute(s -> apply(deviceId, a));
         } catch (ApiError e) {
@@ -139,13 +153,22 @@ public class SyncPushService {
         }
     }
 
-    private ActionResult apply(UUID deviceId, Action a) {
-        Type type = type(a.type());
-        // claim the key: a second push of it waits here until the first commits or rolls back
+    /**
+     * What claiming a key found: the earlier result when it was applied, or an earlier try still pending ({@code since}:
+     * when it was claimed) — running now, or cut short.
+     */
+    private record Claim(ActionResult duplicate, boolean pending, OffsetDateTime since) {
+    }
+
+    /**
+     * Claims the action's key, as {@code result} ({@code error} with it); a second push of the key waits here until the
+     * first commits or rolls back. A key already applied answers its earlier result as a duplicate.
+     */
+    private Claim claim(UUID deviceId, Action a, Type type, String result, String error) {
         int claimed = cs.sql("""
                         INSERT INTO sync_action (id, organisation_id, device_id, membership_id, idempotency_key, action_type, entity_id,
-                                                 occurred_at, result, created_at, created_by)
-                        VALUES (:id, :org, :device, :member, :key, :type, :entity, :occurred, 'APPLIED', now(), :by)
+                                                 occurred_at, result, error_code, created_at, created_by)
+                        VALUES (:id, :org, :device, :member, :key, :type, :entity, :occurred, :result, :error, now(), :by)
                         ON CONFLICT (device_id, idempotency_key) DO NOTHING""")
                 .param("id", JavaUtils.genId())
                 .param("org", CurrentUser.organisationId())
@@ -155,23 +178,47 @@ public class SyncPushService {
                 .param("type", type.name())
                 .param("entity", a.entityId())
                 .param("occurred", a.occurredAt())
+                .param("result", result)
+                .param("error", error)
                 .param("by", Auditor.current())
                 .update();
-        if (claimed == 0) {
-            var before = cs.sql("SELECT result, new_version FROM sync_action WHERE device_id = :device AND idempotency_key = :key FOR UPDATE")
-                    .param("device", deviceId)
-                    .param("key", a.idempotencyKey())
-                    .first(r -> new Object[]{r.getString("result"), r.getLong("new_version")});
-            if (before.isPresent() && !"REJECTED".equals(before.get()[0])) {
-                return new ActionResult(a.idempotencyKey(), type.name(), a.entityId(), "duplicate", (Long) before.get()[1], null,
-                        "Already applied.", List.of(), null);
-            }
+        if (claimed == 1) return new Claim(null, false, null);
+        var before = cs.sql("SELECT result, new_version, error_code, COALESCE(updated_at, created_at) AS since FROM sync_action "
+                        + "WHERE device_id = :device AND idempotency_key = :key FOR UPDATE")
+                .param("device", deviceId)
+                .param("key", a.idempotencyKey())
+                .first(r -> new Object[]{r.getString("result"), r.getLong("new_version"), r.getString("error_code"),
+                        r.getOffsetDateTime("since")});
+        if (before.isPresent() && !"REJECTED".equals(before.get()[0])) {
+            return new Claim(new ActionResult(a.idempotencyKey(), type.name(), a.entityId(), "duplicate", (Long) before.get()[1], null,
+                    "Already applied.", List.of(), null), false, null);
         }
+        boolean pending = before.isPresent() && PENDING.equals(before.get()[2]);
+        return new Claim(null, pending, pending ? (OffsetDateTime) before.get()[3] : null);
+    }
+
+    /** How long a claimed receipt counts as still running; after it, a try was cut short and may be tried again. */
+    static final java.time.Duration RECEIPT_RUNNING = java.time.Duration.ofMinutes(5);
+
+    /** The error code of a receipt claimed but not yet answered (the device's connection may drop meanwhile). */
+    static final String PENDING = "PENDING";
+
+    private ActionResult apply(UUID deviceId, Action a) {
+        Type type = type(a.type());
+        Claim claim = claim(deviceId, a, type, "APPLIED", null);
+        if (claim.duplicate() != null) return claim.duplicate();
         OffsetDateTime occurred = SyncRules.occurredAt(a.occurredAt(), AppTime.now());
         Gps gps = a.gps() == null ? new Gps(null, null, null) : a.gps();
-        DeviceContext context = new DeviceContext(deviceId, a.idempotencyKey(), occurred, gps.lat(), gps.lng(), gps.accuracy());
+        DeviceContext context = new DeviceContext(CurrentUser.organisationId(), deviceId, a.idempotencyKey(), occurred, gps.lat(),
+                gps.lng(), gps.accuracy());
         Device device = devices.own(deviceId);
         Outcome o = context.run(() -> handle(device, type, a, occurred, gps));
+        recordDone(deviceId, a, o, occurred);
+        return new ActionResult(a.idempotencyKey(), type.name(), a.entityId(), o.result(), o.version(), null, null,
+                o.conflictIds(), o.data());
+    }
+
+    private void recordDone(UUID deviceId, Action a, Outcome o, OffsetDateTime occurred) {
         cs.sql("""
                         UPDATE sync_action SET result = :result, occurred_at = :occurred, new_version = :version, error_code = NULL,
                                message = NULL, held = false, payload = NULL, entity_id = :entity, updated_at = now(), updated_by = :by,
@@ -185,8 +232,97 @@ public class SyncPushService {
                 .param("device", deviceId)
                 .param("key", a.idempotencyKey())
                 .update();
-        return new ActionResult(a.idempotencyKey(), type.name(), a.entityId(), o.result(), o.version(), null, null,
-                o.conflictIds(), o.data());
+    }
+
+    /**
+     * {@code TRANSFER_RECEIVE_SCAN}: the receiver's scan in. The transfer's receipt runs in transactions of its own (its
+     * completion crosses both organisations), so the key is claimed first and committed as pending, the receipt runs
+     * outside any transaction of this push, and the result is recorded after.
+     * <ul>
+     *   <li>The same key pushed again while its receipt runs answers rejected {@code ACTION_IN_PROGRESS} (try again).</li>
+     *   <li>A try cut short (pending longer than {@link #RECEIPT_RUNNING}) is checked against the transfer: when every line
+     *   already holds the outcome sent (or the transfer is complete), the receipt got through and answers {@code duplicate};
+     *   otherwise it runs again.</li>
+     * </ul>
+     */
+    private ActionResult receiveTransfer(UUID deviceId, Action a) {
+        Claim claim;
+        try {
+            claim = tx.execute(s -> {
+                Claim c = claim(deviceId, a, Type.TRANSFER_RECEIVE_SCAN, "REJECTED", PENDING);
+                if (c.pending() && c.since() != null && c.since().isBefore(AppTime.now().minus(RECEIPT_RUNNING))) {
+                    // taking over a try that was cut short: running again from now
+                    cs.sql("UPDATE sync_action SET updated_at = now() WHERE device_id = :device AND idempotency_key = :key")
+                            .param("device", deviceId)
+                            .param("key", a.idempotencyKey())
+                            .update();
+                }
+                return c;
+            });
+        } catch (RuntimeException e) {
+            log.error("Sync action {} {} failed", a.type(), a.idempotencyKey(), e);
+            return rejected(deviceId, a, "ACTION_FAILED", "This action could not be applied. Try again later.", null);
+        }
+        if (claim.duplicate() != null) return claim.duplicate();
+        if (claim.pending() && claim.since() != null && !claim.since().isBefore(AppTime.now().minus(RECEIPT_RUNNING))) {
+            // not recorded: the try still running records its own result
+            return new ActionResult(a.idempotencyKey(), a.type(), a.entityId(), "rejected", null, "ACTION_IN_PROGRESS",
+                    "This scan is still being applied. Send it again shortly.", List.of(), null);
+        }
+        OffsetDateTime occurred;
+        try {
+            occurred = SyncRules.occurredAt(a.occurredAt(), AppTime.now());
+        } catch (ApiError e) {
+            return rejected(deviceId, a, e.getDetails(), e.getMessage(), e.getData());
+        }
+        try {
+            require("TRANSFER_RECEIVE");
+            UUID id = entity(a);
+            Gps gps = a.gps() == null ? new Gps(null, null, null) : a.gps();
+            tx.execute(s -> devices.own(deviceId));
+            ObjectNode data = object(a.data());
+            data.put("version", transfers.get(id).version());
+            if (!data.has("latitude") && gps.lat() != null) data.put("latitude", gps.lat());
+            if (!data.has("longitude") && gps.lng() != null) data.put("longitude", gps.lng());
+            TransferHandoverService.Receipt receipt = read(data, TransferHandoverService.Receipt.class);
+            if (claim.pending() && alreadyReceived(id, receipt)) {
+                tx.executeWithoutResult(s -> recordDone(deviceId, a, Outcome.applied(null, null), occurred));
+                return new ActionResult(a.idempotencyKey(), a.type(), a.entityId(), "duplicate", null, null, "Already applied.",
+                        List.of(), null);
+            }
+            DeviceContext context = new DeviceContext(CurrentUser.organisationId(), deviceId, a.idempotencyKey(), occurred, gps.lat(),
+                    gps.lng(), gps.accuracy());
+            TransferService.TransferView v = context.run(() -> handover.receive(id, receipt));
+            Outcome o = Outcome.applied(v.version(), Map.of("status", v.status().name()));
+            tx.executeWithoutResult(s -> recordDone(deviceId, a, o, occurred));
+            return new ActionResult(a.idempotencyKey(), a.type(), a.entityId(), "applied", v.version(), null, null, List.of(), o.data());
+        } catch (ApiError e) {
+            return rejected(deviceId, a, e.getDetails(), e.getMessage(), e.getData());
+        } catch (RuntimeException e) {
+            log.error("Sync action {} {} failed", a.type(), a.idempotencyKey(), e);
+            return rejected(deviceId, a, "ACTION_FAILED", "This action could not be applied. Try again later.", null);
+        }
+    }
+
+    /**
+     * Whether the transfer already holds this receipt: complete, or every line's item (by id, or by the sender's code or
+     * tag as printed) with the outcome the line sends. A line of an item not found, or with another outcome, means the
+     * receipt did not get through.
+     */
+    private boolean alreadyReceived(UUID transferId, TransferHandoverService.Receipt receipt) {
+        TransferReceiving.Preview preview = receiving.preview(transferId);
+        if (preview.transfer().status() == com.pointregister.transfer.domain.OrgTransfer.Status.COMPLETED) return true;
+        List<TransferHandoverService.ReceiptLine> lines = receipt.items() == null ? List.of() : receipt.items();
+        if (lines.isEmpty()) return false;
+        return SyncRules.allReceived(lines.stream().map(l -> new SyncRules.Line(l.itemId(), l.code(),
+                        (l.outcome() == null ? TransferHandoverService.Outcome.RECEIVED : l.outcome()).name())).toList(),
+                preview.items().stream().map(i -> new SyncRules.Held(i.id(), text(i.snapshot(), "externalCode"),
+                        text(i.snapshot(), "externalTagCode"), i.status() == null ? null : i.status().name())).toList());
+    }
+
+    private static String text(JsonNode node, String field) {
+        JsonNode v = node == null ? null : node.get(field);
+        return v == null || v.isNull() ? null : v.asString();
     }
 
     /** Records a rejected action (kept for review when its typed code is in use), in a transaction of its own. */
@@ -234,8 +370,9 @@ public class SyncPushService {
             case MOVEMENT_DISPATCH_SCAN -> dispatch(a, gps);
             case MOVEMENT_RECEIVE_SCAN -> receive(a, gps);
             case CONDITION_REPORT -> report(a);
-            case TRANSFER_DISPATCH_SCAN, TRANSFER_RECEIVE_SCAN -> throw new ApiError(HttpStatus.NOT_IMPLEMENTED,
-                    "Transfers between organisations cannot be scanned from a device yet.", "TRANSFERS_NOT_AVAILABLE");
+            case TRANSFER_DISPATCH_SCAN -> dispatchTransfer(a, gps);
+            // handled before any transaction of this push (see receiveTransfer)
+            case TRANSFER_RECEIVE_SCAN -> throw new IllegalStateException("TRANSFER_RECEIVE_SCAN runs on its own");
         };
     }
 
@@ -366,6 +503,21 @@ public class SyncPushService {
         if (!data.has("longitude") && gps.lng() != null) data.put("longitude", gps.lng());
         MovementService.MovementView v = movements.dispatch(id, read(data, MovementService.Dispatch.class));
         return Outcome.applied(v.movement().version(), Map.of("status", v.movement().status().name()));
+    }
+
+    /**
+     * {@code TRANSFER_DISPATCH_SCAN}: the sender's scan out of a transfer, every item at once, at the transfer's current
+     * version (scans never conflict).
+     */
+    private Outcome dispatchTransfer(Action a, Gps gps) {
+        require("TRANSFER_DISPATCH");
+        UUID id = entity(a);
+        ObjectNode data = object(a.data());
+        data.put("version", transfers.get(id).version());
+        if (!data.has("latitude") && gps.lat() != null) data.put("latitude", gps.lat());
+        if (!data.has("longitude") && gps.lng() != null) data.put("longitude", gps.lng());
+        TransferService.TransferView v = handover.dispatch(id, read(data, TransferHandoverService.Dispatch.class));
+        return Outcome.applied(v.version(), Map.of("status", v.status().name()));
     }
 
     /** The scan in of a movement, as {@link #dispatch}. */

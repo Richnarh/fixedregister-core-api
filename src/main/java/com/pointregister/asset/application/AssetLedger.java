@@ -247,7 +247,8 @@ public class AssetLedger {
         boolean support = RequestContext.find().map(RequestContext::isSupport).orElse(false);
         boolean signedIn = RequestContext.find().isPresent();
         OffsetDateTime now = AppTime.now();
-        DeviceContext device = DeviceContext.current().orElse(null);
+        // the device and its position, on the device's own organisation's events only
+        DeviceContext device = DeviceContext.current().filter(d -> d.recordedBy(a.getOrganisationId())).orElse(null);
         Map<String, Object> stored = new LinkedHashMap<>(data);
         if (device != null) stored.put("device", device.describe());
         UUID id = JavaUtils.genId();

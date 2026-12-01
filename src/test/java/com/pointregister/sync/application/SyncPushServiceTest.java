@@ -39,8 +39,13 @@ class SyncPushServiceTest {
     AccessService access = mock(AccessService.class);
     DeviceService devices = mock(DeviceService.class);
     AssetService assets = mock(AssetService.class);
+    com.pointregister.transfer.application.TransferService transfers = mock(com.pointregister.transfer.application.TransferService.class);
+    com.pointregister.transfer.application.TransferHandoverService handover =
+            mock(com.pointregister.transfer.application.TransferHandoverService.class);
+    com.pointregister.transfer.application.TransferReceiving receiving = mock(com.pointregister.transfer.application.TransferReceiving.class);
     SyncPushService service = new SyncPushService(cs, access, devices, assets, mock(EvidenceService.class),
-            mock(ConditionService.class), mock(StocktakeService.class), mock(MovementService.class), mock(PlatformTransactionManager.class));
+            mock(ConditionService.class), mock(StocktakeService.class), mock(MovementService.class), transfers, handover, receiving,
+            mock(PlatformTransactionManager.class));
     UUID deviceId = UUID.randomUUID();
     Device device = new Device();
 
@@ -84,10 +89,148 @@ class SyncPushServiceTest {
                 action("TRANSFER_DISPATCH_SCAN", "key-00000003", UUID.randomUUID(), "{}"),
                 action("ASSET_CREATE", "key-00000004", UUID.randomUUID(), "{}"))), "1.0.0");
         assertThat(result.results()).extracting(SyncPushService.ActionResult::errorCode)
-                .containsExactly("IDEMPOTENCY_KEY_INVALID", "ACTION_TYPE_INVALID", "TRANSFERS_NOT_AVAILABLE", "FORBIDDEN");
+                .containsExactly("IDEMPOTENCY_KEY_INVALID", "ACTION_TYPE_INVALID", "FORBIDDEN", "FORBIDDEN");
         assertThat(result.results()).extracting(SyncPushService.ActionResult::result).containsOnly("rejected");
         assertThat(result.counts()).containsEntry("rejected", 4L);
         verify(devices, atLeastOnce()).seen(device, "1.0.0");
+    }
+
+    // ---- transfers between organisations
+
+    com.pointregister.transfer.application.TransferService.TransferView transferAt(long version, String status) {
+        var v = mock(com.pointregister.transfer.application.TransferService.TransferView.class);
+        when(v.version()).thenReturn(version);
+        when(v.status()).thenReturn(com.pointregister.transfer.domain.OrgTransfer.Status.valueOf(status));
+        return v;
+    }
+
+    @Test
+    void aTransferIsScannedOutAtItsCurrentVersion() {
+        when(access.can("TRANSFER_DISPATCH")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var current = transferAt(3, "ACCEPTED");
+        when(transfers.get(id)).thenReturn(current);
+        var after = transferAt(4, "IN_TRANSIT");
+        when(handover.dispatch(eq(id), any())).thenReturn(after);
+        var a = new SyncPushService.Action("TRANSFER_DISPATCH_SCAN", "key-00000020", id, null,
+                JSON.readTree("{\"items\": [{\"code\": \"DESK-00001\", \"condition\": \"GOOD\"}]}"), OffsetDateTime.now(),
+                new SyncPushService.Gps(5.6, -0.2, 8.0));
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(a)), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("applied");
+        assertThat(r.version()).isEqualTo(4L);
+        verify(handover).dispatch(eq(id), argThat(d -> d.version() == 3L && d.items().size() == 1
+                && "DESK-00001".equals(d.items().getFirst().code()) && d.latitude() == 5.6 && d.longitude() == -0.2));
+    }
+
+    @Test
+    void aTransferIsScannedInOutsideThePushsTransaction() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var current = transferAt(7, "IN_TRANSIT");
+        when(transfers.get(id)).thenReturn(current);
+        var after = transferAt(8, "COMPLETED");
+        when(handover.receive(eq(id), any())).thenReturn(after);
+        var a = action("TRANSFER_RECEIVE_SCAN", "key-00000021", id, "{\"items\": [{\"code\": \"DESK-00001\", \"outcome\": \"RECEIVED\"}]}");
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(a)), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("applied");
+        assertThat(r.version()).isEqualTo(8L);
+        verify(handover).receive(eq(id), argThat(rc -> rc.version() == 7L && rc.items().getFirst().outcome()
+                == com.pointregister.transfer.application.TransferHandoverService.Outcome.RECEIVED));
+        // the key is claimed as pending first, in its own transaction
+        verify(sql).param("error", SyncPushService.PENDING);
+    }
+
+    /** The receiver's preview of a transfer whose one item (sender's code DESK-00001) is now {@code status}. */
+    void itemNow(UUID id, String transferStatus, String status) {
+        var item = new com.pointregister.transfer.application.TransferReceiving.PreviewItem(UUID.randomUUID(),
+                JSON.readTree("{\"externalCode\": \"DESK-00001\"}"), null,
+                com.pointregister.transfer.domain.OrgTransferItem.Status.valueOf(status), null, null, null, null, null, null, false,
+                null, null, List.of());
+        var preview = new com.pointregister.transfer.application.TransferReceiving.Preview(transferAt(9, transferStatus), List.of(item));
+        when(receiving.preview(id)).thenReturn(preview);
+    }
+
+    void pendingSince(OffsetDateTime since) {
+        when(sql.update()).thenReturn(0, 1);
+        when(sql.first(any())).thenReturn(Optional.of(new Object[]{"REJECTED", null, SyncPushService.PENDING, since}));
+    }
+
+    @Test
+    void aReceiptWhoseAnswerWasLostIsADuplicate() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var view = transferAt(9, "IN_TRANSIT");
+        when(transfers.get(id)).thenReturn(view);
+        // claimed long ago and never answered: the earlier try was cut short, but its receipt is on the transfer
+        pendingSince(OffsetDateTime.now().minusMinutes(30));
+        itemNow(id, "IN_TRANSIT", "RECEIVED");
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(action("TRANSFER_RECEIVE_SCAN", "key-00000022", id,
+                "{\"items\": [{\"code\": \"desk-00001\"}]}"))), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("duplicate");
+        verify(handover, never()).receive(any(), any());
+    }
+
+    @Test
+    void aReceiptCutShortBeforeItGotThroughRunsAgain() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var view = transferAt(9, "IN_TRANSIT");
+        when(transfers.get(id)).thenReturn(view);
+        pendingSince(OffsetDateTime.now().minusMinutes(30));
+        // the item was reported short elsewhere, not received as this line says: the receipt did not get through
+        itemNow(id, "IN_TRANSIT", "SHORT");
+        when(handover.receive(eq(id), any())).thenThrow(new ApiError(org.springframework.http.HttpStatus.CONFLICT, "Already.",
+                "ITEM_ALREADY_RECEIVED"));
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(action("TRANSFER_RECEIVE_SCAN", "key-00000024", id,
+                "{\"items\": [{\"code\": \"DESK-00001\"}]}"))), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("rejected");
+        assertThat(r.errorCode()).isEqualTo("ITEM_ALREADY_RECEIVED");
+    }
+
+    @Test
+    void aCompletedTransferMeansTheLastBatchGotThrough() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var view = transferAt(10, "COMPLETED");
+        when(transfers.get(id)).thenReturn(view);
+        pendingSince(OffsetDateTime.now().minusMinutes(30));
+        itemNow(id, "COMPLETED", "RECEIVED");
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(action("TRANSFER_RECEIVE_SCAN", "key-00000025", id,
+                "{\"items\": [{\"code\": \"DESK-00001\"}]}"))), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("duplicate");
+    }
+
+    @Test
+    void theSameReceiptSentWhileItRunsIsToldToWait() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        pendingSince(OffsetDateTime.now().minusSeconds(20));
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(action("TRANSFER_RECEIVE_SCAN", "key-00000026", id,
+                "{\"items\": [{\"code\": \"DESK-00001\"}]}"))), "1.0.0").results().getFirst();
+        assertThat(r.errorCode()).isEqualTo("ACTION_IN_PROGRESS");
+        verify(handover, never()).receive(any(), any());
+    }
+
+    @Test
+    void theDeviceIsRecordedOnlyByItsOwnOrganisation() {
+        UUID mine = UUID.randomUUID();
+        var c = new com.pointregister.utils.DeviceContext(mine, UUID.randomUUID(), "key-1", OffsetDateTime.now(), 5.6, -0.2, null);
+        assertThat(c.recordedBy(mine)).isTrue();
+        assertThat(c.recordedBy(UUID.randomUUID())).isFalse();
+    }
+
+    @Test
+    void aReceiptAlreadyMadeUnderAnotherKeyIsStillRejected() {
+        when(access.can("TRANSFER_RECEIVE")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        var current = transferAt(8, "IN_TRANSIT");
+        when(transfers.get(id)).thenReturn(current);
+        when(handover.receive(eq(id), any())).thenThrow(new ApiError(org.springframework.http.HttpStatus.CONFLICT, "Already.",
+                "ITEM_ALREADY_RECEIVED"));
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(action("TRANSFER_RECEIVE_SCAN", "key-00000023", id,
+                "{\"items\": [{\"code\": \"DESK-00001\"}]}"))), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("rejected");
+        assertThat(r.errorCode()).isEqualTo("ITEM_ALREADY_RECEIVED");
     }
 
     @Test

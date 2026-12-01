@@ -9,11 +9,12 @@ import java.util.function.Supplier;
 
 /**
  * The offline action being applied by {@code /sync/push}: which device sent it, when it happened on the device and
- * where. The asset ledger stores them in the event's data ({@code device}); the event's own time stays the server's.
+ * where. The asset ledger stores them in the event's data ({@code device}), on events of the device's own organisation
+ * only (a transfer's completion also writes the other organisation's ledger); the event's own time stays the server's.
  * Bound for the duration of one action only.
  */
-public record DeviceContext(UUID deviceId, String actionKey, OffsetDateTime occurredAt, Double latitude, Double longitude,
-                            Double accuracy) {
+public record DeviceContext(UUID organisationId, UUID deviceId, String actionKey, OffsetDateTime occurredAt, Double latitude,
+                            Double longitude, Double accuracy) {
     private static final ThreadLocal<DeviceContext> CURRENT = new ThreadLocal<>();
 
     public static Optional<DeviceContext> current() {
@@ -30,6 +31,11 @@ public record DeviceContext(UUID deviceId, String actionKey, OffsetDateTime occu
             if (previous == null) CURRENT.remove();
             else CURRENT.set(previous);
         }
+    }
+
+    /** Whether events of this organisation record the device (its own organisation only). */
+    public boolean recordedBy(UUID organisation) {
+        return organisationId != null && organisationId.equals(organisation);
     }
 
     /** What an event records of the device: its id, the action's key and the position when known. */

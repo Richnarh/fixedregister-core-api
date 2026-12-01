@@ -68,7 +68,8 @@ of this work (the owner UI was not asked to build them yet).
 | `STOCKTAKE_SCAN` | Done. `entityId` = the stock-take; `data { code \| assetId, locationId, method }` |
 | `MOVEMENT_DISPATCH_SCAN`, `MOVEMENT_RECEIVE_SCAN` | Done. `entityId` = the movement; `data` = the web's dispatch / receipt, at the movement's current version; gps fills latitude and longitude |
 | `CONDITION_REPORT` | Done. `data { condition, status, note }`, or `{ damage: { ...the web's damage report } }` |
-| `TRANSFER_DISPATCH_SCAN`, `TRANSFER_RECEIVE_SCAN` | **Blocked on Part A**: the transfer hand-over (scan out, in transit, scan in) is not built (`TransferHandover` has no implementation). Until it is, rejected `TRANSFERS_NOT_AVAILABLE` |
+| `TRANSFER_DISPATCH_SCAN` | Done. `entityId` = the transfer; `data` = the web's dispatch (`items: [{ itemId \| code, condition, note }]`, carrier, waybill ...), at the transfer's current version; gps fills latitude and longitude. Part A's `TransferHandoverService.dispatch` |
+| `TRANSFER_RECEIVE_SCAN` | Done. `entityId` = the transfer; `data { items: [{ itemId \| code, outcome: RECEIVED \| SHORT \| REFUSED, condition, note }] }`, in batches; the last line completes the transfer. The receipt runs in transactions of its own (`TransferHandoverService.receive`), so the key is claimed first as pending and the result recorded after. The same key sent while its receipt runs answers `ACTION_IN_PROGRESS` (try again); a try cut short is checked against the transfer (every line already holding its outcome, or the transfer complete: `duplicate`; otherwise it runs again) |
 
 Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVersion`, `data`, `occurredAt`, `gps`.
 
@@ -76,9 +77,10 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
 
 - Done: same rules as the web: every action goes through the web's application services, after the web's permission
   for it (`ASSET_CREATE`, `ASSET_EDIT`, `STOCKTAKE_COUNT`/`MANAGE`, `MOVEMENT_DISPATCH`, `MOVEMENT_RECEIVE`,
-  `CONDITION_REPORT`). Each action runs in its own transaction; one failing does not stop the others.
+  `CONDITION_REPORT`, `TRANSFER_DISPATCH`, `TRANSFER_RECEIVE`). Each action runs in its own transaction; one failing does not stop the others.
 - Done: time. `occurredAt` is stored with the event as well as the server time: in the event's data
-  (`device.occurredAt`, with the device, action key and gps; `DeviceContext`) and on `sync_action`. The event's own
+  (`device.occurredAt`, with the device, action key and gps; `DeviceContext`) and on `sync_action`. Only events of the
+  device's own organisation record it: a transfer's completion also writes the other organisation's ledger. The event's own
   `occurred_at` stays the server time, because "as at" inventory replays events by it. More than 24 hours ahead:
   rejected `OCCURRED_AT_IN_FUTURE`.
 - Done: conflicts. Creates and scans never conflict. An edit whose fields did not change on the server since
@@ -136,6 +138,9 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
 - Done: a review of the V45 round; fixed: clearing the minimum version (platform role DELETE), a reset whose answer
   was lost is sent again until the device asks from the start, the review flag decided under the asset's row lock,
   per-side indexes for the transfer feed.
+- Done: a review of the transfer scans; fixed: the receiver's device no longer recorded on the sender's events, a lost
+  answer decided from the transfer's state (the completing batch included), the same key sent twice at once answers
+  `ACTION_IN_PROGRESS`, the device time checked on every path.
 - Done (unit): `DeviceSessionTest` (the `sid` claim, the device following its session, revoking ends it, the filter
   refuses a revoked session without the header, 426 for an old app), `SyncRulesTest` (cursors, app versions, device times, offline edits, scope changes, block codes) and
   `SyncPushServiceTest` (results per action and in order, duplicates, held codes, bad data). `ModuleBoundaryTest`
