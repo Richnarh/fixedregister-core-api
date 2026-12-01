@@ -119,7 +119,7 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   the demo is built, so the asset flow report from yesterday to today shows 61 additions, the three exits (donated,
   scrapped, lost) and a closing of 58, balanced.
 
-### Added since: more of everything, maintenance, the books, transfers
+### Added since: more of everything, maintenance, the books, notifications, transfers
 
 - **More branches and people:** Accra East Division (with Madina Office and Spintex Warehouse below it), Cape Coast
   Campus, Ho Clinic, Tamale Office, Sunyani Depot, Koforidua Site Office and Kumasi North Campus, each with rooms;
@@ -144,6 +144,16 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   partial reversal, a change of useful life and a revaluation of a pickup; disposals executed (a sale), waiting for
   Finance (a pickup at auction), approved (a donation), a draft and a rejected one; the GRA pools' last year computed;
   the first month's journal exported.
+- **Notifications and reminders:** the organisation's sender name and sign-off; the date fields tracked (warranty
+  ends, next calibration, and any expiry, renewal, insurance or licence date), so the Renewals page lists the dates
+  of the coming 90 days and the overdue ones; reminder rules for warranties (90, 30, 7 and 0 days before, texts to
+  custodians, Admins told after 14 days overdue), for calibrations (technicians, Admins after 7 days) and for every
+  other kind; today's reminders sent as the 06:00 job does, so the bell has something to show; a depreciation run
+  waiting for review (`finance@`) and a posted period (`owner@`, `finance@`), three of the owner's notices already
+  read; and a delivery log (Settings › Notifications) with delivered and failed emails, texts sent and delivered with
+  their cost, one fallen back to email and one failed. The log's rows are records only: their addresses are made up
+  and nothing is sent for them. The approvals waiting on the disposals, the maintenance notices and the overdue
+  check-outs above also show in the bell.
 - **Transfers between organisations:** both organisations verified and in the directory. Harbourline
   (`owner@harbourline.test`, `admin@`, `manager@`, `finance@`, `port.officer@`; the same password) has two port
   offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in
@@ -155,7 +165,7 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 `DEMO_LOAD_BRANCHES` branches in divisions and sub-branches, rooms in every branch, `DEMO_LOAD_MEMBERS` members
 (admin, managers, finance, auditor, field officers for one to three branches, technicians, viewers limited to a
 sector), `DEMO_LOAD_ASSETS` assets with the same activity as above, maintenance plans and work, three posted months
-of depreciation and some disposals. Sign in as `owner@load1.test`, `owner@load2.test` ... with the demo password.
+of depreciation, some disposals, tracked dates with reminder rules and today's reminders. Sign in as `owner@load1.test`, `owner@load2.test` ... with the demo password.
 Building them takes several minutes on the first start; the log counts the assets as they go in. Set
 `DEMO_LOAD_ORGS=0` for none, or smaller numbers for a quicker first start.
 

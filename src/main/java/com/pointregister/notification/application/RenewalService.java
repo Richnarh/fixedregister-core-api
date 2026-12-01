@@ -105,16 +105,21 @@ public class RenewalService {
         int made = 0;
         for (UUID org : orgs == null ? List.<UUID>of() : orgs) {
             try {
-                Integer n = SystemContext.run(() -> tx.execute(s -> {
-                    TenantSession.bind(cs.getEm(), org, null);
-                    tracked.sync(org);
-                    return tracked.remind(org, today);
-                }));
-                made += n == null ? 0 : n;
+                made += remindNow(org, today);
             } catch (RuntimeException e) {
                 log.warn("Reminders failed for an organisation: {}", e.getClass().getSimpleName());
             }
         }
         return made;
+    }
+
+    /** Refreshes the organisation's tracked dates and sends the reminders due {@code today}, as the nightly job does; the notifications made. */
+    public int remindNow(UUID org, LocalDate today) {
+        Integer n = SystemContext.run(() -> tx.execute(s -> {
+            TenantSession.bind(cs.getEm(), org, null);
+            tracked.sync(org);
+            return tracked.remind(org, today);
+        }));
+        return n == null ? 0 : n;
     }
 }

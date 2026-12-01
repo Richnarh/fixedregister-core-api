@@ -99,6 +99,7 @@ class DemoSeeder {
     private final DemoMaintenance maintenance;
     private final DemoFinance finance;
     private final DemoTransfers transfers;
+    private final DemoNotifications notifications;
     private final SectorService sectors;
     private final CategoryAdminService categoryAdmin;
     private final BranchService branches;
@@ -116,7 +117,7 @@ class DemoSeeder {
     private DemoContext d;
 
     DemoSeeder(org.springframework.core.env.Environment environment, DemoOrganisations orgs, DemoVolume volume,
-               DemoMaintenance maintenance, DemoFinance finance, DemoTransfers transfers, SectorService sectors,
+               DemoMaintenance maintenance, DemoFinance finance, DemoTransfers transfers, DemoNotifications notifications, SectorService sectors,
                CategoryAdminService categoryAdmin, BranchService branches, LocationService locations, AssetService assets,
                CustodyService custody, ConditionService condition, ExitService exits, EvidenceService evidence,
                ApprovalService approvals, ThirdPartyService thirdParties, MovementService movements, StocktakeService stocktakes) {
@@ -126,6 +127,7 @@ class DemoSeeder {
         this.maintenance = maintenance;
         this.finance = finance;
         this.transfers = transfers;
+        this.notifications = notifications;
         this.sectors = sectors;
         this.categoryAdmin = categoryAdmin;
         this.branches = branches;
@@ -167,6 +169,7 @@ class DemoSeeder {
         }
         part("more of everything for " + ORGANISATION, () -> volume.ridgeview(d));
         part("maintenance for " + ORGANISATION, () -> maintenance.ridgeview(d));
+        part("notifications for " + ORGANISATION, () -> notifications.ridgeview(d));
         part("the books of " + ORGANISATION, () -> finance.ridgeview(d));
         part("transfers between organisations", () -> transfers.build(d));
         part("load-test organisations", volume::loadOrganisations);

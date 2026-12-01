@@ -53,6 +53,7 @@ class DemoVolume {
 
     private final DemoOrganisations orgs;
     private final DemoMaintenance maintenance;
+    private final DemoNotifications notifications;
     private final DemoFinance finance;
     private final SectorService sectors;
     private final BranchService branches;
@@ -69,7 +70,7 @@ class DemoVolume {
     private final int loadMembers;
     private final int ridgeviewAssets;
 
-    DemoVolume(DemoOrganisations orgs, DemoMaintenance maintenance, DemoFinance finance, SectorService sectors, BranchService branches,
+    DemoVolume(DemoOrganisations orgs, DemoMaintenance maintenance, DemoFinance finance, DemoNotifications notifications, SectorService sectors, BranchService branches,
                LocationService locations, AssetService assets, CustodyService custody, ConditionService condition, ExitService exits,
                MovementService movements, StocktakeService stocktakes,
                @Value("${pointregister.demo.load.organisations:3}") int loadOrganisations,
@@ -80,6 +81,7 @@ class DemoVolume {
         this.orgs = orgs;
         this.maintenance = maintenance;
         this.finance = finance;
+        this.notifications = notifications;
         this.sectors = sectors;
         this.branches = branches;
         this.locations = locations;
@@ -209,6 +211,7 @@ class DemoVolume {
         d.as("manager", () -> activity(d, new ArrayList<>(d.created), "manager", keys.get(keys.size() - 1), keys.get(keys.size() / 2)));
         maintenance.volume(d);
         finance.volume(d);
+        notifications.volume(d);
         log.info("Demo data: {} built: {} branches, {} members, {} assets; sign in as owner{} with password {}", name, d.branch.size(),
                 d.people.size(), d.created.size(), d.domain, DemoSeeder.PASSWORD);
     }
