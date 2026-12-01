@@ -522,6 +522,16 @@ public class TransferService {
 
     /** {@code GET /org-transfers?box=outbox|inbox&status=&branchId=}: newest first; a branch narrows to it and those below. */
     public PagedResult<TransferView> list(Pageable pageable, String box, OrgTransfer.Status status, UUID branchId) {
+        return list(pageable, box, status, branchId, null);
+    }
+
+    /**
+     * As above, with the active sector: transfers with an asset of that sector (outgoing: the sender's assets; incoming:
+     * the items' snapshots, the receiver never reads the sender's assets). 404 {@code SECTOR_NOT_FOUND} out of reach.
+     */
+    public PagedResult<TransferView> list(Pageable pageable, String box, OrgTransfer.Status status, UUID branchId, String sector) {
+        String sectorCode = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(Locale.ROOT);
+        if (sectorCode != null) access.requireSector(sectorCode);
         boolean inbox = "inbox".equalsIgnoreCase(box);
         UUID me = CurrentUser.organisationId();
         StringBuilder sql = new StringBuilder("SELECT t.id FROM org_transfer t WHERE t.deleted_at IS NULL AND ")
@@ -547,6 +557,14 @@ public class TransferService {
                         + " WHERE i.transfer_id = t.id AND i.deleted_at IS NULL AND a.sector_code NOT IN (:sectors))");
                 p.put("sectors", codes.isEmpty() ? List.of("") : codes);
             }
+        }
+        if (sectorCode != null) {
+            sql.append(inbox
+                    ? " AND EXISTS (SELECT 1 FROM org_transfer_item si WHERE si.transfer_id = t.id AND si.deleted_at IS NULL"
+                    + " AND si.snapshot ->> 'sectorCode' = :sector)"
+                    : " AND EXISTS (SELECT 1 FROM org_transfer_item si JOIN asset sa ON sa.id = si.source_asset_id"
+                    + " WHERE si.transfer_id = t.id AND si.deleted_at IS NULL AND sa.sector_code = :sector)");
+            p.put("sector", sectorCode);
         }
         if (branchId != null) {
             // incoming transfers get their branch when mapped: those without one yet show under every branch

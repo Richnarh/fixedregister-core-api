@@ -63,7 +63,7 @@ public class AccessService {
                                          AND (own.id = m.home_branch_id
                                               OR own.id IN (SELECT mb.branch_id FROM membership_branch mb WHERE mb.membership_id = m.id))))
                             AND (m.sector_scope = 'ALL' OR NOT EXISTS (SELECT 1 FROM unnest(CAST(:sectors AS text[])) AS wanted(code)
-                                 WHERE wanted.code NOT IN (SELECT ms.sector_code FROM membership_sector ms WHERE ms.membership_id = m.id))))))
+                                 WHERE wanted.code NOT IN (SELECT ms.sector_code FROM membership_sector ms WHERE ms.membership_id = m.id)))))
                         ORDER BY m.id""")
                 .param("org", organisationId)
                 .param("also", also.isEmpty() ? List.of(new UUID(0, 0)) : also)

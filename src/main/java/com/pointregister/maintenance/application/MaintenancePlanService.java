@@ -79,9 +79,9 @@ public class MaintenancePlanService {
      */
     public record PlanChange(Long version, String name, Integer calendarInterval, MaintenancePlan.CalendarUnit calendarUnit,
                              Boolean clearCalendar, String meterFieldKey, BigDecimal meterInterval, Boolean clearMeter,
-                             MaintenancePlan.Rule rule, MaintenancePlan.Basis basis, LocalDate anchorDate, Integer leadDays,
-                             BigDecimal leadMeter, WorkOrder.Priority priority, UUID defaultAssigneeMembershipId, UUID defaultVendorId,
-                             Boolean clearDefaultAssignee, Boolean clearDefaultVendor,
+                             MaintenancePlan.Rule rule, MaintenancePlan.Basis basis, LocalDate anchorDate, Boolean clearAnchorDate,
+                             Integer leadDays, BigDecimal leadMeter, WorkOrder.Priority priority, UUID defaultAssigneeMembershipId,
+                             UUID defaultVendorId, Boolean clearDefaultAssignee, Boolean clearDefaultVendor,
                              List<ExpectedPart> expectedParts, List<MaintenanceRules.Blackout> blackout, String description,
                              List<TaskIn> tasks) {
     }
@@ -260,6 +260,7 @@ public class MaintenancePlanService {
         if (in.rule() != null) p.setRule(in.rule());
         if (in.basis() != null) p.setBasis(in.basis());
         if (in.anchorDate() != null) p.setAnchorDate(in.anchorDate());
+        if (Boolean.TRUE.equals(in.clearAnchorDate())) p.setAnchorDate(null);
         if (in.leadDays() != null) p.setLeadDays(in.leadDays());
         if (in.leadMeter() != null) p.setLeadMeter(in.leadMeter());
         if (in.priority() != null) p.setPriority(in.priority());

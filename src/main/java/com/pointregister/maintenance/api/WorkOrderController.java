@@ -160,6 +160,21 @@ public class WorkOrderController {
         return ResponseEntity.ok(ApiResponse.success("Work order cancelled", HttpStatus.OK, workOrders.cancel(id, request)));
     }
 
+    @GetMapping("/work-orders/{id}/assignees")
+    @PreAuthorize("@access.can('WORK_ORDER_ASSIGN')")
+    @Operation(summary = "The members this work order may be assigned to (they carry out work orders and reach its branch and sector)")
+    public ResponseEntity<ApiResponse<List<WorkOrderService.Assignee>>> assignees(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Members retrieved successfully", HttpStatus.OK, workOrders.assignees(id)));
+    }
+
+    @GetMapping("/maintenance/assignees")
+    @PreAuthorize("@access.can('WORK_ORDER_ASSIGN') or @access.can('MAINTENANCE_PLAN_MANAGE')")
+    @Operation(summary = "Who may carry out work at a branch (?branchId=&sector=), e.g. for a plan's default assignee")
+    public ResponseEntity<ApiResponse<List<WorkOrderService.Assignee>>> assigneesAt(@RequestParam(required = false) @Nullable UUID branchId,
+                                                                                  @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Members retrieved successfully", HttpStatus.OK, workOrders.assignees(branchId, sector)));
+    }
+
     @GetMapping("/work-orders/{id}/steps")
     @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
     @Operation(summary = "The timeline, oldest first")

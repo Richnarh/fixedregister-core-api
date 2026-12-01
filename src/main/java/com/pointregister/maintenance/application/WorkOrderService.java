@@ -862,6 +862,41 @@ public class WorkOrderService {
         ledger.record(assetId, AssetEventType.DOWNTIME_STARTED, data);
     }
 
+    // ---- who may be assigned
+
+    /** A member who may be given the work: active, carries out work orders, reaches the branch and sector. */
+    public record Assignee(UUID membershipId, String fullName, String email) {
+    }
+
+    /** {@code GET /work-orders/{id}/assignees}: the members this work order may be assigned to. */
+    public List<Assignee> assignees(UUID id) {
+        WorkOrder w = visible(id);
+        return eligible(w.getOrganisationId(), w.getBranchId(), w.getSectorCode());
+    }
+
+    /**
+     * {@code GET /maintenance/assignees?branchId=&sector=}: who may carry out work at a branch (and of a sector), for a
+     * plan's default assignee. 404 {@code BRANCH_NOT_FOUND}, {@code SECTOR_NOT_FOUND} out of reach.
+     */
+    public List<Assignee> assignees(UUID branchId, String sector) {
+        if (branchId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch.", "BRANCH_REQUIRED");
+        try {
+            branches.getReachable(branchId);
+        } catch (ApiError e) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND");
+        }
+        String code = sector == null || sector.isBlank() ? null : sector.strip().toUpperCase(Locale.ROOT);
+        if (code != null) access.requireSector(code);
+        return eligible(CurrentUser.organisationId(), branchId, code);
+    }
+
+    private List<Assignee> eligible(UUID org, UUID branchId, String sector) {
+        return access.recipients(org, "WORK_ORDER_EXECUTE", List.of(branchId), sector == null ? List.of() : List.of(sector), List.of())
+                .stream().map(r -> new Assignee(r.membershipId(), r.fullName(), r.email()))
+                .sorted(Comparator.comparing((Assignee a) -> Objects.toString(a.fullName(), a.email()), String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
     // ---- evidence
 
     public record Evidence(List<UUID> mediaIds) {

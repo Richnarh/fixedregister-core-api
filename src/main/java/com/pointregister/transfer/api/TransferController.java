@@ -71,13 +71,13 @@ public class TransferController {
 
     @GetMapping("/org-transfers")
     @PreAuthorize("@access.can('TRANSFER_VIEW')")
-    @Operation(summary = "Outgoing (box=outbox, the default) or incoming (box=inbox) transfers (?status=&branchId=&page=&size=)")
+    @Operation(summary = "Outgoing (box=outbox, the default) or incoming (box=inbox) transfers (?status=&branchId=&sector=&page=&size=)")
     public ResponseEntity<ApiResponse<PagedResult<TransferService.TransferView>>> list(
             @RequestParam(defaultValue = "outbox") String box, @RequestParam(required = false) OrgTransfer.@Nullable Status status,
-            @RequestParam(required = false) @Nullable UUID branchId,
+            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable String sector,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Transfers retrieved successfully", HttpStatus.OK,
-                transfers.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), box, status, branchId)));
+                transfers.list(Pagination.pageRequest(page, size, MAX_PAGE_SIZE), box, status, branchId, sector)));
     }
 
     @PostMapping("/org-transfers")
