@@ -83,7 +83,9 @@ public class TransferReceiving {
     public record Acceptance(Long version, String note, List<UUID> evidenceMediaIds) {
     }
 
-    public record PreviewFile(UUID id, String kind, String label, String contentType, Long size, String url) {
+    /** {@code copyStatus}: the receiver's copy once the transfer completed (FAILED: "File not copied", retry it). */
+    public record PreviewFile(UUID id, String kind, String label, String contentType, Long size, String url,
+                              OrgTransferFile.CopyStatus copyStatus) {
     }
 
     public record PreviewItem(UUID id, JsonNode snapshot, BigDecimal priceShare, OrgTransferItem.Status status, String conditionDispatch,
@@ -113,7 +115,7 @@ public class TransferReceiving {
         Map<UUID, List<PreviewFile>> byItem = new HashMap<>();
         for (OrgTransferFile f : files) {
             byItem.computeIfAbsent(f.getItemId(), k -> new ArrayList<>()).add(new PreviewFile(f.getId(), f.getKind(), f.getLabel(),
-                    f.getContentType(), f.getSize(), links.get(f.getId())));
+                    f.getContentType(), f.getSize(), links.get(f.getId()), f.getCopyStatus()));
         }
         List<PreviewItem> items = transfers.items(t.getId()).stream().map(i -> new PreviewItem(i.getId(),
                 TransferService.JSON.readTree(i.getSnapshot()), i.getPriceShare(), i.getStatus(), i.getConditionDispatch(),

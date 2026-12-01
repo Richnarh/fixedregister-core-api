@@ -156,6 +156,20 @@ public class Mailer {
                 .send());
     }
 
+    /**
+     * A step of a transfer between organisations, to the members concerned on one side: {@code text} says what happened
+     * and what to do; the link opens the transfer.
+     */
+    public void sendTransferNotice(String to, String fullName, String subject, String text, UUID transferId) {
+        String link = appUrl + "/transfers/" + transferId;
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject(subject)
+                .textContent("Hello " + name + ",\n\n" + text + "\n\nOpen the transfer: " + link)
+                .send());
+    }
+
     /** Sends on a small background pool: no request waits for the mail server. */
     private static final java.util.concurrent.ExecutorService SENDER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "mail-sender");

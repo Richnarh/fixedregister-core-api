@@ -1,8 +1,7 @@
 # Phase 4 Part A: the hand-over of a transfer (status)
 
-This covers dispatch, receipt, the completion step and the file copy. The sender's and receiver's steps up to
-acceptance are in the transfer session's notes. Still to come here: the certificate, the public check page and the
-notifications.
+This covers dispatch, receipt, the completion step, the file copy, the certificate, its public check and the
+notifications. The sender's and receiver's steps up to acceptance are in the transfer session's notes.
 
 ## Endpoints
 
@@ -11,6 +10,8 @@ notifications.
 | POST | /org-transfers/{id}/dispatch | TRANSFER_DISPATCH | Every asset scanned out, by item or by the code on it. Opens the hand-over movement and puts the transfer in transit. |
 | POST | /org-transfers/{id}/receive | TRANSFER_RECEIVE | Lines of received, short or refused, in one call or several. Completes the transfer when every asset has an outcome. With no lines, completes an immediate hand-over left accepted. |
 | POST | /org-transfers/{id}/files/{fileId}/retry | TRANSFER_VIEW (receiver) | Copies a file that was not copied, now. |
+| GET | /org-transfers/{id}/certificate | TRANSFER_VIEW (both sides, COMPLETED) | The certificate PDF; `disposition=inline` to preview. |
+| GET | /public/verify/transfer/{publicCode} | none; 30 a minute per address (`transfers.verify-per-minute`) | The number, the date, both organisations' names and the number of assets. Nothing else. |
 
 ## How it works
 
@@ -29,6 +30,22 @@ notifications.
   - The bytes are copied outside any transaction and checked against the checksum recorded when the file was chosen.
   - The copy goes to `org/<receiver>/media/transfer-<fileId>.<ext>` and is recorded on the receiver's new asset. The key is fixed per file, so running twice makes no duplicate.
   - Back-off is 1, 2, 4 … minutes, capped at 6 hours. After 10 attempts the file is `FAILED` until retried. A file the sender removed fails at once.
+
+- **The certificate** (portrait, layout `transfer_certificate`) is the same for both sides; each side's copy carries its own watermark.
+  - Facts: number, date, both organisations with their codes, reason, hand-over mode, price of a sale, asset count, approvers and accepter with their dates.
+  - Logos: both organisations', side by side, read through the directory function.
+  - Table: the sender's code, the receiver's code, the asset, the serial number and the condition at receipt.
+  - QR code: `<web>/verify/transfer/<publicCode>`.
+  - Signature lines for both organisations.
+  - The approver and accepter names are taken at completion into the COMPLETED event, because row-level security shows each side only its own approvals.
+- **The public check**: `org_transfer_verify` (V48) answers only those fields, and only for a completed transfer.
+- **Notifications** are emails sent after the change commits. They are hooked on `TransferService.event`, plus the copy job and the expiry job.
+  - Submitted: the sender's approvers at the branch.
+  - Sent: the receiver's accepters at the suggested branch, or those reaching every branch.
+  - Changes requested, rejected, accepted: the creator and the sender's approvers.
+  - Expiring within 2 days: the receiver's accepters, once per sending (`TransferExpiryJob`, `org_transfers_expiring`, `org_transfer.expiry_warned_at`).
+  - Dispatched, differences on receipt, completed, files copied or not: the creator on the sender's side, the accepter on the receiver's.
+  - The in-app side is the inbox and outbox lists until Phase 8 brings channels.
 
 ## Deviations from the spec, on purpose
 

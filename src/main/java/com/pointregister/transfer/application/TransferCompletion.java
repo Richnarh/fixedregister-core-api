@@ -105,9 +105,10 @@ class TransferCompletion {
         String member = access.memberNames(List.of(CurrentUser.membershipId())).get(CurrentUser.membershipId());
         SecurityContext signedIn = SecurityContextHolder.getContext();
         SecurityContextHolder.setContext(SecurityContextHolder.createEmptyContext());
-        Map<UUID, HandoverRules.Lineage> lineage;
+        Map<UUID, HandoverRules.Lineage> lineage = new HashMap<>();
+        List<Map<String, Object>> approvers;
         try {
-            lineage = senderSide(t, items, received, immediate, member);
+            approvers = senderSide(t, items, received, immediate, member, lineage);
         } finally {
             SecurityContextHolder.setContext(signedIn);
         }
@@ -175,17 +176,24 @@ class TransferCompletion {
         data.put("short", items.stream().filter(i -> i.getStatus() == OrgTransferItem.Status.SHORT).count());
         data.put("refused", items.stream().filter(i -> i.getStatus() == OrgTransferItem.Status.REFUSED).count());
         if (replaced > 0) data.put("codesReplaced", replaced);
+        // who approved and who accepted, for the certificate both sides print (each side reads only its own approvals)
+        data.put("approvedBy", approvers);
+        OrgTransferApproval accepted = OrgTransferApproval.query(cs.getEm()).where(OrgTransferApproval._transferId, t.getId())
+                .andWhere(OrgTransferApproval._side, OrgTransferApproval.Side.RECEIVER)
+                .andWhere(OrgTransferApproval._decision, OrgTransferApproval.Decision.ACCEPTED)
+                .orderByDesc(OrgTransferApproval._decidedAt).list().stream().findFirst().orElse(null);
+        if (accepted != null) data.put("acceptedBy", decision(accepted));
         transfers.event(t, "COMPLETED", OrgTransferEvent.Visibility.BOTH, data);
         transfers.audit(t, receiver, "TRANSFER_COMPLETED");
     }
 
     /**
      * The sender's side, bound to the sender with nobody signed in: its ledger, movement steps and audit log record the
-     * system as the actor, with the receiving organisation and {@code member} (who received) in the data. Returns each
-     * received item's lineage on the sender's side.
+     * system as the actor, with the receiving organisation and {@code member} (who received) in the data. Fills
+     * {@code lineage} with each received item's lineage on the sender's side; returns the sender's approvers (name, day).
      */
-    private Map<UUID, HandoverRules.Lineage> senderSide(OrgTransfer t, List<OrgTransferItem> items, List<OrgTransferItem> received,
-                                                        boolean immediate, String member) {
+    private List<Map<String, Object>> senderSide(OrgTransfer t, List<OrgTransferItem> items, List<OrgTransferItem> received,
+                                                 boolean immediate, String member, Map<UUID, HandoverRules.Lineage> lineage) {
         UUID sender = t.getSenderOrgId();
         TenantSession.bind(cs.getEm(), sender, null);
         if (!immediate && t.getMovementId() != null) {
@@ -204,7 +212,6 @@ class TransferCompletion {
                         + t.getSenderOrgName() + ": they take them back, then the hand-over completes.", "ASSET_IN_CUSTODY");
             }
         }
-        Map<UUID, HandoverRules.Lineage> lineage = new HashMap<>();
         for (OrgTransferItem i : received) {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("transferId", t.getId().toString());
@@ -227,7 +234,21 @@ class TransferCompletion {
         if (member != null) entry.put("receivedBy", member);
         audit.record(sender, null, "TRANSFER_COMPLETED", "org_transfer", t.getId(), entry);
         cs.flush();
-        return lineage;
+        // the approvals that sent it: the last round's
+        List<OrgTransferApproval> approved = OrgTransferApproval.query(cs.getEm()).where(OrgTransferApproval._transferId, t.getId())
+                .andWhere(OrgTransferApproval._side, OrgTransferApproval.Side.SENDER)
+                .andWhere(OrgTransferApproval._decision, OrgTransferApproval.Decision.APPROVED)
+                .orderByAsc(OrgTransferApproval._decidedAt).list();
+        int round = approved.stream().mapToInt(OrgTransferApproval::getRound).max().orElse(0);
+        return approved.stream().filter(a -> a.getRound() == round).map(TransferCompletion::decision).toList();
+    }
+
+    /** A decision as the certificate names it: the member's name and the day. */
+    private static Map<String, Object> decision(OrgTransferApproval a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("name", a.getMemberName() == null ? "" : a.getMemberName());
+        m.put("at", a.getDecidedAt() == null ? null : a.getDecidedAt().toString());
+        return m;
     }
 
     /**

@@ -196,6 +196,8 @@ public:
       - /storage/local/object
       - /auth/password/forgot
       - /auth/password/reset
+      # the transfer certificate's public check (rate-limited in its controller)
+      - /public/verify/transfer/*
       - /reference/regions
       # the sector catalogue, listed on the sign-up screen
       - /sectors

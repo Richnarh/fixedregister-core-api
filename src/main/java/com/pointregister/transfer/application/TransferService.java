@@ -65,9 +65,12 @@ public class TransferService {
     private final OrgCounters counters;
     private final AuditService audit;
     private final TransferSettingsService settings;
+    private final TransferNotifications notifications;
 
     public TransferService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, AssetService assets,
-                           MediaService media, OrgCounters counters, AuditService audit, TransferSettingsService settings) {
+                           MediaService media, OrgCounters counters, AuditService audit, TransferSettingsService settings,
+                           TransferNotifications notifications) {
+        this.notifications = notifications;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -722,6 +725,8 @@ public class TransferService {
         e.setData(JSON.writeValueAsString(data == null ? Map.of() : data));
         cs.save(e);
         cs.flush();
+        // the emails the step calls for, after it commits
+        notifications.onEvent(t, type, data);
     }
 
     void audit(OrgTransfer t, UUID organisationId, String action) {

@@ -113,6 +113,12 @@ public final class ReportLayouts {
     public static final Layout TRANSFER_NOTE = portrait("transfer_note", t("#", 4), t("Code", 14), t("Asset", 32), n("Value", 14),
             t("Out", 10), t("In", 10), t("Status", 16));
 
+    // ---- transfers between organisations
+
+    /** The transfer certificate's assets: the sender's code and the receiver's, what it is and how it arrived. */
+    public static final Layout TRANSFER_CERTIFICATE = portrait("transfer_certificate", t("#", 4), t("Sender's code", 16),
+            t("Receiver's code", 16), t("Asset", 34), t("Serial number", 18), t("Condition", 12));
+
     private ReportLayouts() {
     }
 

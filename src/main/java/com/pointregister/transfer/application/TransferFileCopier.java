@@ -23,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -48,11 +49,13 @@ class TransferFileCopier {
 
     private final CrudService cs;
     private final MediaService media;
+    private final TransferNotifications notifications;
     private final TransactionTemplate tx;
 
-    TransferFileCopier(CrudService cs, MediaService media, PlatformTransactionManager tm) {
+    TransferFileCopier(CrudService cs, MediaService media, TransferNotifications notifications, PlatformTransactionManager tm) {
         this.cs = cs;
         this.media = media;
+        this.notifications = notifications;
         this.tx = new TransactionTemplate(tm);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -155,6 +158,7 @@ class TransferFileCopier {
             locked.setNextAttemptAt(null);
             cs.save(locked);
             cs.flush();
+            settled(locked.getTransferId());
             return true;
         }));
         return Boolean.TRUE.equals(done);
@@ -169,7 +173,8 @@ class TransferFileCopier {
             int attempts = f.getAttempts() + 1;
             f.setAttempts(attempts);
             f.setLastError(error);
-            if (permanent || attempts >= MAX_ATTEMPTS) {
+            boolean failed = permanent || attempts >= MAX_ATTEMPTS;
+            if (failed) {
                 f.setCopyStatus(OrgTransferFile.CopyStatus.FAILED);
                 f.setNextAttemptAt(null);
             } else {
@@ -177,8 +182,24 @@ class TransferFileCopier {
             }
             cs.save(f);
             cs.flush();
+            if (failed) settled(f.getTransferId());
             return null;
         }));
+    }
+
+    /**
+     * Once no file of the transfer waits any more: both sides hear that every file is copied, or how many were not.
+     * Bound to the receiver, in the transaction that settled the last one (sent after it commits).
+     */
+    private void settled(UUID transferId) {
+        List<OrgTransferFile> files = OrgTransferFile.query(cs.getEm()).where(OrgTransferFile._transferId, transferId)
+                .andWhereIsNull(OrgTransferFile._deletedAt).list().stream()
+                .filter(x -> x.getCopyStatus() != OrgTransferFile.CopyStatus.PENDING || x.getNextAttemptAt() != null).toList();
+        if (files.stream().anyMatch(x -> x.getCopyStatus() == OrgTransferFile.CopyStatus.PENDING)) return;
+        long failed = files.stream().filter(x -> x.getCopyStatus() == OrgTransferFile.CopyStatus.FAILED).count();
+        OrgTransfer t = cs.findById(OrgTransfer.class, transferId).orElse(null);
+        if (t == null) return;
+        notifications.onEvent(t, failed == 0 ? "FILES_COPIED" : "FILES_FAILED", Map.of("failed", failed));
     }
 
     /** The receiver's member the copies are recorded as uploaded by: whoever accepted the transfer. Bound to the receiver. */
