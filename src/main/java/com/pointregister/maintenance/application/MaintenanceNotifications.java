@@ -185,7 +185,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         String text = (f.getChannel() == FaultRequest.Channel.PUBLIC_QR ? "Someone scanned the asset's QR code and reported" : "A member reported")
                 + " a fault (" + (f.isUsable() ? "still usable" : "not usable") + "): \"" + shorten(f.getDescription()) + "\". Review it in the"
                 + " fault requests inbox: convert it to a work order, merge it or dismiss it.";
-        String path = "/fault-requests/" + f.getId();
+        String path = "/maintenance/faults?id=" + f.getId();
         later(() -> send(org, () -> {
             String sector = cs.sql("SELECT sector_code FROM asset WHERE id = :id").param("id", asset).scalar(String.class);
             return access.recipients(org, "WORK_ORDER_ASSIGN", List.of(branch), sector == null ? List.of() : List.of(sector), List.of());
@@ -198,7 +198,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         String subject = "Below minimum: " + partLabel;
         String text = partLabel + " is down to " + quantity + " in " + storeName + " (minimum " + minimum + "). Reorder it.";
         later(() -> send(organisationId, () -> access.recipients(organisationId, "PARTS_MANAGE", List.of(storeBranchId), List.of(), List.of()),
-                "MAINTENANCE_PART_LOW", subject, text, "/parts/" + partId, "part", partId, storeBranchId));
+                "MAINTENANCE_PART_LOW", subject, text, "/maintenance/parts?id=" + partId, "part", partId, storeBranchId));
     }
 
     /** A service contract expiring in {@code days}: those who manage contracts. */
@@ -208,7 +208,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         String text = "The service contract " + number + " with " + vendor + " ends on "
                 + DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(endDate) + ". Renew it, or plan for its end.";
         later(() -> send(organisationId, () -> access.recipients(organisationId, "VENDOR_CONTRACT_MANAGE", branchIds, List.of(), List.of()),
-                "MAINTENANCE_CONTRACT_EXPIRING", subject, text, "/service-contracts/" + contractId, "service_contract", contractId, null));
+                "MAINTENANCE_CONTRACT_EXPIRING", subject, text, "/maintenance/contracts?id=" + contractId, "service_contract", contractId, null));
     }
 
     // ---- sending

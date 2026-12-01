@@ -246,7 +246,9 @@ public class NotificationCentre {
                                int smsUsedThisMonth, long version) {
     }
 
-    public record SettingsChange(Long version, String senderName, String replyTo, String signoff, LocalTime quietFrom, LocalTime quietTo) {
+    /** {@code clearQuiet: true} switches the organisation's quiet hours off (texts go at any hour unless a member sets their own). */
+    public record SettingsChange(Long version, String senderName, String replyTo, String signoff, LocalTime quietFrom, LocalTime quietTo,
+                                 Boolean clearQuiet) {
     }
 
     /** {@code GET /organisation/notification-settings}. */
@@ -275,7 +277,11 @@ public class NotificationCentre {
             s.setReplyTo(r);
         }
         if (in.signoff() != null) s.setSignoff(text(in.signoff(), 500));
-        if (in.quietFrom() != null || in.quietTo() != null) {
+        if (Boolean.TRUE.equals(in.clearQuiet())) {
+            // equal ends: never quiet (the columns are required)
+            s.setQuietFrom(LocalTime.MIDNIGHT);
+            s.setQuietTo(LocalTime.MIDNIGHT);
+        } else if (in.quietFrom() != null || in.quietTo() != null) {
             if (in.quietFrom() == null || in.quietTo() == null) {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "Give both ends of the quiet hours.", "QUIET_HOURS_INVALID");
             }
@@ -290,7 +296,10 @@ public class NotificationCentre {
     private SettingsView view(NotificationSettings s) {
         int used = NotificationRules.usedThisMonth(s.getUsageMonth(), s.getSmsUsed(),
                 AppTime.now().atZoneSameInstant(NotificationRules.ZONE).toLocalDate());
-        return new SettingsView(s.getSenderName(), s.getReplyTo(), s.getSignoff(), s.getQuietFrom(), s.getQuietTo(), s.getSmsAllowance(), used,
+        // no quiet hours: shown as none
+        boolean none = s.getQuietFrom() == null || s.getQuietFrom().equals(s.getQuietTo());
+        return new SettingsView(s.getSenderName(), s.getReplyTo(), s.getSignoff(), none ? null : s.getQuietFrom(), none ? null : s.getQuietTo(),
+                s.getSmsAllowance(), used,
                 s.getVersion());
     }
 

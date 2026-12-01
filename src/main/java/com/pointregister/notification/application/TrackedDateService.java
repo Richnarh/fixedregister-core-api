@@ -262,7 +262,7 @@ public class TrackedDateService {
             String body = t.getLabel() + (overdue ? " was due on " + t.getDueDate() + " (" + late + " days ago)." : " is due on " + t.getDueDate() + ".")
                     + " Renew it, then record the new date.";
             String link = t.getAssetId() != null ? "/assets/" + t.getAssetId() : "CONTRACT".equals(t.getSource().name())
-                    ? "/service-contracts/" + t.getEntityId() : "/renewals";
+                    ? "/maintenance/contracts?id=" + t.getEntityId() : "/renewals";
             String key = NotificationRules.dedupeKey(type, t.getId(), step, t.getDueDate());
             if (custodian != null) {
                 made += notifications.publish(NotificationService.Event.of(type, org, List.of(custodian), title, body)
