@@ -12,4 +12,13 @@ public interface SmsSender {
 
     /** Sends {@code text} to an E.164 number; throws on a gateway failure. */
     void send(String toE164, String text);
+
+    /**
+     * Sends as {@link #send} and answers the gateway's message id, which its delivery reports quote; null when the
+     * gateway gives none (then its reports cannot be matched to the delivery).
+     */
+    default String sendTracked(String toE164, String text) {
+        send(toE164, text);
+        return null;
+    }
 }

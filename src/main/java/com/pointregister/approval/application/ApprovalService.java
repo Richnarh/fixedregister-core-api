@@ -37,20 +37,24 @@ public class ApprovalService {
     public static final Map<ApprovalRule.Subject, Set<String>> KINDS = Map.of(
             ApprovalRule.Subject.MOVEMENT, Set.of("WITHIN_BRANCH", "BRANCH_TO_BRANCH", "THIRD_PARTY", "DISPOSAL"),
             ApprovalRule.Subject.EXIT, Set.of("SOLD", "DONATED", "SCRAPPED", "DESTROYED", "LOST", "STOLEN", "RETURNED_TO_LESSOR"),
-            ApprovalRule.Subject.WORK_ORDER, Set.of("PREVENTIVE", "CORRECTIVE", "INSPECTION", "CALIBRATION"));
+            ApprovalRule.Subject.WORK_ORDER, Set.of("PREVENTIVE", "CORRECTIVE", "INSPECTION", "CALIBRATION"),
+            ApprovalRule.Subject.DISPOSAL, Set.of("SALE", "AUCTION", "SCRAP", "DONATION", "TRADE_IN", "WRITE_OFF", "DESTROYED"));
     /** The permission a role needs to approve each subject. */
     public static final Map<ApprovalRule.Subject, String> APPROVE_PERMISSION = Map.of(
             ApprovalRule.Subject.MOVEMENT, "MOVEMENT_APPROVE", ApprovalRule.Subject.EXIT, "EXIT_APPROVE",
-            ApprovalRule.Subject.WORK_ORDER, "WORK_ORDER_APPROVE");
+            ApprovalRule.Subject.WORK_ORDER, "WORK_ORDER_APPROVE", ApprovalRule.Subject.DISPOSAL, "DISPOSAL_APPROVE");
 
     private final CrudService cs;
     private final AccessService access;
     private final PermissionCatalog catalog;
     private final com.pointregister.organisation.application.BranchService branches;
     private final Map<ApprovalRule.Subject, ApprovalSubjects> subjects = new EnumMap<>(ApprovalRule.Subject.class);
+    private final org.springframework.beans.factory.ObjectProvider<com.pointregister.notification.application.NotificationService> notices;
 
     public ApprovalService(CrudService cs, AccessService access, PermissionCatalog catalog,
-                           com.pointregister.organisation.application.BranchService branches, List<ApprovalSubjects> subjects) {
+                           com.pointregister.organisation.application.BranchService branches, List<ApprovalSubjects> subjects,
+                           org.springframework.beans.factory.ObjectProvider<com.pointregister.notification.application.NotificationService> notices) {
+        this.notices = notices;
         this.cs = cs;
         this.access = access;
         this.catalog = catalog;
@@ -190,6 +194,7 @@ public class ApprovalService {
             cs.save(a);
         }
         cs.flush();
+        announce(subject, subjectId);
         return state(subject, subjectId);
     }
 
@@ -240,7 +245,41 @@ public class ApprovalService {
             }
         }
         cs.flush();
+        if (approve) announce(subject, subjectId);
         return state(subject, subjectId);
+    }
+
+    /**
+     * Tells the people who can decide the request's lowest pending step (its role, or the Owner, or any role with the
+     * approve permission; reaching the request's branches and sectors; not the requester) that it waits for them, once
+     * per step. Work orders announce their own steps (maintenance notices).
+     */
+    private void announce(ApprovalRule.Subject subject, UUID subjectId) {
+        if (subject == ApprovalRule.Subject.WORK_ORDER) return;
+        Approval next = steps(subject, subjectId).stream().filter(s -> s.getStatus() == Approval.Status.PENDING).findFirst().orElse(null);
+        com.pointregister.notification.application.NotificationService publisher = notices.getIfAvailable();
+        if (next == null || publisher == null) return;
+        String permission = APPROVE_PERMISSION.get(subject);
+        List<String> roles = catalog.all().entrySet().stream().filter(e -> e.getValue().contains(permission)).map(Map.Entry::getKey)
+                .filter(role -> next.getApproverRole() == null || role.equals(next.getApproverRole()) || "OWNER".equals(role)).toList();
+        ApprovalSubjects where = subjects.get(subject);
+        Set<UUID> branchIds = where == null ? Set.of() : where.branchesOf(List.of(subjectId)).getOrDefault(subjectId, Set.of());
+        Set<String> sectorCodes = where == null ? Set.of() : where.sectorsOf(List.of(subjectId)).getOrDefault(subjectId, Set.of());
+        UUID org = next.getOrganisationId();
+        List<UUID> people = access.inReach(org, roles, null, branchIds, sectorCodes).stream()
+                .filter(m -> !m.equals(next.getRequestedByMembershipId())).toList();
+        if (people.isEmpty()) return;
+        String what = switch (subject) {
+            case MOVEMENT -> "A movement";
+            case EXIT -> "An asset exit";
+            case DISPOSAL -> "A disposal";
+            case WORK_ORDER -> "A work order";
+        };
+        publisher.publish(com.pointregister.notification.application.NotificationService.Event.of("APPROVAL_NEEDED", org, people,
+                        what + " waits for your approval (level " + next.getLevel() + ")",
+                        what + " needs a decision at approval level " + next.getLevel() + ". Open your approvals to approve or reject it.")
+                .about("approval", next.getId(), "/approvals").branch(branchIds.size() == 1 ? branchIds.iterator().next() : null)
+                .once("APPROVAL:" + next.getId()));
     }
 
     /**

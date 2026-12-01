@@ -6,7 +6,6 @@ import com.pointregister.config.TenantSession;
 import com.pointregister.factory.CrudService;
 import com.pointregister.maintenance.domain.FaultRequest;
 import com.pointregister.maintenance.domain.WorkOrder;
-import com.pointregister.notification.Mailer;
 import com.pointregister.notification.TextMessages;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,14 +46,15 @@ class MaintenanceNotifications implements WorkOrderListener {
 
     private final CrudService cs;
     private final AccessService access;
-    private final Mailer mailer;
+    private final com.pointregister.notification.application.NotificationService notices;
     private final TextMessages texts;
     private final TransactionTemplate tx;
 
-    MaintenanceNotifications(CrudService cs, AccessService access, Mailer mailer, TextMessages texts, PlatformTransactionManager tm) {
+    MaintenanceNotifications(CrudService cs, AccessService access, com.pointregister.notification.application.NotificationService notices,
+                             TextMessages texts, PlatformTransactionManager tm) {
         this.cs = cs;
         this.access = access;
-        this.mailer = mailer;
+        this.notices = notices;
         this.texts = texts;
         this.tx = new TransactionTemplate(tm);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -149,8 +149,9 @@ class MaintenanceNotifications implements WorkOrderListener {
             if (notices.isEmpty()) return;
             Work w = Work.of(workOrder);
             boolean completed = "COMPLETED".equals(step);
+            String type = typeOfStep(step);
             later(() -> {
-                deliver(w, notices);
+                deliver(w, notices, type);
                 if (completed) textPublicReporters(w);
             });
         } catch (RuntimeException e) {
@@ -162,7 +163,17 @@ class MaintenanceNotifications implements WorkOrderListener {
     void alert(WorkOrder workOrder, String alert) {
         List<Notice> notices = forAlert(alert, Work.of(workOrder));
         Work w = Work.of(workOrder);
-        later(() -> deliver(w, notices));
+        later(() -> deliver(w, notices, "PREVENTIVE_OVERDUE".equals(alert) ? "MAINTENANCE_PREVENTIVE" : "MAINTENANCE_SLA"));
+    }
+
+    /** The catalogue type of a work order step's notices (V53). */
+    static String typeOfStep(String step) {
+        return switch (step) {
+            case "ASSIGNED" -> "MAINTENANCE_WO_ASSIGNED";
+            case "FROM_PLAN" -> "MAINTENANCE_PREVENTIVE";
+            case "COMPLETED" -> "MAINTENANCE_WO_COMPLETED";
+            default -> "APPROVAL_NEEDED";
+        };
     }
 
     /** A new fault request: the branch's asset managers. */
@@ -178,7 +189,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         later(() -> send(org, () -> {
             String sector = cs.sql("SELECT sector_code FROM asset WHERE id = :id").param("id", asset).scalar(String.class);
             return access.recipients(org, "WORK_ORDER_ASSIGN", List.of(branch), sector == null ? List.of() : List.of(sector), List.of());
-        }, subject, text, path));
+        }, "MAINTENANCE_FAULT_REPORTED", subject, text, path, "fault_request", f.getId(), branch));
     }
 
     /** A part fell below its minimum in a store: its branch's parts managers. */
@@ -187,7 +198,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         String subject = "Below minimum: " + partLabel;
         String text = partLabel + " is down to " + quantity + " in " + storeName + " (minimum " + minimum + "). Reorder it.";
         later(() -> send(organisationId, () -> access.recipients(organisationId, "PARTS_MANAGE", List.of(storeBranchId), List.of(), List.of()),
-                subject, text, "/parts/" + partId));
+                "MAINTENANCE_PART_LOW", subject, text, "/parts/" + partId, "part", partId, storeBranchId));
     }
 
     /** A service contract expiring in {@code days}: those who manage contracts. */
@@ -197,7 +208,7 @@ class MaintenanceNotifications implements WorkOrderListener {
         String text = "The service contract " + number + " with " + vendor + " ends on "
                 + DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH).format(endDate) + ". Renew it, or plan for its end.";
         later(() -> send(organisationId, () -> access.recipients(organisationId, "VENDOR_CONTRACT_MANAGE", branchIds, List.of(), List.of()),
-                subject, text, "/service-contracts/" + contractId));
+                "MAINTENANCE_CONTRACT_EXPIRING", subject, text, "/service-contracts/" + contractId, "service_contract", contractId, null));
     }
 
     // ---- sending
@@ -216,20 +227,22 @@ class MaintenanceNotifications implements WorkOrderListener {
         }
     }
 
-    private void deliver(Work w, List<Notice> notices) {
+    private void deliver(Work w, List<Notice> notices, String type) {
         for (Notice n : notices) {
-            send(w.organisationId(), () -> recipients(w, n.audience()), n.subject(), n.text(), n.path());
+            send(w.organisationId(), () -> recipients(w, n.audience()), type, n.subject(), n.text(), n.path(), "work_order", w.id(), w.branchId());
         }
     }
 
-    private void send(UUID org, java.util.function.Supplier<List<AccessService.Recipient>> who, String subject, String text, String path) {
+    /** Published through the notification service (bell, email, preferences), in a transaction of its own, the organisation bound. */
+    private void send(UUID org, java.util.function.Supplier<List<AccessService.Recipient>> who, String type, String subject, String text, String path,
+                      String entityType, UUID entityId, UUID branchId) {
         try {
             SystemContext.run(() -> tx.execute(s -> {
                 TenantSession.bind(cs.getEm(), org, null);
-                Set<String> sent = new HashSet<>();
-                for (AccessService.Recipient r : who.get()) {
-                    if (r.email() != null && sent.add(r.email())) mailer.sendMaintenanceNotice(r.email(), r.fullName(), subject, text, path);
-                }
+                Set<UUID> members = new LinkedHashSet<>();
+                for (AccessService.Recipient r : who.get()) members.add(r.membershipId());
+                notices.publish(com.pointregister.notification.application.NotificationService.Event.of(type, org, members, subject, text)
+                        .about(entityType, entityId, path).branch(branchId));
                 return null;
             }));
         } catch (RuntimeException e) {

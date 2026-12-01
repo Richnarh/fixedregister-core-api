@@ -14,7 +14,7 @@ import java.math.BigDecimal;
 @Entity
 @Table(name = "approval_rule")
 public class ApprovalRule extends OrganisationRecord {
-    public enum Subject { MOVEMENT, EXIT, WORK_ORDER }
+    public enum Subject { MOVEMENT, EXIT, WORK_ORDER, DISPOSAL }
 
     public static final String _subjectType = "subjectType";
     @Enumerated(EnumType.STRING)

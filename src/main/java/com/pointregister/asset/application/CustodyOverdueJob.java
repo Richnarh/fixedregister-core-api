@@ -6,7 +6,6 @@ import com.pointregister.asset.domain.CustodyAssignment;
 import com.pointregister.config.SystemContext;
 import com.pointregister.config.TenantSession;
 import com.pointregister.factory.CrudService;
-import com.pointregister.notification.Mailer;
 import com.pointregister.utils.AppTime;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,13 +34,13 @@ class CustodyOverdueJob {
 
     private final CrudService cs;
     private final AccessService access;
-    private final Mailer mailer;
+    private final com.pointregister.notification.application.NotificationService notices;
     private final TransactionTemplate tx;
 
-    CustodyOverdueJob(CrudService cs, AccessService access, Mailer mailer, PlatformTransactionManager transactions) {
+    CustodyOverdueJob(CrudService cs, AccessService access, com.pointregister.notification.application.NotificationService notices, PlatformTransactionManager transactions) {
         this.cs = cs;
         this.access = access;
-        this.mailer = mailer;
+        this.notices = notices;
         this.tx = new TransactionTemplate(transactions);
     }
 
@@ -92,10 +91,11 @@ class CustodyOverdueJob {
             if (a == null || a.getDeletedAt() != null) continue;
             String holder = access.memberNamesIn(org, List.of(c.getMembershipId())).getOrDefault(c.getMembershipId(), "a member");
             String what = describe(a.getName(), a.getCode(), holder, c.getDueAt());
-            for (AccessService.Recipient r : access.recipients(org, MANAGER_PERMISSION, List.of(a.getBranchId()),
-                    List.of(a.getSectorCode()), List.of(c.getMembershipId()))) {
-                if (r.email() != null) mailer.sendCheckoutOverdue(r.email(), r.fullName(), what, a.getId());
-            }
+            List<UUID> to = access.recipients(org, MANAGER_PERMISSION, List.of(a.getBranchId()), List.of(a.getSectorCode()),
+                    List.of(c.getMembershipId())).stream().map(AccessService.Recipient::membershipId).toList();
+            notices.publish(com.pointregister.notification.application.NotificationService.Event.of("CHECKOUT_OVERDUE", org, to, "Overdue: " + what.split(",")[0],
+                    "This check-out is overdue: " + what + ". Check the asset in, or agree a new date and check it out again.")
+                    .about("asset", a.getId(), "/assets/" + a.getId()).branch(a.getBranchId()).once("CHECKOUT_OVERDUE:" + c.getId()));
             sent++;
         }
         return sent;

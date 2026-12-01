@@ -5,7 +5,6 @@ import com.pointregister.config.SystemContext;
 import com.pointregister.config.TenantSession;
 import com.pointregister.factory.CrudService;
 import com.pointregister.movement.domain.Movement;
-import com.pointregister.notification.Mailer;
 import com.pointregister.organisation.domain.Branch;
 import com.pointregister.utils.AppTime;
 import com.pointregister.utils.JavaUtils;
@@ -37,13 +36,13 @@ class MovementOverdueJob {
 
     private final CrudService cs;
     private final AccessService access;
-    private final Mailer mailer;
+    private final com.pointregister.notification.application.NotificationService notices;
     private final TransactionTemplate tx;
 
-    MovementOverdueJob(CrudService cs, AccessService access, Mailer mailer, PlatformTransactionManager transactions) {
+    MovementOverdueJob(CrudService cs, AccessService access, com.pointregister.notification.application.NotificationService notices, PlatformTransactionManager transactions) {
         this.cs = cs;
         this.access = access;
-        this.mailer = mailer;
+        this.notices = notices;
         this.tx = new TransactionTemplate(transactions);
     }
 
@@ -117,9 +116,12 @@ class MovementOverdueJob {
                             + " ON a.organisation_id = i.organisation_id AND a.id = i.asset_id WHERE i.movement_id = :m AND i.deleted_at IS NULL")
                     .param("m", m.getId())
                     .list(r -> r.getString(0));
-            for (AccessService.Recipient r : access.recipients(org, APPROVER_PERMISSION, branches, sectors, requester)) {
-                if (r.email() != null) mailer.sendMovementOverdue(r.email(), r.fullName(), m.getNumber(), what, m.getId());
-            }
+            List<UUID> to = access.recipients(org, APPROVER_PERMISSION, branches, sectors, requester).stream()
+                    .map(AccessService.Recipient::membershipId).toList();
+            notices.publish(com.pointregister.notification.application.NotificationService.Event.of("MOVEMENT_OVERDUE", org, to, "Overdue: movement " + m.getNumber(),
+                    "Movement " + m.getNumber() + " is overdue: " + what + ". Open it to receive the assets, report a difference or move the expected date.")
+                    .about("movement", m.getId(), "/movements/" + m.getId()).branch(m.getFromBranchId())
+                    .once("MOVEMENT_OVERDUE:" + m.getId() + ":" + m.getExpectedOn()));
             cs.sql("""
                             INSERT INTO movement_step (id, organisation_id, movement_id, step, occurred_at, actor_email, data, created_at, created_by)
                             VALUES (:id, :org, :m, 'OVERDUE_ALERTED', now(), 'system', CAST(:data AS jsonb), now(), 'system')""")

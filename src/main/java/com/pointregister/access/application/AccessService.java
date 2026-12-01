@@ -74,6 +74,37 @@ public class AccessService {
     }
 
     /**
+     * Of the active members with one of {@code roles} (any role when null) or among {@code onlyMembers} (when not null:
+     * those only), the ones who reach at least one of the branches (none named: only members who reach every branch)
+     * and every sector in {@code sectorCodes}: the same reach as {@link #recipients}, for audiences named by role or by
+     * person (reminder rules), so nobody hears about what they cannot see.
+     */
+    public List<UUID> inReach(UUID organisationId, Collection<String> roles, Collection<UUID> onlyMembers, Collection<UUID> branchIds,
+                              Collection<String> sectorCodes) {
+        List<String> sectors = sectorCodes == null ? List.of() : sectorCodes.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        List<UUID> branches = branchIds == null ? List.of() : branchIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (roles != null && roles.isEmpty() || onlyMembers != null && onlyMembers.isEmpty()) return List.of();
+        return cs.sql("""
+                        SELECT m.id FROM membership m
+                        WHERE m.organisation_id = :org AND m.status = 'ACTIVE' AND (:anyRole OR m.role_code IN (:roles))
+                          AND (:anyMember OR m.id IN (:members))
+                          AND (m.branch_scope = 'ALL'
+                            OR EXISTS (SELECT 1 FROM branch target JOIN branch own ON own.organisation_id = target.organisation_id
+                                       WHERE target.id IN (:branches) AND target.path <@ own.path
+                                         AND (own.id = m.home_branch_id
+                                              OR own.id IN (SELECT mb.branch_id FROM membership_branch mb WHERE mb.membership_id = m.id))))
+                          AND (m.sector_scope = 'ALL' OR NOT EXISTS (SELECT 1 FROM unnest(CAST(:sectors AS text[])) AS wanted(code)
+                               WHERE wanted.code NOT IN (SELECT ms.sector_code FROM membership_sector ms WHERE ms.membership_id = m.id)))
+                        ORDER BY m.id""")
+                .param("org", organisationId)
+                .param("anyRole", roles == null).param("roles", roles == null ? List.of("") : List.copyOf(roles))
+                .param("anyMember", onlyMembers == null).param("members", onlyMembers == null ? List.of(new UUID(0, 0)) : List.copyOf(onlyMembers))
+                .param("branches", branches.isEmpty() ? List.of(new UUID(0, 0)) : branches)
+                .param("sectors", "{" + String.join(",", sectors.stream().map(c -> "\"" + c.replace("\"", "") + "\"").toList()) + "}")
+                .list(r -> (UUID) r.get(0));
+    }
+
+    /**
      * The names of these members of the current organisation (full name, else email), for lists that show a holder;
      * members of other organisations are left out. No reach check: the caller shows names of what it already reached.
      */

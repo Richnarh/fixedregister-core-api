@@ -201,6 +201,9 @@ public:
       # the public QR fault page (rate-limited in its controller)
       - /public/faults/*
       - /public/faults/*/photos
+      # providers' delivery reports (the HMAC signature is the permission)
+      - /webhooks/sms/*
+      - /webhooks/email/*
       - /reference/regions
       # the sector catalogue, listed on the sign-up screen
       - /sectors

@@ -4,7 +4,6 @@ import com.pointregister.access.application.AccessService;
 import com.pointregister.config.SystemContext;
 import com.pointregister.config.TenantSession;
 import com.pointregister.factory.CrudService;
-import com.pointregister.notification.Mailer;
 import com.pointregister.transfer.domain.OrgTransfer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,13 +39,14 @@ class TransferNotifications {
 
     private final CrudService cs;
     private final AccessService access;
-    private final Mailer mailer;
+    private final com.pointregister.notification.application.NotificationService publisher;
     private final TransactionTemplate tx;
 
-    TransferNotifications(CrudService cs, AccessService access, Mailer mailer, PlatformTransactionManager tm) {
+    TransferNotifications(CrudService cs, AccessService access, com.pointregister.notification.application.NotificationService publisher,
+                          PlatformTransactionManager tm) {
         this.cs = cs;
         this.access = access;
-        this.mailer = mailer;
+        this.publisher = publisher;
         this.tx = new TransactionTemplate(tm);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -135,7 +135,8 @@ class TransferNotifications {
         List<Notice> notices = notices(type, Facts.of(t), data);
         if (notices.isEmpty()) return;
         Facts facts = Facts.of(t);
-        Runnable send = () -> deliver(facts, notices);
+        String catalogue = typeOf(type);
+        Runnable send = () -> deliver(facts, notices, catalogue);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -148,7 +149,19 @@ class TransferNotifications {
         }
     }
 
-    private void deliver(Facts f, List<Notice> notices) {
+    /** The catalogue type (V53) of a transfer event's notices. */
+    static String typeOf(String event) {
+        return switch (event) {
+            case "SUBMITTED" -> "TRANSFER_APPROVAL";
+            case "SENT" -> "TRANSFER_INCOMING";
+            case "CHANGES_REQUESTED", "REJECTED", "ACCEPTED" -> "TRANSFER_DECIDED";
+            case "EXPIRING" -> "TRANSFER_EXPIRING";
+            case "FILES_COPIED", "FILES_FAILED" -> "TRANSFER_FILES";
+            default -> "TRANSFER_HANDOVER";
+        };
+    }
+
+    private void deliver(Facts f, List<Notice> notices, String type) {
         for (Notice notice : notices) {
             boolean senderSide = notice.audience() == Audience.SENDER_APPROVERS || notice.audience() == Audience.SENDER_APPROVERS_AND_CREATOR
                     || notice.audience() == Audience.SENDER_CONTACT;
@@ -156,9 +169,9 @@ class TransferNotifications {
             try {
                 SystemContext.run(() -> tx.execute(s -> {
                     TenantSession.bind(cs.getEm(), org, null);
-                    for (AccessService.Recipient r : recipients(f, notice.audience())) {
-                        if (r.email() != null) mailer.sendTransferNotice(r.email(), r.fullName(), notice.subject(), notice.text(), f.id());
-                    }
+                    List<UUID> members = recipients(f, notice.audience()).stream().map(AccessService.Recipient::membershipId).toList();
+                    publisher.publish(com.pointregister.notification.application.NotificationService.Event.of(type, org, members, notice.subject(),
+                            notice.text()).about("org_transfer", f.id(), "/transfers/" + f.id()));
                     return null;
                 }));
             } catch (RuntimeException e) {
