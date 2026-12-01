@@ -371,6 +371,11 @@ public class TransferService {
                         "ASSET_OTHER_BRANCH");
             }
             TransferRules.requireSendable(ref.status(), ref.code());
+            // the organisation leaves with the asset: whoever holds it gives it back first (TransferHold then keeps it free)
+            if (ref.custodianMembershipId() != null) {
+                throw new ApiError(HttpStatus.CONFLICT, (ref.code() == null ? ref.name() : ref.code())
+                        + " is assigned or checked out: take it back first.", "ASSET_IN_CUSTODY");
+            }
         }
         ledger.requireFree(assetIds, AssetHold.Purpose.DISPOSE, HOLD_KIND, t.getId());
         TransferRules.requireShares(t.getPrice(), items.stream().map(OrgTransferItem::getPriceShare).toList());

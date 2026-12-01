@@ -160,11 +160,20 @@ public class TransferReceiving {
      * {@code LOCATION_BRANCH_MISMATCH}, {@code CODE_INVALID}, {@code CODE_DUPLICATE} (twice in the transfer),
      * {@code PRICE_INVALID}; 404 {@code BRANCH_NOT_FOUND}, {@code CATEGORY_NOT_FOUND}, {@code LOCATION_NOT_FOUND}; 409
      * {@code CODE_IN_USE}, {@code TRANSFER_WRONG_STATUS}, {@code VERSION_CONFLICT}.
+     * <p>
+     * After acceptance (ACCEPTED, IN_TRANSIT) the items not yet received may still be re-mapped, so a category deleted,
+     * a location closed or a code taken meanwhile does not leave the hand-over stuck; the branch stays the one accepted
+     * (409 {@code BRANCH_LOCKED}), and a received item keeps its mapping (409 {@code ITEM_RECEIVED}).
      */
     @Transactional
     public Preview map(UUID id, Mapping in) {
         OrgTransfer t = theirs(id, in.version());
-        TransferRules.requireStatus(t.getStatus(), EnumSet.of(OrgTransfer.Status.PENDING_RECEIVER));
+        TransferRules.requireStatus(t.getStatus(), EnumSet.of(OrgTransfer.Status.PENDING_RECEIVER, OrgTransfer.Status.ACCEPTED,
+                OrgTransfer.Status.IN_TRANSIT));
+        boolean accepted = t.getStatus() != OrgTransfer.Status.PENDING_RECEIVER;
+        if (accepted && in.branchId() != null && !in.branchId().equals(t.getReceiverBranchId())) {
+            throw new ApiError(HttpStatus.CONFLICT, "The receiving branch was set when the transfer was accepted.", "BRANCH_LOCKED");
+        }
         UUID branch = in.branchId() != null ? in.branchId() : t.getReceiverBranchId();
         if (branch == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch the assets go to.", "BRANCH_REQUIRED");
         try {
@@ -179,6 +188,9 @@ public class TransferReceiving {
         for (ItemMapping m : list) {
             if (m.itemId() == null || !items.containsKey(m.itemId())) {
                 throw new ApiError(HttpStatus.BAD_REQUEST, "An item is not one of this transfer's.", "ITEM_UNKNOWN");
+            }
+            if (items.get(m.itemId()).getStatus() != OrgTransferItem.Status.INCLUDED) {
+                throw new ApiError(HttpStatus.CONFLICT, "This item was already received.", "ITEM_RECEIVED");
             }
             if (m.categoryId() != null) category(m.categoryId());
             if (m.locationId() != null) {

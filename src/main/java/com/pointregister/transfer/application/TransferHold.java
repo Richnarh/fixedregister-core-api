@@ -11,9 +11,9 @@ import java.util.UUID;
 
 /**
  * A submitted transfer holds its assets until it closes: they are not moved, disposed of, counted in a stock-take
- * adjustment or edited (status, place) elsewhere. A transfer waiting for the receiver past its date has expired and
- * holds nothing. Custody is not held. The query runs on the sender's side (the assets are the sender's), where
- * row-level security shows its transfers.
+ * adjustment or edited (status, place) elsewhere, nor handed to a custodian (submitting needed them back). A transfer
+ * waiting for the receiver past its date has expired and holds nothing. The query runs on the sender's side (the
+ * assets are the sender's), where row-level security shows its transfers.
  */
 @Component
 class TransferHold implements AssetHold {
@@ -25,7 +25,7 @@ class TransferHold implements AssetHold {
 
     @Override
     public List<Held> holds(Collection<UUID> assetIds, Purpose purpose) {
-        if (assetIds.isEmpty() || purpose == Purpose.CUSTODY) return List.of();
+        if (assetIds.isEmpty()) return List.of();
         return cs.sql("""
                         SELECT i.source_asset_id, t.id, t.number FROM org_transfer_item i JOIN org_transfer t ON t.id = i.transfer_id
                         WHERE i.source_asset_id IN (:assets) AND i.deleted_at IS NULL AND t.deleted_at IS NULL
