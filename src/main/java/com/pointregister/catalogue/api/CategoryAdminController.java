@@ -1,5 +1,6 @@
 package com.pointregister.catalogue.api;
 
+import com.pointregister.catalogue.application.CatalogueDeleteRules;
 import com.pointregister.catalogue.application.CategoryAdminService;
 import com.pointregister.catalogue.application.CategoryService;
 import com.pointregister.utils.ApiResponse;
@@ -38,6 +39,36 @@ public class CategoryAdminController {
     public ResponseEntity<ApiResponse<CategoryService.CategoryView>> update(@PathVariable UUID id,
                                                                             @RequestBody CategoryAdminService.CategoryChange request) {
         return ResponseEntity.ok(ApiResponse.success("Category updated", HttpStatus.OK, admin.updateCategory(id, request)));
+    }
+
+    @GetMapping("/categories/{id}/delete-check")
+    @PreAuthorize("@access.can('CATEGORY_MANAGE')")
+    @Operation(summary = "Whether the category may be deleted (never used, not the template's), else why: archive it instead")
+    public ResponseEntity<ApiResponse<CatalogueDeleteRules.DeleteCheck>> categoryDeleteCheck(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Checked", HttpStatus.OK, admin.categoryDeleteCheck(id)));
+    }
+
+    @DeleteMapping("/categories/{id}")
+    @PreAuthorize("@access.can('CATEGORY_MANAGE')")
+    @Operation(summary = "Delete a category never used, for good (send the version read and confirmName: the category's name)")
+    public ResponseEntity<ApiResponse<Void>> deleteCategory(@PathVariable UUID id, @RequestBody CategoryAdminService.Removal request) {
+        admin.deleteCategory(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Category deleted", HttpStatus.OK, null));
+    }
+
+    @GetMapping("/fields/{id}/delete-check")
+    @PreAuthorize("@access.can('CATEGORY_MANAGE')")
+    @Operation(summary = "Whether the field may be deleted (no value ever, not the template's), else why: hide it instead")
+    public ResponseEntity<ApiResponse<CatalogueDeleteRules.DeleteCheck>> fieldDeleteCheck(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success("Checked", HttpStatus.OK, admin.fieldDeleteCheck(id)));
+    }
+
+    @DeleteMapping("/fields/{id}")
+    @PreAuthorize("@access.can('CATEGORY_MANAGE')")
+    @Operation(summary = "Delete a field never used, for good (send the version read and confirmName: the field's label)")
+    public ResponseEntity<ApiResponse<Void>> deleteField(@PathVariable UUID id, @RequestBody CategoryAdminService.Removal request) {
+        admin.deleteField(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Field deleted", HttpStatus.OK, null));
     }
 
     @PostMapping("/fields")

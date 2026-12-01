@@ -621,7 +621,7 @@ public class TransferService {
         if (sectors.all()) return true;
         List<String> codes = sectors.filter(sectors.codes());
         return cs.sql("""
-                        SELECT count(*) FROM org_transfer_item i JOIN asset a ON a.id = i.source_asset_id
+                        SELECT i.id FROM org_transfer_item i JOIN asset a ON a.id = i.source_asset_id
                         WHERE i.transfer_id = :t AND i.deleted_at IS NULL AND a.sector_code NOT IN (:sectors)""")
                 .param("t", t.getId()).param("sectors", codes.isEmpty() ? List.of("") : codes).count() == 0;
     }

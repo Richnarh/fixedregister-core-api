@@ -32,10 +32,15 @@ public class CategoryAdminService {
     private final com.pointregister.access.application.AccessService access;
 
     private final List<FieldUsage> usage;
+    private final List<CatalogueUsage> uses;
+    private final com.pointregister.audit.application.AuditService audit;
 
     public CategoryAdminService(CrudService cs, OrgCounters counters, CategoryService categories,
-                                com.pointregister.access.application.AccessService access, List<FieldUsage> usage) {
+                                com.pointregister.access.application.AccessService access, List<FieldUsage> usage,
+                                List<CatalogueUsage> uses, com.pointregister.audit.application.AuditService audit) {
         this.usage = List.copyOf(usage);
+        this.uses = List.copyOf(uses);
+        this.audit = audit;
         this.cs = cs;
         this.counters = counters;
         this.categories = categories;
@@ -209,6 +214,90 @@ public class CategoryAdminService {
         cs.save(f);
         cs.flush();
         return fieldView(f);
+    }
+
+    // ---- deleting (only what was never used; the rest is archived, that is hidden)
+
+    /** {@code version} read and the name typed to confirm. */
+    public record Removal(Long version, String confirmName) {
+    }
+
+    /** {@code GET /categories/{id}/delete-check}: whether the Delete button shows, else why (404 {@code CATEGORY_NOT_FOUND}). */
+    public CatalogueDeleteRules.DeleteCheck categoryDeleteCheck(UUID id) {
+        return categoryCheck(category(id));
+    }
+
+    /**
+     * {@code DELETE /categories/{id}}: the rules checked again; the category and its field links go, written to the
+     * audit log. 400 {@code CONFIRM_NAME_MISMATCH}; 409 {@code TEMPLATE_NOT_DELETABLE}, {@code CATEGORY_IN_USE},
+     * {@code VERSION_CONFLICT}.
+     */
+    @Transactional
+    public void deleteCategory(UUID id, Removal in) {
+        AssetCategory c = category(id);
+        checkVersion(c.getVersion(), in == null ? null : in.version());
+        CatalogueDeleteRules.requireName(in.confirmName(), c.getName());
+        // two deletes or a delete and an edit of the category run one after the other
+        cs.getEm().lock(c, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        CatalogueDeleteRules.requireDeletable(categoryCheck(c), "CATEGORY");
+        for (CategoryField link : CategoryField.query(cs.getEm()).where(CategoryField._categoryId, c.getId()).list()) cs.delete(link);
+        c.setDeletedAt(com.pointregister.utils.AppTime.now());
+        cs.save(c);
+        cs.flush();
+        audit.record(c.getOrganisationId(), CurrentUser.id(), "CATEGORY_DELETED", "asset_category", c.getId(),
+                Map.of("name", c.getName(), "code", c.getCode(), "sectorCode", c.getSectorCode()));
+    }
+
+    /** {@code GET /fields/{id}/delete-check}: as for a category (404 {@code FIELD_NOT_FOUND}). */
+    public CatalogueDeleteRules.DeleteCheck fieldDeleteCheck(UUID id) {
+        return fieldCheck(field(id));
+    }
+
+    /**
+     * {@code DELETE /fields/{id}}: as for a category; 409 {@code FIELD_IN_USE}. A field never used has no values, so
+     * no asset's attributes change.
+     */
+    @Transactional
+    public void deleteField(UUID id, Removal in) {
+        FieldDefinition f = field(id);
+        checkVersion(f.getVersion(), in == null ? null : in.version());
+        CatalogueDeleteRules.requireName(in.confirmName(), f.getLabel());
+        cs.getEm().lock(f, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        CatalogueDeleteRules.requireDeletable(fieldCheck(f), "FIELD");
+        for (CategoryField link : CategoryField.query(cs.getEm()).where(CategoryField._fieldId, f.getId()).list()) cs.delete(link);
+        f.setDeletedAt(com.pointregister.utils.AppTime.now());
+        cs.save(f);
+        cs.flush();
+        audit.record(f.getOrganisationId(), CurrentUser.id(), "FIELD_DELETED", "field_definition", f.getId(),
+                Map.of("label", f.getLabel(), "key", f.getKey(), "sectorCode", f.getSectorCode()));
+    }
+
+    private CatalogueDeleteRules.DeleteCheck categoryCheck(AssetCategory c) {
+        if (c.getTemplateCode() != null) return CatalogueDeleteRules.check(true, List.of(), "category");
+        List<CatalogueUsage.Use> found = new ArrayList<>();
+        long children = AssetCategory.query(cs.getEm()).where(AssetCategory._parentId, c.getId())
+                .andWhereIsNull(AssetCategory._deletedAt).count();
+        if (children > 0) {
+            found.add(new CatalogueUsage.Use("SUBCATEGORIES", CatalogueDeleteRules.count(children, "sub-category", "sub-categories"), children));
+        }
+        for (CatalogueUsage u : uses) found.addAll(u.categoryUses(c.getSectorCode(), c.getId()));
+        return CatalogueDeleteRules.check(false, found, "category");
+    }
+
+    private CatalogueDeleteRules.DeleteCheck fieldCheck(FieldDefinition f) {
+        if (f.getTemplateKey() != null) return CatalogueDeleteRules.check(true, List.of(), "field");
+        List<CatalogueUsage.Use> found = new ArrayList<>();
+        for (CatalogueUsage u : uses) found.addAll(u.fieldUses(f.getSectorCode(), f.getKey()));
+        return CatalogueDeleteRules.check(false, found, "field");
+    }
+
+    private FieldDefinition field(UUID id) {
+        FieldDefinition f = FieldDefinition.query(cs.getEm()).where(FieldDefinition._id, id)
+                .andWhereIsNull(FieldDefinition._deletedAt).execute();
+        if (f == null || !access.sectorScope().reaches(f.getSectorCode())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Field not found", "FIELD_NOT_FOUND");
+        }
+        return f;
     }
 
     static final String CODE = "^[A-Z][A-Z0-9_]{1,39}$";
