@@ -70,12 +70,14 @@ public class WorkOrderService {
     private final ThirdPartyService thirdParties;
     private final MovementService movements;
     private final MediaService media;
+    private final ObjectProvider<com.pointregister.finance.application.ValueAdjustmentService> finance;
     private final ObjectProvider<ContractCover> contracts;
     private final List<WorkOrderListener> listeners;
 
     public WorkOrderService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, ApprovalService approvals,
                             OrgCounters counters, MaintenanceSettingsService settings, ThirdPartyService thirdParties,
                             MovementService movements, MediaService media, ObjectProvider<ContractCover> contracts,
+                            ObjectProvider<com.pointregister.finance.application.ValueAdjustmentService> finance,
                             List<WorkOrderListener> listeners) {
         this.cs = cs;
         this.access = access;
@@ -87,6 +89,7 @@ public class WorkOrderService {
         this.thirdParties = thirdParties;
         this.movements = movements;
         this.media = media;
+        this.finance = finance;
         this.contracts = contracts;
         this.listeners = List.copyOf(listeners);
     }
@@ -404,7 +407,8 @@ public class WorkOrderService {
     @Transactional
     public WorkOrderDetail decide(UUID id, Step in, boolean approve) {
         WorkOrder w = writable(id, in == null ? null : in.version());
-        boolean extraCost = w.getStatus() == WorkOrder.Status.ON_HOLD && EXTRA_COST_HOLD.equals(w.getHoldReason());
+        boolean extraCost = (w.getStatus() == WorkOrder.Status.ON_HOLD && EXTRA_COST_HOLD.equals(w.getHoldReason()))
+                || (w.getStatus() == WorkOrder.Status.COMPLETED && approvalState(w).outcome() == ApprovalRules.Outcome.PENDING);
         if (w.getStatus() != WorkOrder.Status.PENDING_APPROVAL && !extraCost) throw wrongStatus(w, "Nothing is waiting for approval.");
         ApprovalService.State state = approvals.decide(ApprovalRule.Subject.WORK_ORDER, w.getId(), approve, in == null ? null : in.note(),
                 List.of(w.getBranchId()), List.of(w.getSectorCode()));
@@ -687,11 +691,30 @@ public class WorkOrderService {
     public WorkOrderDetail close(UUID id, Step in) {
         WorkOrder w = writable(id, in == null ? null : in.version());
         MaintenanceRules.requireMove(w.getStatus(), WorkOrder.Status.CLOSED);
+        if (approvalState(w).outcome() == ApprovalRules.Outcome.PENDING) {
+            throw new ApiError(HttpStatus.CONFLICT, "The extra cost is waiting for approval.", "APPROVAL_PENDING");
+        }
+        if (w.getType() != WorkOrder.Type.EMERGENCY && w.getApprovedAmount() != null) {
+            BigDecimal actual = costTotal(w.getId());
+            if (MaintenanceRules.needsReapproval(w.getApprovedAmount(), actual, settings.current(w.getOrganisationId()).getExtraCostTolerance())) {
+                throw new ApiError(HttpStatus.CONFLICT, "The costs are above the approval: get the extra approved, or correct the costs.",
+                        "EXTRA_COST_NOT_APPROVED");
+            }
+        }
         w.setStatus(WorkOrder.Status.CLOSED);
         w.setClosedAt(AppTime.now());
         cs.save(w);
         cs.flush();
         step(w, "CLOSED", WorkOrder.Status.COMPLETED, w.getStatus(), MaintenanceRules.note(in == null ? null : in.note(), 1000), Map.of());
+        // an improvement adds to the asset's cost (an addition in both books) once its costs are locked
+        if (w.isIsImprovement()) {
+            BigDecimal total = costTotal(w.getId());
+            var f = finance.getIfAvailable();
+            if (f != null && total != null && total.signum() > 0) {
+                f.capitaliseImprovement(w.getAssetId(), total, AppTime.today(), w.getId(), w.getNumber());
+                step(w, "CAPITALISED", w.getStatus(), w.getStatus(), null, Map.of("amount", total));
+            }
+        }
         return detail(w);
     }
 
@@ -723,6 +746,15 @@ public class WorkOrderService {
         if (w.isOutOfService()) returnToService(w, null);
         step(w, "CANCELLED", from, w.getStatus(), reason, Map.of());
         return detail(w);
+    }
+
+    /** Labour and costs recorded on a work order. */
+    private BigDecimal costTotal(UUID workOrderId) {
+        BigDecimal t = cs.sql("""
+                        SELECT coalesce((SELECT sum(amount) FROM work_order_labour WHERE work_order_id = :wo AND deleted_at IS NULL), 0)
+                             + coalesce((SELECT sum(amount) FROM work_order_cost WHERE work_order_id = :wo AND deleted_at IS NULL), 0) AS total""")
+                .param("wo", workOrderId).scalar(BigDecimal.class);
+        return t == null ? BigDecimal.ZERO : t;
     }
 
     // ---- for the fault, cost and contract side of the module
@@ -781,6 +813,10 @@ public class WorkOrderService {
     public void costsChanged(WorkOrder w, BigDecimal actualTotal) {
         if (w.getType() == WorkOrder.Type.EMERGENCY || w.getApprovedAmount() == null || actualTotal == null) return;
         BigDecimal tolerance = settings.current(w.getOrganisationId()).getExtraCostTolerance();
+        if (w.getStatus() == WorkOrder.Status.COMPLETED) {
+            completedCostsChanged(w, actualTotal, tolerance);
+            return;
+        }
         if (!MaintenanceRules.needsReapproval(w.getApprovedAmount(), actualTotal, tolerance)) {
             // the costs are back within the approval: work held for the extra resumes
             if (w.getStatus() == WorkOrder.Status.ON_HOLD
@@ -819,8 +855,46 @@ public class WorkOrderService {
                 "difference", difference));
     }
 
+    /**
+     * Costs added after completion (a vendor's invoice, parts issued late): above the approval by more than the
+     * tolerance, the difference goes through approval while the work order stays COMPLETED, and it cannot be closed until
+     * approved (or the costs come back within it, which cancels the round).
+     */
+    private void completedCostsChanged(WorkOrder w, BigDecimal actualTotal, BigDecimal tolerance) {
+        boolean pending = approvalState(w).outcome() == ApprovalRules.Outcome.PENDING;
+        if (!MaintenanceRules.needsReapproval(w.getApprovedAmount(), actualTotal, tolerance)) {
+            if (pending) {
+                approvals.cancel(ApprovalRule.Subject.WORK_ORDER, w.getId());
+                w.setEstimatedCost(w.getApprovedAmount());
+                cs.save(w);
+                cs.flush();
+                step(w, "EXTRA_COST_WITHDRAWN", w.getStatus(), w.getStatus(), "The costs are within the approval again.", Map.of());
+            }
+            return;
+        }
+        if (pending && actualTotal.compareTo(w.getEstimatedCost() == null ? BigDecimal.ZERO : w.getEstimatedCost()) == 0) return;
+        BigDecimal difference = actualTotal.subtract(w.getApprovedAmount());
+        ApprovalService.State state = approvals.reopen(ApprovalRule.Subject.WORK_ORDER, w.getId(), w.getType().name(), difference);
+        w.setEstimatedCost(actualTotal);
+        if (state.outcome() == ApprovalRules.Outcome.APPROVED) w.setApprovedAmount(actualTotal);
+        cs.save(w);
+        cs.flush();
+        if (state.outcome() != ApprovalRules.Outcome.APPROVED) {
+            step(w, "EXTRA_COST_APPROVAL", w.getStatus(), w.getStatus(), null, Map.of("approved", w.getApprovedAmount(), "actual", actualTotal,
+                    "difference", difference));
+        }
+    }
+
     private void extraCostDecided(WorkOrder w, ApprovalService.State state, String note) {
-        if (state.outcome() == ApprovalRules.Outcome.APPROVED) {
+        if (state.outcome() == ApprovalRules.Outcome.APPROVED && w.getStatus() == WorkOrder.Status.COMPLETED) {
+            w.setApprovedAmount(w.getEstimatedCost());
+            cs.save(w);
+            cs.flush();
+            step(w, "EXTRA_COST_APPROVED", w.getStatus(), w.getStatus(), MaintenanceRules.note(note, 1000), Map.of());
+        } else if (state.outcome() == ApprovalRules.Outcome.REJECTED && w.getStatus() == WorkOrder.Status.COMPLETED) {
+            // it stays COMPLETED and cannot be closed until the costs are back within the approval
+            step(w, "EXTRA_COST_REJECTED", w.getStatus(), w.getStatus(), MaintenanceRules.note(note, 1000), Map.of());
+        } else if (state.outcome() == ApprovalRules.Outcome.APPROVED) {
             w.setApprovedAmount(w.getEstimatedCost());
             w.setStatus(WorkOrder.Status.IN_PROGRESS);
             w.setHoldReason(null);

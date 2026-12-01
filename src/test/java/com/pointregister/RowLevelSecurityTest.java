@@ -29,7 +29,9 @@ class RowLevelSecurityTest {
             "sync_tombstone", "device", "device_code_block", "device_sync_item", "sync_action", "sync_conflict",
             "maintenance_settings", "maintenance_plan", "maintenance_plan_task", "plan_asset_state", "meter_reading", "fault_request",
             "asset_public_token", "service_contract", "work_order", "work_order_task", "work_order_labour", "store", "part",
-            "part_stock", "part_movement", "work_order_cost", "work_order_step", "downtime", "operating_hours");
+            "part_stock", "part_movement", "work_order_cost", "work_order_step", "downtime", "operating_hours",
+            "finance_settings", "book", "category_finance", "tax_pool", "asset_book", "period", "depreciation_run", "depreciation_line",
+            "value_adjustment", "tax_pool_year", "disposal", "disposal_item", "gl_mapping", "journal_export", "journal_line");
 
     /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */
     private static final List<String> TRANSFER_TABLES = List.of("org_transfer", "org_transfer_item", "org_transfer_file",

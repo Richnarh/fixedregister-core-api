@@ -142,6 +142,13 @@ class CrossTenantApiTest {
                 "calendarInterval", 3, "calendarUnit", "MONTH")).data().path("id").asString());
         idsOfB.put("work-orders/id", api.post("/work-orders", tokenB, Map.of("assetId", idsOfB.get("assets/id"), "type", "CORRECTIVE",
                 "title", "Wobbly leg")).data().path("workOrder").path("id").asString());
+        // B's finance: a drafted run (which makes its books), its accounting book, a tax pool; any id for an export
+        idsOfB.put("depreciation-runs/id", api.post("/depreciation-runs", tokenB, Map.of("year", 2026, "month", 1)).data().path("id").asString());
+        idsOfB.put("assets/bookId", api.get("/finance/books", tokenB).data().get(0).path("id").asString());
+        idsOfB.put("tax/id", api.get("/tax/pools", tokenB).data().get(0).path("id").asString());
+        idsOfB.put("tax/year", "2026");
+        idsOfB.put("finance/categoryId", idsOfB.get("categories/id"));
+        idsOfB.put("finance/id", UUID.randomUUID().toString());
         // a month's last day, not an id, from before any organisation existed: A finds no snapshot of its own (404)
         idsOfB.put("inventory/period", "2000-01-31");
         idsOfB.put("exports/id", api.post("/exports", tokenB, Map.of("includeMedia", false)).data().path("id").asString());

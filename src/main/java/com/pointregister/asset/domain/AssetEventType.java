@@ -65,6 +65,9 @@ public enum AssetEventType {
     DOWNTIME_STARTED,
     DOWNTIME_ENDED,
 
+    // finance (the finance module)
+    VALUE_ADJUSTED,
+
     // mobile sync: an offline edit that clashed with the server, settled on the web
     SYNC_CONFLICT_RESOLVED;
 

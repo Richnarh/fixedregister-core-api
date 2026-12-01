@@ -17,8 +17,8 @@ public final class MediaRules {
     public static final long DOCUMENT_MAX = 20L * 1024 * 1024;
 
     /** The target types media can be attached to; each is owned by a module that implements {@link MediaTargets}. */
-    public static final Set<String> TARGET_TYPES = Set.of("asset", "asset_event", "movement", "work_order", "fault_request",
-            "service_contract");
+    public static final Set<String> TARGET_TYPES = Set.of("asset", "asset_event", "movement", "work_order", "fault_request", "value_adjustment",
+            "service_contract", "disposal");
 
     private MediaRules() {
     }
