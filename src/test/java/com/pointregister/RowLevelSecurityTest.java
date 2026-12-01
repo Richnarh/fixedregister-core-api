@@ -32,7 +32,8 @@ class RowLevelSecurityTest {
             "part_stock", "part_movement", "work_order_cost", "work_order_step", "downtime", "operating_hours",
             "finance_settings", "book", "category_finance", "tax_pool", "asset_book", "period", "depreciation_run", "depreciation_line",
             "value_adjustment", "tax_pool_year", "disposal", "disposal_item", "gl_mapping", "journal_export", "journal_line",
-            "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule");
+            "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule",
+            "opening_balance_job");
 
     /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */
     private static final List<String> TRANSFER_TABLES = List.of("org_transfer", "org_transfer_item", "org_transfer_file",

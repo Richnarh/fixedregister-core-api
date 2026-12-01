@@ -187,6 +187,11 @@ public class DepreciationRunService {
             r.setYear(month.getYear());
             r.setMonth(month.getMonthValue());
             r.setNumber(String.format("DR-%d-%05d", month.getYear(), counters.next(org, COUNTER)));
+            // the run first: its lines refer to it
+            r.setPreparedByMembershipId(CurrentUser.membershipId());
+            r.setPreparedAt(AppTime.now());
+            cs.save(r);
+            cs.flush();
         } else {
             cs.getEm().refresh(r, LockModeType.PESSIMISTIC_WRITE);
             for (DepreciationLine l : lines(r.getId())) cs.delete(l);
