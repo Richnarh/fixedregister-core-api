@@ -146,6 +146,33 @@ class SyncPushServiceTest {
     }
 
     @Test
+    void anEditOfAFieldChangedOnTheServerKeepsTheServersValueAndFlagsTheAsset() {
+        when(access.can("ASSET_EDIT")).thenReturn(true);
+        UUID id = UUID.randomUUID();
+        when(assets.values(id)).thenReturn(new AssetService.Values(Map.of("name", "Desk (server)", "description", "old"), 6));
+        when(assets.changedSince(id, 4, deviceId)).thenReturn(Set.of("name"));
+        when(assets.update(eq(id), any())).thenReturn(mock(AssetService.AssetView.class));
+        var a = new SyncPushService.Action("ASSET_UPDATE", "key-00000010", id, 4L,
+                JSON.readTree("{\"name\": \"Desk (device)\", \"description\": \"new\"}"), OffsetDateTime.now(), null);
+        var r = service.push(deviceId, new SyncPushService.Push(List.of(a)), "1.0.0").results().getFirst();
+        assertThat(r.result()).isEqualTo("conflict");
+        assertThat(r.conflictIds()).hasSize(1);
+        // the field not changed on the server is applied; the clashing one is kept for review
+        verify(assets).update(eq(id), argThat(c -> "new".equals(c.description()) && c.name() == null));
+        verify(cs).save(argThat((Object o) -> o instanceof com.pointregister.sync.domain.SyncConflict sc && sc.getField().equals("name")));
+        verify(assets).flagForSyncReview(eq(id), any());
+    }
+
+    @Test
+    void theReceiverNeverSeesTheSendersAsset() {
+        String receiverPart = SyncFeed.TRANSFER_ITEM_DATA.substring(SyncFeed.TRANSFER_ITEM_DATA.indexOf("ELSE"));
+        assertThat(receiverPart).doesNotContain("source_asset_id");
+        assertThat(SyncFeed.TRANSFER_DATA.substring(SyncFeed.TRANSFER_DATA.indexOf("ELSE"))).doesNotContain("sender_branch_id")
+                .doesNotContain("movement_id");
+        assertThat(SyncFeed.TABLES).extracting(SyncFeed.Table::entity).contains("org_transfer", "org_transfer_item");
+    }
+
+    @Test
     void numbersAreTheSameByValue() {
         assertThat(SyncPushService.same(JSON.readTree("12.50"), JSON.readTree("12.5"))).isTrue();
         assertThat(SyncPushService.same(JSON.readTree("\"a\""), JSON.readTree("\"a\""))).isTrue();

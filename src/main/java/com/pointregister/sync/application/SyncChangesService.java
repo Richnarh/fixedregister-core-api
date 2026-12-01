@@ -54,7 +54,10 @@ public class SyncChangesService {
     public record Change(String entity, Op op, UUID id, Long version, JsonNode data) {
     }
 
-    /** {@code reset}: start again from the cursor given (the start), keeping nothing but what this page deleted. */
+    /**
+     * {@code reset}: the device drops everything it holds and downloads again from the cursor given (the start): its
+     * reach grew, or it was away longer than deletes are kept ({@link SyncRules#TOMBSTONE_RETENTION}).
+     */
     public record Page(List<Change> changes, String cursor, boolean hasMore, boolean reset) {
     }
 
@@ -85,9 +88,13 @@ public class SyncChangesService {
                 }
             }
             // from the start already: this download brings the gained data anyway
-            if (scope.gainedOver(before) && !cursor.equals(SyncRules.Cursor.START)) {
-                return done(device, scope, new Page(List.of(), SyncRules.Cursor.START.toString(), true, true));
-            }
+            if (scope.gainedOver(before) && !cursor.equals(SyncRules.Cursor.START)) return reset(device, scope);
+        }
+        // away longer than deletes are kept: some it would need are gone, so it starts again. And a reset is pending
+        // until the device asks from the start: one whose answer was lost is sent again
+        if (!cursor.equals(SyncRules.Cursor.START) && (SyncRules.resetPending(device.getLastCursor())
+                || device.getLastSyncAt() != null && device.getLastSyncAt().isBefore(AppTime.now().minus(SyncRules.TOMBSTONE_RETENTION)))) {
+            return reset(device, scope);
         }
 
         params.put("tx", cursor.txid());
@@ -116,6 +123,8 @@ public class SyncChangesService {
         List<UUID> goneAssets = new ArrayList<>();
         List<UUID> goneMovements = new ArrayList<>();
         List<UUID> goneCategories = new ArrayList<>();
+        List<UUID> newTransfers = new ArrayList<>();
+        List<UUID> goneTransfers = new ArrayList<>();
         for (Candidate c : page) {
             String key = key(c.entity(), c.id());
             boolean had = held.contains(key);
@@ -123,18 +132,24 @@ public class SyncChangesService {
                 out.put(key, new Change(c.entity(), Op.upsert, c.id(), c.version(), data(c.data())));
                 if (!had && c.entity().equals("asset")) newAssets.add(c.id());
                 if (!had && c.entity().equals("movement")) newMovements.add(c.id());
+                if (!had && c.entity().equals("org_transfer")) newTransfers.add(c.id());
             } else if (had) {
                 out.put(key, new Change(c.entity(), Op.delete, c.id(), null, null));
                 if (c.entity().equals("asset")) goneAssets.add(c.id());
                 if (c.entity().equals("movement")) goneMovements.add(c.id());
                 if (c.entity().equals("asset_category")) goneCategories.add(c.id());
+                if (c.entity().equals("org_transfer")) goneTransfers.add(c.id());
             }
         }
-        // what hangs on an asset or a movement arrives and leaves with it (its own rows did not change)
+        // what hangs on an asset, a movement or a transfer arrives and leaves with it (its own rows did not change)
         dependents(params, SyncFeed.MEDIA_OF_ASSETS, "media", newAssets, out);
         dependents(params, SyncFeed.ITEMS_OF_MOVEMENTS, "movement_item", newMovements, out);
+        dependents(params, SyncFeed.MEDIA_OF_MOVEMENTS, "media", newMovements, out);
+        dependents(params, SyncFeed.ITEMS_OF_TRANSFERS, "org_transfer_item", newTransfers, out);
         drops(params, SyncFeed.HELD_MEDIA_OF_ASSETS, "media", goneAssets, out);
         drops(params, SyncFeed.HELD_ITEMS_OF_MOVEMENTS, "movement_item", goneMovements, out);
+        drops(params, SyncFeed.HELD_MEDIA_OF_MOVEMENTS, "media", goneMovements, out);
+        drops(params, SyncFeed.HELD_ITEMS_OF_TRANSFERS, "org_transfer_item", goneTransfers, out);
         drops(params, SyncFeed.HELD_FIELDS_OF_CATEGORIES, "category_field", goneCategories, out);
 
         List<Change> changes = new ArrayList<>(out.values());
@@ -142,6 +157,12 @@ public class SyncChangesService {
         forget(device, changes.stream().filter(c -> c.op() == Op.delete).toList());
         SyncRules.Cursor next = page.isEmpty() ? cursor : new SyncRules.Cursor(page.getLast().txid(), page.getLast().seq());
         return done(device, scope, new Page(changes, next.toString(), hasMore, false));
+    }
+
+    /** The device starts again: it drops what it holds, and so does the server's record of it. */
+    private Page reset(Device device, SyncRules.Scope scope) {
+        cs.sql("DELETE FROM device_sync_item WHERE device_id = :device").param("device", device.getId()).update();
+        return done(device, scope, new Page(List.of(), SyncRules.Cursor.START.toString(), true, true));
     }
 
     // ---- scope

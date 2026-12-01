@@ -95,6 +95,18 @@ public class Asset extends OrganisationRecord {
     @Column(name = "supplier")
     private String supplier;
 
+    /**
+     * An offline edit clashed with the server: open sync conflicts wait for review. Kept by the sync module through
+     * {@code AssetService.flagForSyncReview}, with SQL only (never written by an update of the entity).
+     */
+    public static final String _syncReview = "syncReview";
+    @Column(name = "sync_review", nullable = false, insertable = false, updatable = false)
+    private boolean syncReview;
+
+    public boolean isSyncReview() {
+        return syncReview;
+    }
+
     public static final String _acquisitionType = "acquisitionType";
     @Enumerated(EnumType.STRING)
     @Column(name = "acquisition_type")

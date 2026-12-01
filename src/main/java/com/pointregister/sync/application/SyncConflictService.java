@@ -188,6 +188,9 @@ public class SyncConflictService {
         data.put("value", value);
         data.put("deviceId", c.getDeviceId().toString());
         ledger.record(c.getAssetId(), AssetEventType.SYNC_CONFLICT_RESOLVED, data);
+        // the last open conflict settled: the asset no longer waits for review (counted under the asset's row lock)
+        assets.flagForSyncReview(c.getAssetId(), () -> SyncConflict.query(cs.getEm()).where(SyncConflict._assetId, c.getAssetId())
+                .andWhere(SyncConflict._status, SyncConflict.Status.OPEN).andWhereIsNull(SyncConflict._deletedAt).count() > 0);
         return get(c.getId());
     }
 

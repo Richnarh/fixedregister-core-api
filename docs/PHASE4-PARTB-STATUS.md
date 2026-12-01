@@ -36,10 +36,13 @@ of this work (the owner UI was not asked to build them yet).
   with the integration pass (an organisation B device, block, held item, action, conflict and tombstone).
 - Syncable tables: organisation (code, name, settings), `asset_code_setting`, `organisation_sector`, `code_pattern`,
   `evidence_rule`, `branch`, `location`, `asset_category`, `field_definition`, `category_field`, `asset`, `media`
-  (without its storage key), open `movement` carrying an asset of the device's sectors and its items of those sectors, and stock-takes being counted (added: a device
-  needs them to scan). Media and movement items arrive and leave with their asset or movement.
-  - **Not started: open transfers.** Part A's tables are not built yet; add them to `SyncFeed.TABLES` (and the
-    triggers) when they are.
+  (without its storage key; files of an asset, its events or a movement), open `movement` carrying an asset of the
+  device's sectors and its items of those sectors, and stock-takes being counted (added: a device needs them to scan).
+  Files, movement items and transfer items arrive and leave with their asset, movement or transfer.
+- Done (V45): open transfers (`org_transfer`, `org_transfer_item`, accepted or in transit) for the member's branches
+  and sectors. Two-sided: each side's device sees its own part. The sender: its branch, the movement, its own asset
+  per item. The receiver: its branch, the shared snapshot and its own mapping, never the sender's asset id. The other
+  organisation shows by the name and code stored on the transfer.
 
 ## Endpoints
 
@@ -65,7 +68,7 @@ of this work (the owner UI was not asked to build them yet).
 | `STOCKTAKE_SCAN` | Done. `entityId` = the stock-take; `data { code \| assetId, locationId, method }` |
 | `MOVEMENT_DISPATCH_SCAN`, `MOVEMENT_RECEIVE_SCAN` | Done. `entityId` = the movement; `data` = the web's dispatch / receipt, at the movement's current version; gps fills latitude and longitude |
 | `CONDITION_REPORT` | Done. `data { condition, status, note }`, or `{ damage: { ...the web's damage report } }` |
-| `TRANSFER_DISPATCH_SCAN`, `TRANSFER_RECEIVE_SCAN` | **Not started**: rejected `TRANSFERS_NOT_AVAILABLE` until Part A's scan services exist |
+| `TRANSFER_DISPATCH_SCAN`, `TRANSFER_RECEIVE_SCAN` | **Blocked on Part A**: the transfer hand-over (scan out, in transit, scan in) is not built (`TransferHandover` has no implementation). Until it is, rejected `TRANSFERS_NOT_AVAILABLE` |
 
 Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVersion`, `data`, `occurredAt`, `gps`.
 
@@ -83,7 +86,8 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
   sides hold the same value); the other fields of the edit are applied. The device's own earlier edits in the same push do not count as server
   changes. History from before V42 has no versions on
   its events: every field then counts as changed.
-  - Partial: "flag the asset for review" is its open conflicts (`/sync/conflicts?assetId=`); the asset row has no flag.
+- Done (V45): the asset is flagged for review (`asset.sync_review`, `syncReview` on the asset and in the feed) while it
+  has open conflicts; settling the last one clears it. Not an edit: no version, no event.
 - Done: asset codes. A block code must render a number of one of the device's blocks (`CODE_BLOCK_INVALID`); every
   code is claimed in the registry. A clash is rejected `CODE_IN_USE` and held for review.
 - Done: files. Records sync first; files upload through the Phase 2 tickets and link with `EVIDENCE_ATTACH`.
@@ -99,9 +103,10 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
   - Switching organisation with a token that names its session continues that session (rotates its newest token),
     never starts a new one; an ended session answers 401 `SESSION_ENDED`.
   - Tokens issued before this change carry no `sid` and end at their expiry (15 minutes).
-- Partial: `X-App-Version` below the minimum answers 426 `UPGRADE_REQUIRED` (sign-in included). The minimum is a
-  server setting (`pointregister.mobile.min-app-version`, env `MOBILE_MIN_APP_VERSION`), not yet editable in the
-  platform console.
+- Done (V45): `X-App-Version` below the minimum answers 426 `UPGRADE_REQUIRED` (sign-in included). The minimum is
+  set in the platform console (`GET`/`PUT /platform/settings/mobile` `{ minAppVersion }`, in the platform audit log;
+  table `platform_setting`, written only by the platform role) and applies within a minute; unset, the server setting
+  `pointregister.mobile.min-app-version` (env `MOBILE_MIN_APP_VERSION`) applies.
 - Done: the existing tokens apply, unchanged.
 - Done: scope changes, by branch id (a branch moved into or out of the member's part of the tree counts). When the
   member's reach shrinks, the next `/sync/changes` sends deletes for what they lost
@@ -113,9 +118,11 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
   session only. The app syncs right after signing in.
 - Every signed-in request now checks its session against `revoked_session` (one key lookup).
 - A long transaction anywhere on the database holds the feed back (never loses rows) until it ends.
-- Files attached to a movement (`target_type = movement`) are not synced; `sync_tombstone` has no clean-up yet.
-- A hard delete of a syncable row needs the tenant bound (the tombstone is a tenant row); no such delete runs
-  outside a tenant transaction today.
+- Done (V45): a daily job clears tombstones older than 90 days (a device away longer gets `reset` and downloads
+  again) and revoked sessions older than 31 days (every token of them has expired). A reset also clears the server's
+  record of what the device holds.
+- Done (V45): a hard delete outside a tenant transaction still writes its tombstone (a policy lets the trigger's
+  owner insert it).
 - `ASSET_CREATE` with the id of an asset out of reach answers `ASSET_EXISTS` (ids are UUID v7 made on the device).
 
 ## Web screens
@@ -126,6 +133,9 @@ Each action carries `idempotencyKey` (8 to 128 characters), `entityId`, `baseVer
 
 - Done: an independent review of the diff; its findings were fixed (sector filter on movements, branch moves,
   the device's own edits, reach on held actions, no audit row per sync page, event time) or are listed under limits.
+- Done: a review of the V45 round; fixed: clearing the minimum version (platform role DELETE), a reset whose answer
+  was lost is sent again until the device asks from the start, the review flag decided under the asset's row lock,
+  per-side indexes for the transfer feed.
 - Done (unit): `DeviceSessionTest` (the `sid` claim, the device following its session, revoking ends it, the filter
   refuses a revoked session without the header, 426 for an old app), `SyncRulesTest` (cursors, app versions, device times, offline edits, scope changes, block codes) and
   `SyncPushServiceTest` (results per action and in order, duplicates, held codes, bad data). `ModuleBoundaryTest`

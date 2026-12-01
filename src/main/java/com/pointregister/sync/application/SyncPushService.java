@@ -317,6 +317,7 @@ public class SyncPushService {
             conflicts.add(c.getId());
         }
         cs.flush();
+        assets.flagForSyncReview(id, () -> true);
         return new Outcome("conflict", version, conflicts, Map.of("fields", clash.keySet()));
     }
 

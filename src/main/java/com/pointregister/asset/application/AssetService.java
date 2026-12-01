@@ -79,7 +79,7 @@ public class AssetService {
                             Integer usefulLifeMonths, AssetRules.AgeBand ageBand, Asset.AcquisitionType acquisitionType,
                             JsonNode attributes,
                             OffsetDateTime createdAt, OffsetDateTime updatedAt,
-                            long version) {
+                            long version, boolean syncReview) {
     }
 
     /** {@code branchId} may be left out when the person reaches only one open branch. */
@@ -177,6 +177,22 @@ public class AssetService {
     public Values values(UUID id) {
         Asset a = reachable(id);
         return new Values(snapshot(a), a.getVersion());
+    }
+
+    /**
+     * Flags the asset for review (an offline edit clashed with the server) or clears the flag. {@code review} is asked
+     * once the asset's row is locked, so a conflict opened or settled at the same moment is counted. Not an edit: no
+     * version, no event (the conflict and its settling are). 404 {@code ASSET_NOT_FOUND} when out of reach.
+     */
+    @Transactional
+    public void flagForSyncReview(UUID id, java.util.function.BooleanSupplier review) {
+        Asset a = reachable(id);
+        cs.sql("SELECT 1 FROM asset WHERE id = :id FOR UPDATE").param("id", a.getId()).scalar(Integer.class);
+        boolean flag = review.getAsBoolean();
+        cs.sql("UPDATE asset SET sync_review = :review WHERE id = :id AND sync_review <> :review")
+                .param("review", flag)
+                .param("id", a.getId())
+                .update();
     }
 
     /**
@@ -807,6 +823,7 @@ public class AssetService {
                         a.getUsefulLifeMonths() != null ? a.getUsefulLifeMonths() : names.lives().get(a.getCategoryId()),
                         com.pointregister.utils.AppTime.today()),
                 a.getAcquisitionType(),
-                JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes()), a.getCreatedAt(), a.getUpdatedAt(), a.getVersion());
+                JSON.readTree(a.getAttributes() == null ? "{}" : a.getAttributes()), a.getCreatedAt(), a.getUpdatedAt(), a.getVersion(),
+                a.isSyncReview());
     }
 }

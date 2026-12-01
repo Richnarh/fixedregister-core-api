@@ -39,9 +39,15 @@ public class PlatformService {
     private final Uploads uploads;
     private final CrudService cs;
     private final TransactionTemplate appTx;
+    private final com.pointregister.sync.application.AppVersionPolicy appVersions;
+    private final String defaultMinAppVersion;
 
     public PlatformService(PlatformDb db, PlatformAudit audit, JwtService jwt, Uploads uploads, CrudService cs,
-                           PlatformTransactionManager tm) {
+                           PlatformTransactionManager tm, com.pointregister.sync.application.AppVersionPolicy appVersions,
+                           @org.springframework.beans.factory.annotation.Value("${pointregister.mobile.min-app-version:1.0.0}")
+                           String defaultMinAppVersion) {
+        this.appVersions = appVersions;
+        this.defaultMinAppVersion = defaultMinAppVersion;
         this.db = db;
         this.audit = audit;
         this.jwt = jwt;
@@ -61,6 +67,10 @@ public class PlatformService {
     }
 
     public record SupportSession(String accessToken, String tokenType, long expiresIn, UUID organisationId, String access) {
+    }
+
+    /** The mobile app's settings: the oldest version still supported (null: the server's default applies). */
+    public record MobileSettings(String minAppVersion, String defaultMinAppVersion, OffsetDateTime updatedAt, String updatedBy) {
     }
 
     public record AuditRow(UUID id, OffsetDateTime occurredAt, UUID adminId, String action, UUID organisationId, String details,
@@ -285,5 +295,49 @@ public class PlatformService {
         if (value instanceof Timestamp t) return t.toInstant();
         if (value instanceof OffsetDateTime o) return o.toInstant();
         throw new IllegalStateException("Unexpected time " + value);
+    }
+
+    // ---- the mobile app
+
+    /** The oldest app version still supported, as set here. */
+    public MobileSettings mobileSettings() {
+        return db.inTransaction(jdbc -> mobileSettings(jdbc));
+    }
+
+    /**
+     * Sets the oldest app version still supported: requests of an older app answer 426 UPGRADE_REQUIRED (within a minute).
+     * Blank clears it (the server's default applies). 400 {@code APP_VERSION_INVALID}.
+     */
+    public MobileSettings setMinAppVersion(PlatformAdmin admin, String version, HttpServletRequest http) {
+        String v = JavaUtils.trimToNull(version);
+        if (v != null && !com.pointregister.sync.application.SyncRules.validVersion(v)) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "A version is like 1.4.2.", "APP_VERSION_INVALID");
+        }
+        MobileSettings out = db.inTransaction(jdbc -> {
+            String before = jdbc.query("SELECT value FROM platform_setting WHERE key = ?", rs -> rs.next() ? rs.getString(1) : null,
+                    com.pointregister.sync.application.AppVersionPolicy.KEY);
+            if (v == null) {
+                jdbc.update("DELETE FROM platform_setting WHERE key = ?", com.pointregister.sync.application.AppVersionPolicy.KEY);
+            } else {
+                jdbc.update("""
+                                INSERT INTO platform_setting (key, value, updated_at, updated_by) VALUES (?, ?, now(), ?)
+                                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by""",
+                        com.pointregister.sync.application.AppVersionPolicy.KEY, v, "platform:" + admin.email());
+            }
+            java.util.Map<String, Object> details = new java.util.LinkedHashMap<>();
+            details.put("from", before);
+            details.put("to", v);
+            audit.write(jdbc, admin.id(), "MOBILE_MIN_VERSION_SET", null, details, http);
+            return mobileSettings(jdbc);
+        });
+        appVersions.refresh();
+        return out;
+    }
+
+    private MobileSettings mobileSettings(org.springframework.jdbc.core.JdbcTemplate jdbc) {
+        return jdbc.query("SELECT value, updated_at, updated_by FROM platform_setting WHERE key = ?",
+                rs -> rs.next() ? new MobileSettings(rs.getString(1), defaultMinAppVersion, rs.getObject(2, OffsetDateTime.class), rs.getString(3))
+                        : new MobileSettings(null, defaultMinAppVersion, null, null),
+                com.pointregister.sync.application.AppVersionPolicy.KEY);
     }
 }

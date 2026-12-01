@@ -23,6 +23,10 @@ public final class SyncRules {
     public static final int MAX_BLOCK = 500;
     public static final int MAX_OPEN_BLOCKS = 20;
     public static final Duration BLOCK_LIFETIME = Duration.ofDays(30);
+    /** Deletes (tombstones) are kept this long; a device away longer downloads everything again. */
+    public static final Duration TOMBSTONE_RETENTION = Duration.ofDays(90);
+    /** A revoked session is remembered past the life of its longest token (a 30-day refresh token). */
+    public static final Duration REVOKED_SESSION_RETENTION = Duration.ofDays(31);
 
     private static final Pattern CURSOR = Pattern.compile("^(\\d{1,19})\\.(\\d{1,19})$");
     private static final Pattern VERSION = Pattern.compile("^(\\d{1,6})(?:\\.(\\d{1,6}))?(?:\\.(\\d{1,6}))?(?:[-+].*)?$");
@@ -50,6 +54,14 @@ public final class SyncRules {
         public String toString() {
             return txid + "." + seq;
         }
+    }
+
+    /**
+     * Whether the server last answered this device from the start (a reset, or never synced): a device then asking
+     * from a later cursor missed that answer and must start again.
+     */
+    public static boolean resetPending(String lastCursor) {
+        return lastCursor == null || Cursor.START.toString().equals(lastCursor);
     }
 
     /** The cursor sent ({@code null}, blank or "0": from the start). 400 {@code CURSOR_INVALID}. */

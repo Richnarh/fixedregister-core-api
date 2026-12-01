@@ -1,5 +1,6 @@
 package com.pointregister.config;
 
+import com.pointregister.sync.application.AppVersionPolicy;
 import com.pointregister.sync.application.DeviceService;
 import com.pointregister.sync.application.SyncRules;
 import com.pointregister.utils.ApiResponse;
@@ -20,7 +21,8 @@ import java.util.UUID;
 /**
  * The mobile app's headers, on every request that carries them (after the security filters):
  * <ul>
- *   <li>{@code X-App-Version} below the oldest supported version ({@code pointregister.mobile.min-app-version}): 426
+ *   <li>{@code X-App-Version} below the oldest supported version ({@link AppVersionPolicy}: the platform console's, else
+ *   {@code pointregister.mobile.min-app-version}): 426
  *   {@code UPGRADE_REQUIRED}, before anything else, sign-in included; not a version: 400 {@code APP_VERSION_INVALID}.</li>
  *   <li>{@code X-Device-Id} of a signed-in request: the device must be one of the member's and not revoked (401
  *   {@code DEVICE_REVOKED}, {@code DEVICE_UNKNOWN}).</li>
@@ -32,12 +34,12 @@ public class DeviceFilter extends OncePerRequestFilter {
     public static final String VERSION_HEADER = "X-App-Version";
 
     private final DeviceService devices;
-    private final String minimumVersion;
+    private final AppVersionPolicy versions;
     private final JsonMapper json = JsonMapper.builder().build();
 
-    public DeviceFilter(DeviceService devices, String minimumVersion) {
+    public DeviceFilter(DeviceService devices, AppVersionPolicy versions) {
         this.devices = devices;
-        this.minimumVersion = minimumVersion;
+        this.versions = versions;
     }
 
     @Override
@@ -49,6 +51,7 @@ public class DeviceFilter extends OncePerRequestFilter {
                 write(response, HttpStatus.BAD_REQUEST, "X-App-Version is not an app version (e.g. 1.4.2).", "APP_VERSION_INVALID", null);
                 return;
             }
+            String minimumVersion = versions.minimum();
             if (SyncRules.belowMinimum(version, minimumVersion)) {
                 write(response, HttpStatus.UPGRADE_REQUIRED, "This version of the app is no longer supported. Update it to continue.",
                         "UPGRADE_REQUIRED", Map.of("minimumVersion", minimumVersion));

@@ -61,9 +61,8 @@ public class SecurityConfig {
     /** The mobile app's X-App-Version (426 below the minimum) and X-Device-Id (401 once revoked), after the security filters. */
     @Bean
     public org.springframework.boot.web.servlet.FilterRegistrationBean<DeviceFilter> deviceFilter(
-            com.pointregister.sync.application.DeviceService devices,
-            @Value("${pointregister.mobile.min-app-version:1.0.0}") String minimumVersion) {
-        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new DeviceFilter(devices, minimumVersion));
+            com.pointregister.sync.application.DeviceService devices, com.pointregister.sync.application.AppVersionPolicy versions) {
+        var registration = new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new DeviceFilter(devices, versions));
         registration.setOrder(org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties.DEFAULT_FILTER_ORDER + 4);
         return registration;
     }

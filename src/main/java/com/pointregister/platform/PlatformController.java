@@ -53,6 +53,24 @@ public class PlatformController {
     public record SupportSessionRequest(@NotNull UUID grantId) {
     }
 
+    /** {@code minAppVersion}: the oldest mobile app version still supported; blank for the server's default. */
+    public record MobileSettingsRequest(@Nullable @Size(max = 40) String minAppVersion) {
+    }
+
+    @GetMapping("/settings/mobile")
+    @Operation(summary = "The mobile app's settings: the oldest version still supported")
+    public ResponseEntity<ApiResponse<PlatformService.MobileSettings>> mobileSettings() {
+        return ResponseEntity.ok(ApiResponse.success("Mobile settings retrieved", HttpStatus.OK, platform.mobileSettings()));
+    }
+
+    @PutMapping("/settings/mobile")
+    @Operation(summary = "Set the oldest mobile app version still supported (older apps get 426 UPGRADE_REQUIRED); blank: the default")
+    public ResponseEntity<ApiResponse<PlatformService.MobileSettings>> setMobileSettings(@Valid @RequestBody MobileSettingsRequest request,
+                                                                                      HttpServletRequest http) {
+        return ResponseEntity.ok(ApiResponse.success("Mobile settings saved", HttpStatus.OK,
+                platform.setMinAppVersion(PlatformGuard.admin(http), request.minAppVersion(), http)));
+    }
+
     @PostMapping("/auth/login")
     @Operation(summary = "Platform sign-in, first step (the first time, it also returns the authenticator to set up)")
     public ResponseEntity<ApiResponse<PlatformAuthService.StepResponse>> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {

@@ -48,6 +48,14 @@ class SyncRulesTest {
     }
 
     @Test
+    void aResetStaysPendingUntilTheDeviceAsksFromTheStart() {
+        // the server's last answer was the start (a reset, or never synced): a later cursor means that answer was lost
+        assertThat(SyncRules.resetPending("0.0")).isTrue();
+        assertThat(SyncRules.resetPending(null)).isTrue();
+        assertThat(SyncRules.resetPending("918273.42")).isFalse();
+    }
+
+    @Test
     void theLimitIsKeptInBounds() {
         assertThat(SyncRules.limit(null)).isEqualTo(500);
         assertThat(SyncRules.limit(0)).isEqualTo(1);

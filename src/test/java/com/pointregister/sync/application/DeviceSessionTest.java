@@ -168,7 +168,7 @@ class DeviceSessionTest {
         when(service.sessionRevoked(session)).thenReturn(true);
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        new DeviceFilter(service, "1.0.0").doFilter(new MockHttpServletRequest("GET", "/assets"), response, chain);
+        new DeviceFilter(service, minimum("1.0.0")).doFilter(new MockHttpServletRequest("GET", "/assets"), response, chain);
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(response.getContentAsString()).contains("DEVICE_REVOKED");
         verifyNoInteractions(chain);
@@ -180,7 +180,7 @@ class DeviceSessionTest {
         DeviceService service = mock(DeviceService.class);
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        new DeviceFilter(service, "1.0.0").doFilter(new MockHttpServletRequest("GET", "/assets"), response, chain);
+        new DeviceFilter(service, minimum("1.0.0")).doFilter(new MockHttpServletRequest("GET", "/assets"), response, chain);
         verify(chain).doFilter(any(), any());
     }
 
@@ -190,9 +190,49 @@ class DeviceSessionTest {
         request.addHeader("X-App-Version", "0.9.0");
         MockHttpServletResponse response = new MockHttpServletResponse();
         FilterChain chain = mock(FilterChain.class);
-        new DeviceFilter(mock(DeviceService.class), "1.0.0").doFilter(request, response, chain);
+        new DeviceFilter(mock(DeviceService.class), minimum("1.0.0")).doFilter(request, response, chain);
         assertThat(response.getStatus()).isEqualTo(426);
         assertThat(response.getContentAsString()).contains("UPGRADE_REQUIRED");
         verifyNoInteractions(chain);
+    }
+
+    static AppVersionPolicy minimum(String version) {
+        AppVersionPolicy p = mock(AppVersionPolicy.class);
+        when(p.minimum()).thenReturn(version);
+        return p;
+    }
+
+    // ---- the minimum version: the platform console's, else the server's
+
+    @Test
+    void theConsolesMinimumWinsAndIsKeptAMinute() {
+        CrudService db = mock(CrudService.class);
+        @SuppressWarnings("unchecked")
+        com.pointregister.factory.QueryBuilder<com.pointregister.factory.Row> q = mock(com.pointregister.factory.QueryBuilder.class, RETURNS_SELF);
+        when(db.sql(anyString())).thenReturn(q);
+        when(q.scalar(String.class)).thenReturn("2.1.0");
+        AppVersionPolicy policy = new AppVersionPolicy(db, mock(org.springframework.transaction.PlatformTransactionManager.class), "1.0.0");
+        assertThat(policy.minimum()).isEqualTo("2.1.0");
+        when(q.scalar(String.class)).thenReturn("3.0.0");
+        // kept for a minute ...
+        assertThat(policy.minimum()).isEqualTo("2.1.0");
+        // ... unless the console just changed it
+        policy.refresh();
+        assertThat(policy.minimum()).isEqualTo("3.0.0");
+    }
+
+    @Test
+    void withoutTheConsolesValueTheServerSettingApplies() {
+        CrudService db = mock(CrudService.class);
+        @SuppressWarnings("unchecked")
+        com.pointregister.factory.QueryBuilder<com.pointregister.factory.Row> q = mock(com.pointregister.factory.QueryBuilder.class, RETURNS_SELF);
+        when(db.sql(anyString())).thenReturn(q);
+        when(q.scalar(String.class)).thenReturn(null);
+        AppVersionPolicy policy = new AppVersionPolicy(db, mock(org.springframework.transaction.PlatformTransactionManager.class), "1.2.0");
+        assertThat(policy.minimum()).isEqualTo("1.2.0");
+        // the database out of reach: the last known value, else the server setting
+        when(q.scalar(String.class)).thenThrow(new IllegalStateException("down"));
+        policy.refresh();
+        assertThat(policy.minimum()).isEqualTo("1.2.0");
     }
 }
