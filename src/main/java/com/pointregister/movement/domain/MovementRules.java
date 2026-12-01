@@ -23,6 +23,8 @@ import java.util.Set;
  *   RECEIVED -complete (every difference resolved)-> COMPLETED
  *   DISPOSAL: IN_TRANSIT -complete (every asset disposed of)-> COMPLETED
  *   REQUESTED / APPROVED -cancel-> CANCELLED
+ *   ORG_TRANSFER: opened APPROVED and dispatched by the transfer, settled by the receiver's scan in (RECEIVED while a
+ *   shortage is unresolved, else COMPLETED); its differences are resolved here
  * </pre>
  */
 public final class MovementRules {
@@ -50,6 +52,8 @@ public final class MovementRules {
     /** Whether the action can be taken now. */
     public static boolean allowed(Action action, Type type, Status status) {
         if (!ALLOWED.get(action).contains(status)) return false;
+        // a transfer's hand-over is driven by the transfer (dispatch and receive scans): only its date can change here
+        if (type == Type.ORG_TRANSFER) return action == Action.EXTEND;
         return switch (action) {
             // nothing comes back from a disposal: it completes once its assets are disposed of
             case RECEIVE, REPORT_DIFFERENCE -> type != Type.DISPOSAL;
@@ -65,6 +69,11 @@ public final class MovementRules {
             throw new ApiError(HttpStatus.CONFLICT, "This movement is " + label(status) + ": it cannot be "
                     + past(action) + " now.", "MOVEMENT_STATUS");
         }
+    }
+
+    /** Whether received, found or refused assets come back to the branch they left (a third party, a transfer). */
+    public static boolean returnsHome(Type type) {
+        return type == Type.THIRD_PARTY || type == Type.ORG_TRANSFER;
     }
 
     /** The status a dispatch leads to. */

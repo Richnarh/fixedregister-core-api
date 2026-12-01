@@ -124,11 +124,15 @@ public class MovementDocuments {
         f.add(new ReportDocument.Fact("Type", label(s.type().name())));
         f.add(new ReportDocument.Fact("Status", label(s.status().name())));
         f.add(new ReportDocument.Fact("From", nz(s.fromBranchName())));
-        String to = s.type() == Movement.Type.THIRD_PARTY || s.type() == Movement.Type.DISPOSAL
+        String to = s.type() == Movement.Type.ORG_TRANSFER ? nz(s.toOrganisationName())
+                : s.type() == Movement.Type.THIRD_PARTY || s.type() == Movement.Type.DISPOSAL
                 ? nz(s.thirdPartyName()) : nz(s.toBranchName());
         f.add(new ReportDocument.Fact("To", to));
         if (s.purpose() != null) f.add(new ReportDocument.Fact("Purpose", label(s.purpose().name())));
-        if (s.reference() != null) f.add(new ReportDocument.Fact("Reference", s.reference()));
+        // a transfer's hand-over prints its transfer number
+        if (s.reference() != null) {
+            f.add(new ReportDocument.Fact(s.type() == Movement.Type.ORG_TRANSFER ? "Transfer" : "Reference", s.reference()));
+        }
         f.add(new ReportDocument.Fact("Requested", s.requestedAt() == null ? "" : DATE.format(s.requestedAt()) + " by " + nz(v.requestedBy())));
         if (s.dispatchedAt() != null) f.add(new ReportDocument.Fact("Dispatched", DATE.format(s.dispatchedAt())
                 + (v.dispatchedBy() == null ? "" : " by " + v.dispatchedBy())));

@@ -143,6 +143,9 @@ class MovementOverdueJob {
             case DISPOSAL -> count + " leaving " + from + " for disposal, expected on " + date;
             case BRANCH_TO_BRANCH -> count + " in transit from " + from + " to "
                     + branches.getOrDefault(m.getToBranchId(), "another branch") + ", expected on " + date;
+            case ORG_TRANSFER -> count + " in transit from " + from + " to "
+                    + (m.getToOrganisationName() == null ? "another organisation" : m.getToOrganisationName())
+                    + (m.getReference() == null ? "" : " (transfer " + m.getReference() + ")") + ", expected on " + date;
         };
     }
 }

@@ -18,7 +18,7 @@ class MovementRulesTest {
 
     @Test
     void theHappyPathOfEachType() {
-        for (Type type : Type.values()) {
+        for (Type type : java.util.EnumSet.complementOf(java.util.EnumSet.of(Type.ORG_TRANSFER))) {
             assertThat(MovementRules.allowed(Action.APPROVE, type, Status.REQUESTED)).isTrue();
             assertThat(MovementRules.allowed(Action.DISPATCH, type, Status.APPROVED)).isTrue();
             assertThat(MovementRules.allowed(Action.CANCEL, type, Status.REQUESTED)).isTrue();
@@ -148,6 +148,24 @@ class MovementRulesTest {
         i.setDifference(difference);
         i.setResolution(resolution);
         return i;
+    }
+
+    @Test
+    void aTransfersHandOverIsDrivenByTheTransfer() {
+        // the transfer opens it dispatched and settles it: on the movement itself only the date changes
+        for (Action action : Action.values()) {
+            for (Status status : Status.values()) {
+                assertThat(MovementRules.allowed(action, Type.ORG_TRANSFER, status))
+                        .as(action + " in " + status)
+                        .isEqualTo(action == Action.EXTEND && (status == Status.APPROVED || status == Status.IN_TRANSIT
+                                || status == Status.WITH_THIRD_PARTY));
+            }
+        }
+        assertCode(() -> MovementRules.check(Action.RECEIVE, Type.ORG_TRANSFER, Status.IN_TRANSIT), "MOVEMENT_STATUS");
+        assertThat(MovementRules.returnsHome(Type.ORG_TRANSFER)).isTrue();
+        assertThat(MovementRules.returnsHome(Type.THIRD_PARTY)).isTrue();
+        assertThat(MovementRules.returnsHome(Type.BRANCH_TO_BRANCH)).isFalse();
+        assertThat(MovementRules.dispatched(Type.ORG_TRANSFER)).isEqualTo(Status.IN_TRANSIT);
     }
 
     private static void assertCode(Runnable r, String code) {

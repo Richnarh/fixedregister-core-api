@@ -55,6 +55,19 @@ public class CategoryService {
      * for a category the organisation does not have.
      */
     public List<FieldView> fields(String sectorCode, UUID categoryId) {
+        return fields(sectorCode, categoryId, true);
+    }
+
+    /**
+     * The fields of a category for a record the server writes on the organisation's behalf (an asset received through
+     * a transfer, mapped by whoever accepted it): no sector reach check on the person whose action triggered it.
+     * 404 {@code CATEGORY_NOT_FOUND} when the category is gone.
+     */
+    public List<FieldView> fieldsForRecord(UUID categoryId) {
+        return fields(null, java.util.Objects.requireNonNull(categoryId), false);
+    }
+
+    private List<FieldView> fields(String sectorCode, UUID categoryId, boolean reach) {
         String sector = normalise(sectorCode);
         Set<UUID> lineage = null;
         if (categoryId != null) {
@@ -63,7 +76,7 @@ public class CategoryService {
                     .andWhereIsNull(AssetCategory._deletedAt)
                     .execute();
             if (category == null || (sector != null && !sector.equals(category.getSectorCode()))
-                    || !access.sectorScope().reaches(category.getSectorCode())) {
+                    || (reach && !access.sectorScope().reaches(category.getSectorCode()))) {
                 throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
             }
             sector = category.getSectorCode();
@@ -73,7 +86,7 @@ public class CategoryService {
         if (sector != null) q.andWhere(FieldDefinition._sectorCode, sector);
         // a member limited to some sectors sees only theirs
         var scope = access.sectorScope();
-        if (!scope.all()) q.andWhereIn(FieldDefinition._sectorCode, scope.codes().isEmpty() ? List.of("") : scope.codes());
+        if (reach && !scope.all()) q.andWhereIn(FieldDefinition._sectorCode, scope.codes().isEmpty() ? List.of("") : scope.codes());
         List<FieldDefinition> fields = q.orderByAsc(FieldDefinition._sectorCode).thenByAsc(FieldDefinition._sortOrder).list();
 
         Map<UUID, List<UUID>> links = new HashMap<>();

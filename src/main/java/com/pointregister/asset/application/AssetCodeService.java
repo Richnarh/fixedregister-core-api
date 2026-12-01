@@ -332,6 +332,27 @@ public class AssetCodeService {
                 .update();
     }
 
+    /**
+     * Keeps another organisation's code of the asset (the sender's, after a transfer) as an EXTERNAL reference in
+     * {@code scopeKey} (the sender's own scope, never one of this organisation's code scopes): it never blocks this
+     * organisation's codes. A code that is not a valid code, or is already kept, is skipped.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void external(UUID assetId, String scopeKey, String code) {
+        if (code == null || !AssetCodes.valid(code) || scopeKey == null || !scopeKey.startsWith("X:")) return;
+        cs.sql("""
+                        INSERT INTO asset_code_alias (id, organisation_id, asset_id, code, scope_key, kind, created_at, created_by)
+                        VALUES (:id, :org, :asset, :code, :scope, 'EXTERNAL', now(), :by)
+                        ON CONFLICT (organisation_id, scope_key, code) DO NOTHING""")
+                .param("id", JavaUtils.genId())
+                .param("org", CurrentUser.organisationId())
+                .param("asset", assetId)
+                .param("code", AssetCodes.normalise(code))
+                .param("scope", scopeKey)
+                .param("by", Auditor.current())
+                .update();
+    }
+
     // ---- blocks of numbers for devices (the sync module)
 
     /**

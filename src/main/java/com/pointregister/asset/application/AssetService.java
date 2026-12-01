@@ -4,6 +4,7 @@ import com.pointregister.access.application.AccessService;
 import com.pointregister.access.application.BranchScope;
 import com.pointregister.access.application.MemberService;
 import com.pointregister.asset.domain.Asset;
+import com.pointregister.asset.domain.AssetEventType;
 import com.pointregister.asset.domain.CustodyAssignment;
 import com.pointregister.catalogue.application.CategoryService;
 import com.pointregister.catalogue.application.FieldRules;
@@ -293,6 +294,116 @@ public class AssetService {
         save(a);
         appendEvent(a, "REGISTERED", withoutNulls(snapshot(a)));
         return get(a.getId());
+    }
+
+    /**
+     * An asset received from another organisation through a transfer: its record here, made from the shared snapshot
+     * and the receiver's mapping.
+     * <ul>
+     *   <li>{@code code}: the code typed at acceptance (null: generated from the pattern). A typed code taken since
+     *       acceptance is replaced by a generated one rather than stopping the hand-over ({@code codeReplaced}).</li>
+     *   <li>{@code attributes}: the shared identity and specifications; only the category's fields are kept, and a
+     *       value that does not fit its field is left out (the receiver completes them later).</li>
+     *   <li>{@code location}: dropped when it has closed since acceptance.</li>
+     *   <li>{@code externalScope}, {@code externalCodes}: the sender's code and tag, kept as EXTERNAL references.</li>
+     * </ul>
+     */
+    public record TransferIn(UUID categoryId, UUID branchId, UUID locationId, String code, String name, Asset.Condition condition,
+                             Asset.Condition acquiredCondition, BigDecimal acquisitionCost, String currency, String supplier,
+                             JsonNode attributes, String externalScope, List<String> externalCodes, Map<String, Object> eventData) {
+    }
+
+    public record TransferredIn(UUID id, String code, boolean codeReplaced) {
+    }
+
+    /**
+     * Registers an asset received through a transfer, with a TRANSFERRED_IN event (acquisition type TRANSFER_IN, acquired
+     * and in service today), inside the transfer's completion (bound to the receiving organisation). No reach check:
+     * the receiver's acceptance checked the branch. 404 {@code CATEGORY_NOT_FOUND}, {@code BRANCH_NOT_FOUND}; 409
+     * {@code SECTOR_INACTIVE}, {@code BRANCH_CLOSED}.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public TransferredIn registerTransferIn(TransferIn in) {
+        AssetCategory category = AssetCategory.query(cs.getEm()).where(AssetCategory._id, in.categoryId())
+                .andWhereIsNull(AssetCategory._deletedAt).execute();
+        if (category == null) throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
+        requireSectorActive(category.getSectorCode());
+        Branch branch = cs.findById(Branch.class, in.branchId()).filter(b -> b.getDeletedAt() == null)
+                .orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Branch not found", "BRANCH_NOT_FOUND"));
+        if (!branch.isActive()) throw new ApiError(HttpStatus.CONFLICT, "This branch is closed.", "BRANCH_CLOSED");
+        LocalDate today = com.pointregister.utils.AppTime.today();
+
+        Asset a = new Asset();
+        a.setId(JavaUtils.genId());
+        a.setOrganisationId(CurrentUser.organisationId());
+        a.setSectorCode(category.getSectorCode());
+        a.setCategoryId(category.getId());
+        a.setBranchId(branch.getId());
+        if (in.locationId() != null) {
+            try {
+                LocationService.LocationRef ref = locations.requireUnderBranch(in.locationId(), branch.getId());
+                if (ref.active()) a.setLocationId(ref.id());
+            } catch (ApiError e) {
+                // the room is gone since acceptance: the asset arrives in the branch
+            }
+        }
+        a.setName(AssetRules.name(in.name()));
+        a.setStatus(Asset.Status.IN_USE);
+        a.setAcquisitionType(Asset.AcquisitionType.TRANSFER_IN);
+        a.setAcquiredCondition(in.acquiredCondition() != null ? in.acquiredCondition() : in.condition());
+        a.setCurrentCondition(in.condition() != null ? in.condition() : in.acquiredCondition());
+        a.setAcquisitionDate(today);
+        a.setInServiceDate(today);
+        a.setAcquisitionCost(cost(in.acquisitionCost()));
+        if (in.currency() != null) a.setCurrency(currency(in.currency()));
+        a.setSupplier(JavaUtils.trimToNull(in.supplier()));
+        a.setAttributes(JSON.writeValueAsString(transferredAttributes(category, in.attributes())));
+        save(a);
+        AssetCodeService.Target target = target(branch, category);
+        AssetCodeService.Plan plan = codes.plan();
+        String typed = JavaUtils.trimToNull(in.code());
+        boolean replaced = false;
+        String code;
+        try {
+            code = codes.assign(plan, a.getId(), target, typed);
+        } catch (ApiError e) {
+            if (typed == null) throw e;
+            // taken (or no longer valid) since acceptance: a generated code instead
+            code = codes.assign(plan, a.getId(), target, null);
+            replaced = true;
+        }
+        a.setCode(code);
+        save(a);
+        if (in.externalCodes() != null) {
+            for (String external : in.externalCodes()) codes.external(a.getId(), in.externalScope(), external);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (in.eventData() != null) data.putAll(in.eventData());
+        if (replaced) data.put("typedCode", typed);
+        data.put("changes", AssetRules.diff(Map.of(), withoutNulls(snapshot(a))));
+        appendEvent(a, AssetEventType.TRANSFERRED_IN.name(), data);
+        return new TransferredIn(a.getId(), code, replaced);
+    }
+
+    /** The shared attributes the category has fields for, each kept only if it fits its field (none is required here). */
+    private ObjectNode transferredAttributes(AssetCategory category, JsonNode values) {
+        List<FieldRules.Spec> specs = categories.fieldsForRecord(category.getId()).stream()
+                .filter(f -> !f.hidden())
+                .map(f -> new FieldRules.Spec(f.key(), f.label(), f.type(), false, options(f.options()), f.validation()))
+                .toList();
+        Set<String> keys = new HashSet<>();
+        specs.forEach(f -> keys.add(f.key()));
+        ObjectNode candidate = JSON.createObjectNode();
+        if (values != null && values.isObject()) {
+            values.properties().forEach(e -> {
+                if (keys.contains(e.getKey())) candidate.set(e.getKey(), e.getValue());
+            });
+        }
+        FieldRules.Result result = FieldRules.checkValues(specs, candidate);
+        if (result.valid()) return result.attributes();
+        result.errors().keySet().forEach(candidate::remove);
+        FieldRules.Result again = FieldRules.checkValues(specs, candidate);
+        return again.valid() ? again.attributes() : JSON.createObjectNode();
     }
 
     /** Changes an asset and writes an UPDATED event with what changed (none when nothing did). */

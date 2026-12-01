@@ -113,7 +113,8 @@ public class MovementService {
                                       UUID toLocationId, UUID thirdPartyId, String thirdPartyName, Movement.Purpose purpose,
                                       String reference, LocalDate expectedOn, boolean overdue, long daysAway,
                                       BigDecimal totalValue, String currency, int items, int exceptions,
-                                      OffsetDateTime requestedAt, OffsetDateTime dispatchedAt, long version) {
+                                      OffsetDateTime requestedAt, OffsetDateTime dispatchedAt, long version,
+                                      UUID orgTransferId, String toOrganisationName) {
     }
 
     /** {@code dispatchedBy}, {@code receivedBy}: who scanned the assets out and (last) in, from the timeline. */
@@ -280,6 +281,8 @@ public class MovementService {
             case DISPOSAL -> {
                 if (in.thirdPartyId() != null) m.setThirdPartyId(thirdParties.requireActive(in.thirdPartyId()).getId());
             }
+            // opened by the transfer's dispatch, never requested here
+            case ORG_TRANSFER -> throw bad("A hand-over to another organisation is dispatched from its transfer.", "TYPE_NOT_ALLOWED");
         }
         if (in.toLocationId() != null && m.getToLocationId() == null) {
             throw bad("A location is chosen only for a move to a branch.", "LOCATION_NOT_ALLOWED");
@@ -606,8 +609,8 @@ public class MovementService {
         Map<String, Object> data = ledgerData(m, note);
         data.put("resolution", in.resolution().name());
         if (in.resolution() == MovementItem.Resolution.FOUND) {
-            UUID branch = m.getType() == Movement.Type.THIRD_PARTY ? m.getFromBranchId() : m.getToBranchId();
-            UUID place = location != null ? location : m.getType() == Movement.Type.THIRD_PARTY ? item.getFromLocationId() : null;
+            UUID branch = MovementRules.returnsHome(m.getType()) ? m.getFromBranchId() : m.getToBranchId();
+            UUID place = location != null ? location : MovementRules.returnsHome(m.getType()) ? item.getFromLocationId() : null;
             assets.checkCodeFollows(item.getAssetId(), branch);
             assets.place(item.getAssetId(), branch, place, Asset.Status.valueOf(item.getPriorStatus()), null,
                     AssetEventType.FOUND, data);
@@ -702,6 +705,173 @@ public class MovementService {
         return view(m);
     }
 
+    // ---- the hand-over of a transfer to another organisation (the transfer module's dispatch and receipt)
+
+    /** The transfer's dispatch: each asset scanned out (its condition and a note) and the transport. */
+    public record TransferDispatch(UUID orgTransferId, String transferNumber, String receiverName, UUID fromBranchId,
+                                   List<ScannedItem> items, String carrier, String vehicleRegistration, String waybillNumber,
+                                   LocalDate expectedOn, Double latitude, Double longitude) {
+    }
+
+    public record TransferMovement(UUID id, String number) {
+    }
+
+    /** What became of an asset handed over: received by the other organisation, short on arrival, or refused and back. */
+    public enum TransferOutcome { RECEIVED, SHORT, REFUSED }
+
+    public record TransferLine(UUID assetId, TransferOutcome outcome, Asset.Condition condition, String note) {
+    }
+
+    /**
+     * Opens and dispatches the hand-over movement of an accepted transfer, in the sender's transaction: numbered,
+     * approved by the transfer's own approvals, and every asset scanned out at once (IN_TRANSIT). The transfer module
+     * has checked the transfer, its branch and that nothing but the transfer itself holds the assets; here each asset
+     * must still be in that branch, movable (409 {@code ASSET_NOT_MOVABLE}) and with no custodian (409
+     * {@code ASSET_IN_CUSTODY}). 400 {@code DATE_INVALID},
+     * {@code GPS_INVALID}, {@code ITEMS_INVALID}, text too long.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public TransferMovement openForTransfer(TransferDispatch in) {
+        checkPlace(in.latitude(), in.longitude());
+        Map<UUID, ScannedItem> scanned = new LinkedHashMap<>();
+        for (ScannedItem s : in.items() == null ? List.<ScannedItem>of() : in.items()) {
+            if (s == null || s.assetId() == null || scanned.put(s.assetId(), s) != null) throw bad("Each asset once.", "ITEMS_INVALID");
+            text(s.note(), 1000, "The note", "NOTE_TOO_LONG");
+        }
+        if (scanned.isEmpty()) throw bad("Scan at least one asset.", "ITEMS_NOT_SCANNED");
+        if (scanned.size() > MovementRules.MAX_ITEMS) throw bad("At most " + MovementRules.MAX_ITEMS + " assets in one movement.", "TOO_MANY_ASSETS");
+        LocalDate today = today();
+        if (in.expectedOn() != null && in.expectedOn().isBefore(today)) throw bad("The expected date cannot be in the past.", "DATE_INVALID");
+        Map<UUID, AssetPort.AssetInfo> found = assets.read(scanned.keySet());
+        List<UUID> unmovable = scanned.keySet().stream().filter(id -> {
+            AssetPort.AssetInfo a = found.get(id);
+            return a == null || !a.branchId().equals(in.fromBranchId()) || !movable(a.status());
+        }).toList();
+        if (!unmovable.isEmpty()) {
+            throw new ApiError(HttpStatus.CONFLICT, "Some assets are no longer where the transfer takes them from.", "ASSET_NOT_MOVABLE",
+                    Map.of("assetIds", unmovable));
+        }
+        // the assets leave the organisation: taken back from their custodians first, as for a disposal
+        requireNoCustodian(found.values());
+        OffsetDateTime now = AppTime.now();
+        Movement m = new Movement();
+        m.setOrganisationId(CurrentUser.organisationId());
+        m.setType(Movement.Type.ORG_TRANSFER);
+        m.setFromBranchId(in.fromBranchId());
+        m.setOrgTransferId(in.orgTransferId());
+        m.setToOrganisationName(in.receiverName());
+        m.setReference(text(in.transferNumber(), 100, "The reference", "REFERENCE_TOO_LONG"));
+        m.setCarrier(text(in.carrier(), 200, "The carrier", "CARRIER_TOO_LONG"));
+        m.setVehicleRegistration(text(in.vehicleRegistration(), 40, "The vehicle registration", "VEHICLE_TOO_LONG"));
+        m.setWaybillNumber(text(in.waybillNumber(), 100, "The waybill number", "WAYBILL_TOO_LONG"));
+        BigDecimal total = found.values().stream().map(a -> a.cost() == null ? BigDecimal.ZERO : a.cost()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        m.setTotalValue(total);
+        m.setCurrency(found.values().stream().map(AssetPort.AssetInfo::currency).filter(Objects::nonNull).findFirst().orElse("GHS"));
+        m.setRequestedByMembershipId(CurrentUser.membershipId());
+        m.setRequestedAt(now);
+        m.setApprovedAt(now);
+        m.setDispatchedAt(now);
+        m.setExpectedOn(MovementRules.expectedOn(in.expectedOn(), today, expectedDays(in.fromBranchId(), null)));
+        m.setNumber(MovementRules.number(today.getYear(), counters.next(m.getOrganisationId(), MovementRules.counterName(today.getYear()))));
+        m.setStatus(Movement.Status.IN_TRANSIT);
+        m.ensureId();
+        cs.save(m);
+        List<MovementItem> items = new ArrayList<>();
+        for (ScannedItem s : scanned.values()) {
+            AssetPort.AssetInfo a = found.get(s.assetId());
+            MovementItem item = new MovementItem();
+            item.setOrganisationId(m.getOrganisationId());
+            item.setMovementId(m.getId());
+            item.setAssetId(a.id());
+            item.setFromLocationId(a.locationId());
+            item.setPriorStatus(a.status().name());
+            item.setValue(a.cost());
+            item.setStatus(MovementItem.Status.DISPATCHED);
+            item.setDispatchedAt(now);
+            item.setConditionAtDispatch(name(s.condition() != null ? s.condition() : a.condition()));
+            cs.save(item);
+            items.add(item);
+        }
+        try {
+            cs.flush();
+        } catch (jakarta.persistence.PersistenceException | org.springframework.dao.DataIntegrityViolationException e) {
+            // another movement took one of these assets at the same moment (the unique index on held items)
+            throw held(List.copyOf(scanned.keySet()));
+        }
+        step(m, "REQUESTED", null, null, Map.of("transfer", in.transferNumber()));
+        step(m, "APPROVED", null, null, Map.of("automatic", true, "transfer", in.transferNumber()));
+        for (MovementItem item : items) {
+            ScannedItem s = scanned.get(item.getAssetId());
+            Map<String, Object> data = ledgerData(m, s.note());
+            data.put("transfer", in.transferNumber());
+            assets.apply(item.getAssetId(), AssetEventType.MOVEMENT_DISPATCHED, Asset.Status.IN_TRANSIT, s.condition(), data);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("assets", items.size());
+        data.put("expectedOn", m.getExpectedOn().toString());
+        data.put("transfer", in.transferNumber());
+        step(m, "DISPATCHED", in.latitude(), in.longitude(), data);
+        cs.flush();
+        return new TransferMovement(m.getId(), m.getNumber());
+    }
+
+    /**
+     * Settles the hand-over movement from the receiver's scan in, in the transfer's completion (bound to the sender):
+     * a received asset's line closes (the completion then marks the asset transferred out); a short one becomes MISSING
+     * with a SHORT difference on the exceptions list, until resolved here (found, claimed or written off); a refused one
+     * comes back to its branch with the status it had. Lines already settled are left as they are, so a repeat changes
+     * nothing. The movement completes, or stays RECEIVED while a shortage is open.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public void settleTransfer(UUID movementId, List<TransferLine> lines) {
+        Movement m = cs.getEm().find(Movement.class, movementId, LockModeType.PESSIMISTIC_WRITE);
+        if (m == null || m.getDeletedAt() != null || m.getType() != Movement.Type.ORG_TRANSFER) throw notFound(movementId);
+        if (m.getStatus() != Movement.Status.IN_TRANSIT) return;
+        List<MovementItem> items = items(m.getId());
+        Map<UUID, MovementItem> byAsset = new HashMap<>();
+        items.forEach(i -> byAsset.put(i.getAssetId(), i));
+        OffsetDateTime at = AppTime.now();
+        int received = 0, shortCount = 0, refused = 0;
+        for (TransferLine line : lines) {
+            MovementItem item = byAsset.get(line.assetId());
+            if (item == null || item.getStatus() != MovementItem.Status.DISPATCHED) continue;
+            String note = text(line.note(), 1000, "The note", "NOTE_TOO_LONG");
+            Map<String, Object> data = ledgerData(m, note);
+            data.put("transfer", m.getReference());
+            switch (line.outcome()) {
+                case RECEIVED -> {
+                    item.setStatus(MovementItem.Status.RECEIVED);
+                    item.setReceivedAt(at);
+                    item.setHeld(false);
+                    received++;
+                }
+                case SHORT -> {
+                    assets.apply(item.getAssetId(), AssetEventType.REPORTED_SHORT, Asset.Status.MISSING, null, data);
+                    item.setStatus(MovementItem.Status.SHORT);
+                    item.setDifference(MovementItem.Difference.SHORT);
+                    item.setDifferenceNote(note == null ? "Missing in transit" : note);
+                    item.setReportedAt(at);
+                    shortCount++;
+                }
+                case REFUSED -> {
+                    // back at its branch as before (its room may have closed since: the branch alone)
+                    data.put("refused", true);
+                    assets.place(item.getAssetId(), m.getFromBranchId(), null, Asset.Status.valueOf(item.getPriorStatus()),
+                            line.condition(), AssetEventType.MOVEMENT_RECEIVED, data);
+                    item.setStatus(MovementItem.Status.RECEIVED);
+                    item.setReceivedAt(at);
+                    item.setHeld(false);
+                    refused++;
+                }
+            }
+            if (line.condition() != null) item.setConditionAtReceipt(line.condition().name());
+            cs.save(item);
+        }
+        step(m, "RECEIVED", null, null, Map.of("received", received, "short", shortCount, "refused", refused,
+                "transfer", m.getReference() == null ? "" : m.getReference()));
+        settle(m, items, at);
+    }
+
     // ---- for other modules
 
     /** The movements an asset has been on, newest first; for its passport (the asset was already found within reach). */
@@ -743,7 +913,7 @@ public class MovementService {
             Movement m = movements.get((UUID) r[1]);
             if (m == null) continue;
             String destination = m.getThirdPartyId() != null ? names.thirdParties().get(m.getThirdPartyId())
-                    : names.branches().get(m.getToBranchId());
+                    : m.getToOrganisationName() != null ? m.getToOrganisationName() : names.branches().get(m.getToBranchId());
             out.put((UUID) r[0], new Away(m.getId(), m.getNumber(), m.getType(), m.getStatus(), destination));
         }
         return out;
@@ -939,7 +1109,7 @@ public class MovementService {
 
     /** Where received assets go: the location given (in the receiving branch), else the movement's. */
     private UUID receiptLocation(Movement m, UUID given) {
-        UUID branch = m.getType() == Movement.Type.THIRD_PARTY ? m.getFromBranchId() : m.getToBranchId();
+        UUID branch = MovementRules.returnsHome(m.getType()) ? m.getFromBranchId() : m.getToBranchId();
         if (given != null) {
             requireOpenLocation(given, branch);
             return given;
@@ -1076,7 +1246,7 @@ public class MovementService {
                 m.getToLocationId(), m.getThirdPartyId(), names.thirdParties().get(m.getThirdPartyId()), m.getPurpose(),
                 m.getReference(), m.getExpectedOn(), MovementRules.overdue(m.getStatus(), m.getExpectedOn(), today),
                 MovementRules.daysAway(m.getDispatchedAt(), until), value, m.getCurrency(), counts[0], counts[1],
-                m.getRequestedAt(), m.getDispatchedAt(), m.getVersion());
+                m.getRequestedAt(), m.getDispatchedAt(), m.getVersion(), m.getOrgTransferId(), m.getToOrganisationName());
     }
 
     MovementView view(Movement m) {

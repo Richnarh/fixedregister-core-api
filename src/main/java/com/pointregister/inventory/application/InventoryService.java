@@ -371,6 +371,7 @@ public class InventoryService {
                 case DISPOSAL -> "Leaving for disposal" + (away.destination() == null ? "" : " (" + away.destination() + ")");
                 case WITHIN_BRANCH -> "Being moved within " + nz(branchName, "its branch");
                 case BRANCH_TO_BRANCH -> "In transit to " + nz(away.destination(), "another branch");
+                case ORG_TRANSFER -> "In transit to " + nz(away.destination(), "another organisation");
             };
             return new WhereNow(kind, text, away.movementId(), away.number());
         }

@@ -109,6 +109,54 @@ public class MediaService {
         }
     }
 
+    // ---- copies made by the server (a transfer's shared files)
+
+    /**
+     * A file the server copied in for the organisation (a transfer's shared file, copied from the sender's storage):
+     * stored at a key under the organisation's media prefix, recorded on {@code targetType}/{@code targetId} as uploaded
+     * by {@code uploadedBy}. Runs in the caller's transaction, bound to {@code organisationId} (which the system context
+     * cannot take from a request). The key and the record's id come from the caller, so a copy made twice is one
+     * record.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID recordCopy(UUID organisationId, Media.Kind kind, String contentType, long size, String sha256, String key,
+                           String fileName, UUID uploadedBy, String targetType, UUID targetId) {
+        MediaRules.requireTargetType(targetType);
+        if (!Uploads.isConfirmedKey(organisationId, AREA, key)) throw new IllegalArgumentException("Not a media key of the organisation");
+        Media media = new Media();
+        media.setId(com.pointregister.utils.JavaUtils.genId());
+        media.setOrganisationId(organisationId);
+        media.setKind(kind);
+        media.setContentType(contentType);
+        media.setSizeBytes(size);
+        media.setSha256(sha256);
+        media.setStorageKey(key);
+        media.setFileName(MediaRules.fileName(fileName));
+        media.setUploadedBy(uploadedBy);
+        media.setTargetType(targetType);
+        media.setTargetId(targetId);
+        media.setAttachedAt(AppTime.now());
+        cs.save(media);
+        cs.flush();
+        return media.getId();
+    }
+
+    /** The stored bytes of one of the organisation's media files (its key, as recorded); empty when the object is gone. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public java.util.Optional<byte[]> storedBytes(UUID organisationId, String key) {
+        try {
+            return java.util.Optional.of(uploads.read(organisationId, AREA, key));
+        } catch (ApiError e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** Stores bytes the server made or copied for the organisation at {@code org/<id>/media/<name>}; returns the key. */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String storeBytes(UUID organisationId, String name, byte[] content, String contentType) {
+        return uploads.store(organisationId, AREA, name, content, contentType);
+    }
+
     // ---- reading
 
     public MediaView get(UUID id) {

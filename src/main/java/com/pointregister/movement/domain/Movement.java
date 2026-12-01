@@ -17,7 +17,8 @@ import java.util.UUID;
 @Entity
 @Table(name = "movement")
 public class Movement extends OrganisationRecord {
-    public enum Type { WITHIN_BRANCH, BRANCH_TO_BRANCH, THIRD_PARTY, DISPOSAL }
+    /** ORG_TRANSFER: the hand-over of a transfer to another organisation (opened and settled by the transfer). */
+    public enum Type { WITHIN_BRANCH, BRANCH_TO_BRANCH, THIRD_PARTY, DISPOSAL, ORG_TRANSFER }
 
     public enum Status { REQUESTED, APPROVED, IN_TRANSIT, WITH_THIRD_PARTY, RECEIVED, COMPLETED, CANCELLED }
 
@@ -135,6 +136,16 @@ public class Movement extends OrganisationRecord {
     public static final String _overdueAlertedOn = "overdueAlertedOn";
     @Column(name = "overdue_alerted_on")
     private LocalDate overdueAlertedOn;
+
+    /** ORG_TRANSFER: the transfer it hands over. */
+    public static final String _orgTransferId = "orgTransferId";
+    @Column(name = "org_transfer_id", updatable = false)
+    private UUID orgTransferId;
+
+    /** ORG_TRANSFER: the receiving organisation's name, as the transfer has it. */
+    public static final String _toOrganisationName = "toOrganisationName";
+    @Column(name = "to_organisation_name", updatable = false)
+    private String toOrganisationName;
 
     /** Not completed or cancelled. */
     public boolean isOpen() {
@@ -356,6 +367,22 @@ public class Movement extends OrganisationRecord {
 
     public void setOverdueAlertedOn(LocalDate overdueAlertedOn) {
         this.overdueAlertedOn = overdueAlertedOn;
+    }
+
+    public UUID getOrgTransferId() {
+        return orgTransferId;
+    }
+
+    public void setOrgTransferId(UUID orgTransferId) {
+        this.orgTransferId = orgTransferId;
+    }
+
+    public String getToOrganisationName() {
+        return toOrganisationName;
+    }
+
+    public void setToOrganisationName(String toOrganisationName) {
+        this.toOrganisationName = toOrganisationName;
     }
 
     public static QueryBuilder<Movement> query(EntityManager em) {
