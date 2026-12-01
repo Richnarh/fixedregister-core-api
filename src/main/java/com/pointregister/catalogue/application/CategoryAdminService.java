@@ -280,6 +280,20 @@ public class CategoryAdminService {
         if (children > 0) {
             found.add(new CatalogueUsage.Use("SUBCATEGORIES", CatalogueDeleteRules.count(children, "sub-category", "sub-categories"), children));
         }
+        // a field linked to no category applies to the whole sector: one linked only here would widen to every category
+        long onlyHere = 0;
+        for (CategoryField link : CategoryField.query(cs.getEm()).where(CategoryField._categoryId, c.getId()).list()) {
+            FieldDefinition f = cs.findById(FieldDefinition.class, link.getFieldId()).orElse(null);
+            if (f == null || f.getDeletedAt() != null) continue;
+            boolean elsewhere = CategoryField.query(cs.getEm()).where(CategoryField._fieldId, f.getId()).list().stream()
+                    .anyMatch(l -> !l.getCategoryId().equals(c.getId())
+                            && cs.findById(AssetCategory.class, l.getCategoryId()).map(o -> o.getDeletedAt() == null).orElse(false));
+            if (!elsewhere) onlyHere++;
+        }
+        if (onlyHere > 0) {
+            found.add(new CatalogueUsage.Use("FIELDS_ONLY_HERE",
+                    CatalogueDeleteRules.count(onlyHere, "field linked only to it", "fields linked only to it"), onlyHere));
+        }
         for (CatalogueUsage u : uses) found.addAll(u.categoryUses(c.getSectorCode(), c.getId()));
         return CatalogueDeleteRules.check(false, found, "category");
     }
