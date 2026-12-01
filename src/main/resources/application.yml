@@ -198,6 +198,9 @@ public:
       - /auth/password/reset
       # the transfer certificate's public check (rate-limited in its controller)
       - /public/verify/transfer/*
+      # the public QR fault page (rate-limited in its controller)
+      - /public/faults/*
+      - /public/faults/*/photos
       - /reference/regions
       # the sector catalogue, listed on the sign-up screen
       - /sectors

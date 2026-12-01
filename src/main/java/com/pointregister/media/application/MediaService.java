@@ -141,6 +141,32 @@ public class MediaService {
         return media.getId();
     }
 
+    /**
+     * An upload ticket for a file someone with no sign-in sends to the organisation (a photo on the public fault page):
+     * the same checks as a member's upload, for {@code organisationId} named by the caller.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Uploads.Ticket ticketFor(UUID organisationId, Media.Kind kind, String contentType, long size) {
+        if (kind == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose photo, video or document.", "KIND_REQUIRED");
+        return uploads.ticket(organisationId, AREA, contentType, size, MediaRules.maxBytes(kind), MediaRules.types(kind));
+    }
+
+    /**
+     * Checks such an upload (the organisation's own upload key, present, within the kind's size, its first bytes one of
+     * the kind's types) and moves it to its final key, outside any transaction; the caller then records it with
+     * {@link #recordCopy}. 400 or 404 as {@link #confirm}.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Uploads.Confirmed checkUpload(UUID organisationId, Media.Kind kind, String key) {
+        return uploads.confirmFile(organisationId, AREA, key, MediaRules.maxBytes(kind), MediaRules.types(kind).keySet());
+    }
+
+    /** Removes a stored object that was not recorded after all (its record's transaction failed). */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void discard(String key) {
+        uploads.delete(key);
+    }
+
     /** The stored bytes of one of the organisation's media files (its key, as recorded); empty when the object is gone. */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public java.util.Optional<byte[]> storedBytes(UUID organisationId, String key) {

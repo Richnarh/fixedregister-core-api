@@ -170,6 +170,20 @@ public class Mailer {
                 .send());
     }
 
+    /**
+     * A maintenance notice (a fault, a work order, a part, a contract) to one member: {@code text} says what happened and
+     * what to do; {@code path} is the web page to open (e.g. "/work-orders/{id}").
+     */
+    public void sendMaintenanceNotice(String to, String fullName, String subject, String text, String path) {
+        String link = appUrl + path;
+        String name = fullName == null || fullName.isBlank() ? "there" : fullName;
+        afterCommit(() -> emailService.builder()
+                .to(to)
+                .subject(subject)
+                .textContent("Hello " + name + ",\n\n" + text + "\n\nOpen it: " + link)
+                .send());
+    }
+
     /** Sends on a small background pool: no request waits for the mail server. */
     private static final java.util.concurrent.ExecutorService SENDER = java.util.concurrent.Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "mail-sender");

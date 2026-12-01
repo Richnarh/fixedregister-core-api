@@ -47,6 +47,17 @@ public class TextMessages {
         afterCommit(toE164, code + " is your " + appName + " code to turn on text message sign-in codes. It expires in 5 minutes.");
     }
 
+    /**
+     * A notice to someone outside the organisation (a public fault reporter): sent only where a gateway is configured
+     * and the number reads as E.164 once spaces and dashes are taken out; otherwise nothing is sent. Never throws.
+     */
+    public void sendNotice(String phone, String text) {
+        if (phone == null || !sender.available()) return;
+        String e164 = phone.replaceAll("[\\s()-]", "");
+        if (!e164.matches("^\\+[1-9]\\d{7,14}$")) return;
+        afterCommit(e164, text);
+    }
+
     /** +233241234567 becomes +233 *** **67. */
     public static String mask(String e164) {
         if (e164 == null || e164.length() < 6) return "***";
