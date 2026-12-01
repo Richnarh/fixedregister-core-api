@@ -131,7 +131,9 @@ public class FinanceBooks {
             UUID category = (UUID) r[1];
             BigDecimal cost = r[2] == null ? null : new BigDecimal(r[2].toString());
             LocalDate inService = r[3] == null ? null : LocalDate.parse(r[3].toString());
-            Integer life = r[4] != null ? ((Number) r[4]).intValue() : r[5] != null ? ((Number) r[5]).intValue() : null;
+            // boxed on purpose: an int branch in a ternary would unbox the null of "no life anywhere"
+            Integer life = r[4] != null ? Integer.valueOf(((Number) r[4]).intValue())
+                    : r[5] != null ? Integer.valueOf(((Number) r[5]).intValue()) : null;
             CategoryFinance d = defaults.get(category);
             for (Book b : List.of(acc, tax)) {
                 AssetBook ab = existing.get(asset + ":" + b.getId());

@@ -142,8 +142,8 @@ public class GeneralLedgerService {
             if (from != null) q.andWhere(JournalLine._lineDate, ">=", from);
             if (to != null) q.andWhere(JournalLine._lineDate, "<=", to);
             if ("unexported".equalsIgnoreCase(status)) q.andWhereIsNull(JournalLine._exportId);
-            if (reach != null) q.andWhereIn(JournalLine._branchId, reach.isEmpty() ? List.of(new UUID(0, 0)) : reach);
             else if ("exported".equalsIgnoreCase(status)) q.andWhereIsNotNull(JournalLine._exportId);
+            if (reach != null) q.andWhereIn(JournalLine._branchId, reach.isEmpty() ? List.of(new UUID(0, 0)) : reach);
             q.orderByAsc(JournalLine._lineDate).thenByAsc(JournalLine._createdAt).thenByAsc(JournalLine._id);
         });
         return Pagination.withContent(page, page.pageResult().stream().map(GeneralLedgerService::view).toList());
