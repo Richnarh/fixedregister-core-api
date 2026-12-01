@@ -1,8 +1,10 @@
 # Demo data
 
-Every local start of the API makes sure the database has a complete, realistic organisation for trying Point
-Register by hand: **Ridgeview Group (Demo)**, as the Bluekios API does with its demo shops. It is built on the first
-start and left alone afterwards. It is built at start-up through the API's own services, so codes, the asset ledger,
+Every local start of the API makes sure the database has complete, realistic organisations for trying Point
+Register by hand and for testing it under load: **Ridgeview Group (Demo)**, as the Bluekios API does with its demo
+shops, a second organisation it trades with (**Harbourline Logistics (Demo)**), and **load-test organisations** with
+many branches, people and assets. Each part is built once and left alone afterwards; a database built on an earlier
+start gets only the parts added since (maintenance, the books, transfers ...). It is built at start-up through the API's own services, so codes, the asset ledger,
 holds, approvals and evidence are exactly what the app writes when people use it. Nothing here depends on the
 machine it was made on: it needs only the repository, JDK 25 and PostgreSQL 16.
 
@@ -53,6 +55,11 @@ separate demo database). Set the others when your machine differs:
 |---|---|---|
 | `SPRING_PROFILES_ACTIVE` | `local` | the profile; `local` builds the demo |
 | `DEMO_DATA` | `true` | `false`: no demo on this start |
+| `DEMO_RIDGEVIEW_EXTRA_ASSETS` | `400` | assets added to Ridgeview on top of the first ~60 |
+| `DEMO_LOAD_ORGS` | `3` | load-test organisations (`0` for none) |
+| `DEMO_LOAD_BRANCHES` | `30` | branches in each (divisions, branches and sub-branches) |
+| `DEMO_LOAD_ASSETS` | `2000` | assets in each |
+| `DEMO_LOAD_MEMBERS` | `25` | members in each |
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_NAME` | `asset` | the database: `asset_demo` for the demo |
@@ -111,6 +118,49 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 - **Reports:** the dashboard, inventory and the reports have all of the above to show. Everything is dated the day
   the demo is built, so the asset flow report from yesterday to today shows 61 additions, the three exits (donated,
   scrapped, lost) and a closing of 58, balanced.
+
+### Added since: more of everything, maintenance, the books, transfers
+
+- **More branches and people:** Accra East Division (with Madina Office and Spintex Warehouse below it), Cape Coast
+  Campus, Ho Clinic, Tamale Office, Sunyani Depot, Koforidua Site Office and Kumasi North Campus, each with rooms;
+  field officers for them (`accra.officer@`, `capecoast.officer@`, `north.officer@` (Tamale and Sunyani),
+  `kumasi.north.officer@`, `koforidua.officer@`) and a viewer limited to General Business (`ho.nurse@`).
+- **More assets:** 400 more (`DEMO_RIDGEVIEW_EXTRA_ASSETS`) of every category of both sectors, of all ages, with
+  serial numbers and warranty dates spread over the coming months; their activity: assignments (some acknowledged),
+  check-outs (some overdue), moves, condition changes, damage (half resolved), movements between branches (done and in
+  transit), exits under the approval threshold, a reconciled count at Koforidua and a count under way at Cape Coast.
+- **Maintenance:** technicians `technician@` (every branch) and `tema.technician@` (Tema), their labour rates;
+  vendors with service contracts (one ending within 20 days, one expired); two parts stores with spare parts (one
+  below its minimum); odometer and running-hours meters with six months of readings; plans by kilometres, by hours,
+  quarterly, yearly calibration and a monthly inspection, and the preventive work the scheduler opened from them;
+  work orders in every status (closed with costs, with a vendor, waiting for an Admin over GHS 10,000, on hold,
+  emergency, cancelled, an improvement completed); fault reports new, converted and dismissed; and corrective work
+  spread over the register.
+- **The books:** IAS 16, financial year from January, GHS 500 capitalisation threshold, four eyes on runs; category
+  defaults with GRA classes; the general ledger mapping with a cost centre per branch; **opening balances** for the
+  60 oldest assets imported from the Excel workbook to the cut-over (four months back), with a GHS 0.40 difference
+  to the trial balance accepted with a note, and a second file left INVALID to show the report; three months of
+  depreciation prepared by `finance@` and posted by `admin@`, this month drafted; an addition, an impairment and its
+  partial reversal, a change of useful life and a revaluation of a pickup; disposals executed (a sale), waiting for
+  Finance (a pickup at auction), approved (a donation), a draft and a rejected one; the GRA pools' last year computed;
+  the first month's journal exported.
+- **Transfers between organisations:** both organisations verified and in the directory. Harbourline
+  (`owner@harbourline.test`, `admin@`, `manager@`, `finance@`, `port.officer@`; the same password) has two port
+  offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in
+  transit), has a draft to it, and has a donation from Harbourline waiting to be accepted.
+
+### Load-test organisations
+
+`DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with
+`DEMO_LOAD_BRANCHES` branches in divisions and sub-branches, rooms in every branch, `DEMO_LOAD_MEMBERS` members
+(admin, managers, finance, auditor, field officers for one to three branches, technicians, viewers limited to a
+sector), `DEMO_LOAD_ASSETS` assets with the same activity as above, maintenance plans and work, three posted months
+of depreciation and some disposals. Sign in as `owner@load1.test`, `owner@load2.test` ... with the demo password.
+Building them takes several minutes on the first start; the log counts the assets as they go in. Set
+`DEMO_LOAD_ORGS=0` for none, or smaller numbers for a quicker first start.
+
+When something in a part is refused (an asset held by an open movement, a rule), the log says so and the rest goes
+on; a part that fails outright is logged and the next part is still built.
 
 ## Starting again
 

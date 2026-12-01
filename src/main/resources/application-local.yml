@@ -30,6 +30,13 @@ sms:
 pointregister:
   demo:
     enabled: ${DEMO_DATA:true}
+    # more assets in Ridgeview, and the load-test organisations (0 for none); each is built once
+    ridgeview-extra-assets: ${DEMO_RIDGEVIEW_EXTRA_ASSETS:400}
+    load:
+      organisations: ${DEMO_LOAD_ORGS:3}
+      branches: ${DEMO_LOAD_BRANCHES:30}
+      assets: ${DEMO_LOAD_ASSETS:2000}
+      members: ${DEMO_LOAD_MEMBERS:25}
 
 logging:
   level:

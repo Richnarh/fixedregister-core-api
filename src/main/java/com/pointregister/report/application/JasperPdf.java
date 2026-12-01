@@ -32,20 +32,14 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Prints a {@link ReportDocument} as a PDF with the house JasperReports designs ({@link ReportDesigns}): the page frame,
  * the facts, and one section design per table ({@link ReportLayouts}), compiled ahead of time to
- * {@code /reports/*.jasper} (the app never compiles a design). Every page carries the organisation's name as a
- * watermark. A table prints at most {@value #MAX_ROWS} rows and says how many it left out; the Excel workbook has
+ * {@code /reports/*.jasper} (the app never compiles a design). The organisation's name is in the header, so there is
+ * no watermark. A table prints at most {@value #MAX_ROWS} rows and says how many it left out; the Excel workbook has
  * them all.
  */
 public final class JasperPdf {
     public static final int MAX_ROWS = 5000;
     private static final DateTimeFormatter MADE = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm 'UTC'", Locale.ENGLISH);
     private static final Map<String, JasperReport> DESIGNS = new ConcurrentHashMap<>();
-    private static final Map<String, byte[]> WATERMARKS = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, byte[]> eldest) {
-            return size() > 64;
-        }
-    });
     /** At most this many PDFs are printed at once: a large register takes a good share of the heap while it fills. */
     private static final java.util.concurrent.Semaphore PRINTING = new java.util.concurrent.Semaphore(2);
     /** Pages kept in memory per fill before the rest are compressed. */
@@ -63,7 +57,6 @@ public final class JasperPdf {
             p.put("ORG", org);
             p.put("TITLE", d.title());
             p.put("MADE", MADE.format(AppTime.now().withOffsetSameInstant(ZoneOffset.UTC)));
-            p.put("WATERMARK", watermark(org, d.portrait()));
             p.put(JRParameter.REPORT_VIRTUALIZER, virtualizer);
             // the photo as it was uploaded, when it can be drawn (a file that will not decode is left out)
             if (d.photo() != null && ReportWriter.drawable(d.photo()) && decodes(d.photo())) p.put("PHOTO", d.photo());
@@ -165,55 +158,6 @@ public final class JasperPdf {
                 throw new IllegalStateException("Cannot load report design " + n + ": " + e.getMessage(), e);
             }
         });
-    }
-
-    /**
-     * The organisation's name, faint and across the page diagonally, drawn at twice the page's size in points; one
-     * per organisation and orientation, kept.
-     */
-    static byte[] watermark(String org, boolean portrait) {
-        String key = (portrait ? "P|" : "L|") + org;
-        byte[] cached = WATERMARKS.get(key);
-        if (cached != null) return cached;
-        int w = (portrait ? 595 - 2 * ReportDesigns.MARGIN : 842 - 2 * ReportDesigns.MARGIN) * 2;
-        int h = (portrait ? 842 - 2 * ReportDesigns.MARGIN : 595 - 2 * ReportDesigns.MARGIN) * 2;
-        BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-        String text = org == null || org.isBlank() ? "Point Register" : org.strip();
-        Graphics2D g = image.createGraphics();
-        try {
-            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            double angle = -Math.atan2(h, w);
-            double diagonal = Math.hypot(w, h);
-            Font font = WATERMARK_FONT.deriveFont(100f);
-            double natural = g.getFontMetrics(font).stringWidth(text);
-            float size = (float) Math.max(24, Math.min(220, 100 * diagonal * 0.7 / Math.max(1, natural)));
-            g.setFont(font.deriveFont(size));
-            g.setColor(new Color(ReportDesigns.NAVY.getRed(), ReportDesigns.NAVY.getGreen(), ReportDesigns.NAVY.getBlue(), 20));
-            g.translate(w / 2.0, h / 2.0);
-            g.rotate(angle);
-            int tw = g.getFontMetrics().stringWidth(text);
-            g.drawString(text, -tw / 2f, g.getFontMetrics().getAscent() / 3f);
-        } finally {
-            g.dispose();
-        }
-        byte[] bytes = png(image);
-        WATERMARKS.put(key, bytes);
-        return bytes;
-    }
-
-    /** The watermark's font: DejaVu Sans Bold from the bundled fonts, so no system font is needed on the server. */
-    private static final Font WATERMARK_FONT = loadFont();
-
-    private static Font loadFont() {
-        for (String name : new String[]{"DejaVuSans-Bold.ttf", "DejaVuSans.ttf"}) {
-            try (InputStream in = JasperPdf.class.getResourceAsStream("/net/sf/jasperreports/fonts/dejavu/" + name)) {
-                if (in != null) return Font.createFont(Font.TRUETYPE_FONT, in);
-            } catch (IOException | FontFormatException e) {
-                // the next one, then the logical font
-            }
-        }
-        return new Font(Font.SANS_SERIF, Font.BOLD, 100);
     }
 
     static BufferedImage qr(String payload) {

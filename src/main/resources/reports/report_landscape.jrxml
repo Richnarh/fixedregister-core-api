@@ -2,7 +2,6 @@
 	<parameter name="ORG" class="java.lang.String"/>
 	<parameter name="TITLE" class="java.lang.String"/>
 	<parameter name="MADE" class="java.lang.String"/>
-	<parameter name="WATERMARK" class="java.lang.Object"/>
 	<parameter name="PHOTO" class="java.lang.Object"/>
 	<parameter name="QR" class="java.lang.Object"/>
 	<parameter name="FACTS" class="net.sf.jasperreports.engine.JRDataSource"/>
@@ -14,56 +13,51 @@
 	<field name="report" class="net.sf.jasperreports.engine.JasperReport"/>
 	<field name="rows" class="net.sf.jasperreports.engine.JRDataSource"/>
 	<field name="params" class="java.util.Map"/>
-	<background height="539">
-		<element kind="image" uuid="fe793796-7d94-3877-a1d7-0aa947934305" x="0" y="0" width="786" height="539" scaleImage="RetainShape" onErrorType="Blank" usingCache="true" hImageAlign="Center" vImageAlign="Middle">
-			<expression><![CDATA[$P{WATERMARK}]]></expression>
-		</element>
-	</background>
 	<title height="104">
-		<element kind="rectangle" uuid="07bfa29d-b141-3765-aab8-488b65689e89" mode="Opaque" x="0" y="0" width="786" height="5" backcolor="#1F3A5F">
+		<element kind="rectangle" uuid="fe793796-7d94-3877-a1d7-0aa947934305" mode="Opaque" x="0" y="0" width="786" height="5" backcolor="#1F3A5F">
 			<pen lineWidth="0.0"/>
 		</element>
-		<element kind="rectangle" uuid="8b31f826-0008-37a9-8f35-2c0a9311a2bf" mode="Opaque" x="0" y="5" width="90" height="2" backcolor="#1E7A6E">
+		<element kind="rectangle" uuid="07bfa29d-b141-3765-aab8-488b65689e89" mode="Opaque" x="0" y="5" width="90" height="2" backcolor="#1E7A6E">
 			<pen lineWidth="0.0"/>
 		</element>
-		<element kind="textField" uuid="2d40b0ec-2db5-3e0d-946a-5652ccb86669" x="0" y="14" width="626" height="14" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="10.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="8b31f826-0008-37a9-8f35-2c0a9311a2bf" x="0" y="14" width="626" height="14" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="10.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<expression><![CDATA[$P{ORG}]]></expression>
 		</element>
-		<element kind="textField" uuid="fa6b6301-4b50-35a3-b6b8-7eaecfb5566b" x="0" y="29" width="626" height="26" forecolor="#1F3A5F" fontName="DejaVu Sans" fontSize="18.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="2d40b0ec-2db5-3e0d-946a-5652ccb86669" x="0" y="29" width="626" height="26" forecolor="#1F3A5F" fontName="DejaVu Sans" fontSize="18.0" textAdjust="StretchHeight" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<expression><![CDATA[$P{TITLE}]]></expression>
 		</element>
-		<element kind="textField" uuid="85e1fd66-1096-30d7-b32f-c1312d719952" positionType="Float" x="0" y="56" width="626" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.5" blankWhenNull="true" bold="false" vTextAlign="Middle">
+		<element kind="textField" uuid="fa6b6301-4b50-35a3-b6b8-7eaecfb5566b" positionType="Float" x="0" y="56" width="626" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.5" blankWhenNull="true" bold="false" vTextAlign="Middle">
 			<expression><![CDATA["Made " + $P{MADE}]]></expression>
 		</element>
-		<element kind="image" uuid="6d60cbb3-fd4f-3de6-bb24-84ac9b5e4f84" x="714" y="12" width="72" height="72" scaleImage="RetainShape" onErrorType="Blank" usingCache="true" hImageAlign="Center" vImageAlign="Middle">
+		<element kind="image" uuid="85e1fd66-1096-30d7-b32f-c1312d719952" x="714" y="12" width="72" height="72" scaleImage="RetainShape" onErrorType="Blank" usingCache="true" hImageAlign="Center" vImageAlign="Middle">
 			<printWhenExpression><![CDATA[$P{QR} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{QR}]]></expression>
 		</element>
-		<element kind="image" uuid="855b0bf3-48d8-3394-ae81-c21b8acc8793" x="630" y="12" width="80" height="80" scaleImage="RetainShape" onErrorType="Blank" usingCache="true" hImageAlign="Center" vImageAlign="Middle">
+		<element kind="image" uuid="6d60cbb3-fd4f-3de6-bb24-84ac9b5e4f84" x="630" y="12" width="80" height="80" scaleImage="RetainShape" onErrorType="Blank" usingCache="true" hImageAlign="Center" vImageAlign="Middle">
 			<printWhenExpression><![CDATA[$P{PHOTO} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{PHOTO}]]></expression>
 		</element>
-		<element kind="subreport" uuid="78f67fea-e6ff-386d-9604-6f6085dacf6e" positionType="Float" x="0" y="74" width="626" height="20">
+		<element kind="subreport" uuid="855b0bf3-48d8-3394-ae81-c21b8acc8793" positionType="Float" x="0" y="74" width="626" height="20">
 			<dataSourceExpression><![CDATA[$P{FACTS}]]></dataSourceExpression>
 			<expression><![CDATA[$P{FACTS_REPORT}]]></expression>
 		</element>
 	</title>
 	<pageHeader height="20">
 		<printWhenExpression><![CDATA[$V{PAGE_NUMBER} > 1]]></printWhenExpression>
-		<element kind="textField" uuid="5f30a538-2545-3dfa-b2af-f59da7184142" x="0" y="0" width="786" height="13" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.5" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="78f67fea-e6ff-386d-9604-6f6085dacf6e" x="0" y="0" width="786" height="13" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.5" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<expression><![CDATA[$P{ORG} + "  ·  " + $P{TITLE}]]></expression>
 		</element>
-		<element kind="line" uuid="64070fea-48d1-335e-a8d1-710c3e50385b" x="0" y="15" width="786" height="1">
+		<element kind="line" uuid="5f30a538-2545-3dfa-b2af-f59da7184142" x="0" y="15" width="786" height="1">
 			<pen lineWidth="0.75" lineColor="#1F3A5F"/>
 		</element>
 	</pageHeader>
 	<detail>
 		<band height="38" splitType="Stretch">
-			<element kind="textField" uuid="21a96951-8c94-3c5c-9013-ebe5a70afb9f" x="0" y="4" width="786" height="16" forecolor="#1F3A5F" fontName="DejaVu Sans" fontSize="10.5" blankWhenNull="true" removeLineWhenBlank="true" bold="true" vTextAlign="Middle">
+			<element kind="textField" uuid="64070fea-48d1-335e-a8d1-710c3e50385b" x="0" y="4" width="786" height="16" forecolor="#1F3A5F" fontName="DejaVu Sans" fontSize="10.5" blankWhenNull="true" removeLineWhenBlank="true" bold="true" vTextAlign="Middle">
 				<printWhenExpression><![CDATA[$F{title} != null && !$F{title}.isEmpty()]]></printWhenExpression>
 				<expression><![CDATA[$F{title}]]></expression>
 			</element>
-			<element kind="subreport" uuid="e2aa383a-d41f-31ec-913c-8e6eaca56ad4" positionType="Float" x="0" y="22" width="786" height="12">
+			<element kind="subreport" uuid="21a96951-8c94-3c5c-9013-ebe5a70afb9f" positionType="Float" x="0" y="22" width="786" height="12">
 				<parametersMapExpression><![CDATA[$F{params}]]></parametersMapExpression>
 				<dataSourceExpression><![CDATA[$F{rows}]]></dataSourceExpression>
 				<expression><![CDATA[$F{report}]]></expression>
@@ -71,54 +65,54 @@
 		</band>
 	</detail>
 	<pageFooter height="22">
-		<element kind="line" uuid="adf6764d-94b3-3990-8eb9-b77b685094ac" x="0" y="4" width="786" height="1">
+		<element kind="line" uuid="09e0619b-13c5-33eb-a004-1c7dbb452ad8" x="0" y="4" width="786" height="1">
 			<pen lineWidth="0.5" lineColor="#D9E0E8"/>
 		</element>
-		<element kind="textField" uuid="074c1547-e075-3d01-94c0-0daa981ce1d4" x="0" y="8" width="666" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="false" vTextAlign="Middle">
+		<element kind="textField" uuid="adf6764d-94b3-3990-8eb9-b77b685094ac" x="0" y="8" width="666" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="false" vTextAlign="Middle">
 			<expression><![CDATA["Point Register  ·  " + $P{ORG} + "  ·  made " + $P{MADE}]]></expression>
 		</element>
-		<element kind="textField" uuid="b802e6dc-f9ba-38a1-ad7a-d2b3f1a7833b" x="666" y="8" width="92" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="false" hTextAlign="Right" vTextAlign="Middle">
+		<element kind="textField" uuid="074c1547-e075-3d01-94c0-0daa981ce1d4" x="666" y="8" width="92" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" blankWhenNull="true" bold="false" hTextAlign="Right" vTextAlign="Middle">
 			<expression><![CDATA["Page " + $V{PAGE_NUMBER} + " of"]]></expression>
 		</element>
-		<element kind="textField" uuid="f070f7b7-8966-3372-92c1-d5b8f5a9a765" x="758" y="8" width="28" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" evaluationTime="Report" blankWhenNull="true" bold="false" vTextAlign="Middle">
+		<element kind="textField" uuid="b802e6dc-f9ba-38a1-ad7a-d2b3f1a7833b" x="758" y="8" width="28" height="12" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" evaluationTime="Report" blankWhenNull="true" bold="false" vTextAlign="Middle">
 			<expression><![CDATA[" " + $V{PAGE_NUMBER}]]></expression>
 		</element>
 	</pageFooter>
 	<summary height="70">
 		<printWhenExpression><![CDATA[$P{SIG1} != null]]></printWhenExpression>
-		<element kind="line" uuid="a30420f9-76f8-318e-9fb3-30b8d00f303b" x="0" y="40" width="246" height="1">
+		<element kind="line" uuid="e2aa383a-d41f-31ec-913c-8e6eaca56ad4" x="0" y="40" width="246" height="1">
 			<printWhenExpression><![CDATA[$P{SIG1} != null]]></printWhenExpression>
 			<pen lineWidth="0.75" lineColor="#222B36"/>
 		</element>
-		<element kind="textField" uuid="24fff278-ab2f-34c0-8656-f1b8598f98e5" x="0" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="a30420f9-76f8-318e-9fb3-30b8d00f303b" x="0" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG1} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{SIG1}]]></expression>
 		</element>
-		<element kind="staticText" uuid="b00a8484-c48c-3125-94ed-2a9cf333502c" x="0" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
+		<element kind="staticText" uuid="24fff278-ab2f-34c0-8656-f1b8598f98e5" x="0" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG1} != null]]></printWhenExpression>
 			<text><![CDATA[Name, signature and date]]></text>
 		</element>
-		<element kind="line" uuid="397fcab1-e263-3473-84eb-57972b99a511" x="270" y="40" width="246" height="1">
+		<element kind="line" uuid="b00a8484-c48c-3125-94ed-2a9cf333502c" x="270" y="40" width="246" height="1">
 			<printWhenExpression><![CDATA[$P{SIG2} != null]]></printWhenExpression>
 			<pen lineWidth="0.75" lineColor="#222B36"/>
 		</element>
-		<element kind="textField" uuid="7801b6b0-428b-3db9-a444-adb37e480b5b" x="270" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="397fcab1-e263-3473-84eb-57972b99a511" x="270" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG2} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{SIG2}]]></expression>
 		</element>
-		<element kind="staticText" uuid="84cc4c27-f572-38dc-a311-9471643707f8" x="270" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
+		<element kind="staticText" uuid="7801b6b0-428b-3db9-a444-adb37e480b5b" x="270" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG2} != null]]></printWhenExpression>
 			<text><![CDATA[Name, signature and date]]></text>
 		</element>
-		<element kind="line" uuid="ae8dc0c4-f7b9-384c-840d-b7469a2d554b" x="540" y="40" width="246" height="1">
+		<element kind="line" uuid="84cc4c27-f572-38dc-a311-9471643707f8" x="540" y="40" width="246" height="1">
 			<printWhenExpression><![CDATA[$P{SIG3} != null]]></printWhenExpression>
 			<pen lineWidth="0.75" lineColor="#222B36"/>
 		</element>
-		<element kind="textField" uuid="3bab901a-890b-3a1d-85ef-bb181276572a" x="540" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
+		<element kind="textField" uuid="ae8dc0c4-f7b9-384c-840d-b7469a2d554b" x="540" y="44" width="246" height="11" forecolor="#222B36" fontName="DejaVu Sans" fontSize="8.0" blankWhenNull="true" bold="true" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG3} != null]]></printWhenExpression>
 			<expression><![CDATA[$P{SIG3}]]></expression>
 		</element>
-		<element kind="staticText" uuid="09e0619b-13c5-33eb-a004-1c7dbb452ad8" x="540" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
+		<element kind="staticText" uuid="3bab901a-890b-3a1d-85ef-bb181276572a" x="540" y="55" width="246" height="10" forecolor="#5F6B7A" fontName="DejaVu Sans" fontSize="7.0" bold="false" vTextAlign="Middle">
 			<printWhenExpression><![CDATA[$P{SIG3} != null]]></printWhenExpression>
 			<text><![CDATA[Name, signature and date]]></text>
 		</element>

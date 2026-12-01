@@ -38,7 +38,7 @@ import java.util.List;
  *       organisations' names, codes and logos, the reason, the assets that changed hands (the sender's code and the
  *       receiver's, what each is, its serial number and condition at receipt), the price of a sale, who approved and
  *       who accepted, and a QR code to the public check page. Each side's copy carries its own organisation's
- *       watermark.</li>
+ *       name in the header.</li>
  *   <li>The public check ({@code /public/verify/transfer/{publicCode}}, no sign-in): only the number, the date, the two
  *       organisations' names and the number of assets, through {@code org_transfer_verify} (V48).</li>
  * </ul>

@@ -57,7 +57,7 @@ class JasperPdfTest {
     }
 
     @Test
-    void aLongRegisterIsBrandedWatermarkedNumberedAndSaysWhatItLeftOut() throws Exception {
+    void aLongRegisterIsBrandedNumberedAndSaysWhatItLeftOut() throws Exception {
         TableBuilder t = new TableBuilder("Assets", ReportLayouts.REGISTER);
         for (int i = 0; i < JasperPdf.MAX_ROWS + 3; i++) {
             t.row("DESK-" + i, "Desk Ébène " + i, "EDUCATION", "Furniture", "Accra", "Room 4", "Ama", "In use", "Good",
@@ -75,8 +75,8 @@ class JasperPdfTest {
             String last = text(doc, pages, pages);
             // the header repeats, the running header names the report, and the cut is said
             assertThat(last).contains("Code").contains("Accra Academy  ·  Asset register").contains("3 more rows");
-            // every page carries the watermark image
-            for (int p : new int[]{0, pages - 1}) assertThat(images(doc.getPage(p))).as("page " + p).isGreaterThanOrEqualTo(1);
+            // no watermark: the organisation's name is in the header, and a page of the register has no picture
+            for (int p : new int[]{0, pages - 1}) assertThat(images(doc.getPage(p))).as("page " + p).isZero();
             assertThat(doc.getDocumentInformation().getAuthor()).isEqualTo("Accra Academy");
         }
     }
@@ -91,8 +91,8 @@ class JasperPdfTest {
             assertThat(doc.getNumberOfPages()).isEqualTo(1);
             assertThat(new PDFTextStripper().getText(doc)).contains("Gate pass MV-2026-00042").contains("Kofi Repairs")
                     .contains("Released by").contains("Security").contains("Name, signature and date");
-            // the watermark and the QR code
-            assertThat(images(doc.getPage(0))).isGreaterThanOrEqualTo(2);
+            // the QR code, and no watermark
+            assertThat(images(doc.getPage(0))).isEqualTo(1);
         }
     }
 
@@ -117,34 +117,6 @@ class JasperPdfTest {
         byte[] pdf = JasperPdf.render(new ReportDocument("Asset passport: Desk", "Org", List.of(new Fact("Code", "D-1")),
                 List.of(new TableBuilder("History", ReportLayouts.PASSPORT_HISTORY).build()), broken, null));
         assertThat(pdf).isNotEmpty();
-    }
-
-    @Test
-    void theWatermarkIsEmbeddedOncePerPdf() throws Exception {
-        TableBuilder t = new TableBuilder("Assets", ReportLayouts.REGISTER);
-        for (int i = 0; i < 400; i++) t.row("D-" + i, "Desk", "EDUCATION", "Furniture", "Accra", "", "", "In use", "Good", null, null, "GHS", "Accra");
-        byte[] pdf = JasperPdf.render(new ReportDocument("Asset register", "Org", List.of(), List.of(t.build())));
-        try (PDDocument doc = Loader.loadPDF(pdf)) {
-            assertThat(doc.getNumberOfPages()).isGreaterThan(5);
-            var first = doc.getPage(0).getResources();
-            var last = doc.getPage(doc.getNumberOfPages() - 1).getResources();
-            var a = first.getXObject(first.getXObjectNames().iterator().next()).getCOSObject();
-            var b = last.getXObject(last.getXObjectNames().iterator().next()).getCOSObject();
-            assertThat(b).isSameAs(a);
-        }
-    }
-
-    @Test
-    void theWatermarkIsKeptPerOrganisationAndOrientation() throws Exception {
-        byte[] png = JasperPdf.watermark("Accra Academy", false);
-        assertThat(JasperPdf.watermark("Accra Academy", false)).isSameAs(png);
-        assertThat(JasperPdf.watermark("Accra Academy", true)).isNotSameAs(png);
-        var a = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(png));
-        assertThat(a.getWidth()).isGreaterThan(a.getHeight());
-        // faint: no pixel is more than a tenth opaque
-        int maxAlpha = 0;
-        for (int y = 0; y < a.getHeight(); y += 7) for (int x = 0; x < a.getWidth(); x += 7) maxAlpha = Math.max(maxAlpha, a.getRGB(x, y) >>> 24);
-        assertThat(maxAlpha).isBetween(1, 26);
     }
 
     /** The XML with every element's attributes sorted and whitespace between elements dropped. */

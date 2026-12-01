@@ -20,7 +20,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * The maintenance reports, PDF (designed, watermarked) or Excel, within the caller's reach and the switchers (a branch
+ * The maintenance reports, PDF (designed) or Excel, within the caller's reach and the switchers (a branch
  * and those below it, a sector):
  * <ul>
  *   <li>overdue: open work past its completion target, or preventive work past its due date;</li>

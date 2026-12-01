@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * The house style of the PDF reports, as JasperReports designs. A page frame (landscape for reports, portrait for the
  * passport and movement documents) carries the brand band, the organisation, the title, the facts, an optional photo
- * and QR code, the organisation's name as a watermark, the page footer and signature lines; each table is a section
+ * and QR code, the page footer and signature lines; each table is a section
  * design ({@link ReportLayouts}) the frame prints one after the other. Used only by {@code ReportDesignTool}, which
  * writes each design as a {@code .jrxml} (to open in Jaspersoft Studio) and compiles it to the {@code .jasper} the
  * app loads: the app never compiles a design itself.
@@ -188,7 +188,7 @@ public final class ReportDesigns {
         d.setUUID(ids.next());
         for (String p : new String[]{"ORG", "TITLE", "MADE"}) parameter(d, p, String.class);
         // the pictures arrive as their bytes (PNG or JPEG, kept as they are); declared Object, which Jasper draws from bytes
-        for (String p : new String[]{"WATERMARK", "PHOTO", "QR"}) parameter(d, p, Object.class);
+        for (String p : new String[]{"PHOTO", "QR"}) parameter(d, p, Object.class);
         parameter(d, "FACTS", JRDataSource.class);
         parameter(d, "FACTS_REPORT", JasperReport.class);
         for (int i = 1; i <= SIGNATURES; i++) parameter(d, "SIG" + i, String.class);
@@ -196,13 +196,6 @@ public final class ReportDesigns {
         field(d, "report", JasperReport.class);
         field(d, "rows", JRDataSource.class);
         field(d, "params", java.util.Map.class);
-
-        // the organisation's name across every page, behind everything
-        JRDesignBand background = new JRDesignBand();
-        background.setHeight(pageHeight - 2 * MARGIN);
-        JRDesignImage watermark = image(ids, "$P{WATERMARK}", 0, 0, width, pageHeight - 2 * MARGIN);
-        background.addElement(watermark);
-        d.setBackground(background);
 
         // first page: brand band, organisation, title, when it was made, facts; photo and QR code at the right
         JRDesignBand title = new JRDesignBand();
@@ -384,7 +377,7 @@ public final class ReportDesigns {
         i.setHorizontalImageAlign(HorizontalImageAlignEnum.CENTER);
         i.setVerticalImageAlign(VerticalImageAlignEnum.MIDDLE);
         i.setOnErrorType(OnErrorTypeEnum.BLANK);
-        // the same picture on every page (the watermark) is embedded once
+        // a picture drawn more than once is embedded once
         i.setUsingCache(true);
         i.setExpression(new JRDesignExpression(expression));
         return i;
