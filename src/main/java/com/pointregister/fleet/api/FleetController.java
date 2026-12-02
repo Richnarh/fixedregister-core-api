@@ -62,7 +62,7 @@ public class FleetController {
 
     @PatchMapping("/fleet/drivers/{id}")
     @PreAuthorize("@access.can('FLEET_MANAGE')")
-    @Operation(summary = "Change a driver {version, ...}; a renewed licence (new expiry) is reminded about again before it expires")
+    @Operation(summary = "Change a driver {version, ...; clearMember, clearMedicalExpiry}; a renewed licence (new expiry) is reminded about again before it expires")
     public ResponseEntity<ApiResponse<FleetService.DriverView>> updateDriver(@PathVariable UUID id, @RequestBody FleetService.DriverIn request) {
         return ResponseEntity.ok(ApiResponse.success("Driver saved", HttpStatus.OK, fleet.updateDriver(id, request)));
     }
@@ -71,14 +71,16 @@ public class FleetController {
 
     @GetMapping("/fleet/fuel")
     @PreAuthorize("@access.can('FLEET_VIEW')")
-    @Operation(summary = "The fuel log, newest first (?assetId=&from=&to=&branchId=)")
+    @Operation(summary = "The fuel log, newest first (?assetId=&driverId=&from=&to=&branchId=&sector=)")
     public ResponseEntity<ApiResponse<PagedResult<FleetService.FuelView>>> fuel(@RequestParam(required = false) @Nullable UUID assetId,
+                                                                               @RequestParam(required = false) @Nullable UUID driverId,
                                                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
                                                                                @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
                                                                                @RequestParam(required = false) @Nullable UUID branchId,
+                                                                               @RequestParam(required = false) @Nullable String sector,
                                                                                @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Fuel log retrieved successfully", HttpStatus.OK,
-                fleet.fuel(assetId, from, to, branchId, Pagination.pageRequest(page, size, 200))));
+                fleet.fuel(assetId, driverId, from, to, branchId, sector, Pagination.pageRequest(page, size, 200))));
     }
 
     @PostMapping("/fleet/fuel")
@@ -93,16 +95,17 @@ public class FleetController {
 
     @GetMapping("/fleet/trips")
     @PreAuthorize("@access.can('FLEET_VIEW')")
-    @Operation(summary = "The trip log, newest first (?assetId=&driverId=&status=OPEN|CLOSED|CANCELLED&from=&to=&branchId=)")
+    @Operation(summary = "The trip log, newest first (?assetId=&driverId=&status=OPEN|CLOSED|CANCELLED&from=&to=&branchId=&sector=)")
     public ResponseEntity<ApiResponse<PagedResult<FleetService.TripView>>> trips(@RequestParam(required = false) @Nullable UUID assetId,
                                                                                 @RequestParam(required = false) @Nullable UUID driverId,
                                                                                 @RequestParam(required = false) FleetTrip.@Nullable Status status,
                                                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
                                                                                 @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
                                                                                 @RequestParam(required = false) @Nullable UUID branchId,
+                                                                                @RequestParam(required = false) @Nullable String sector,
                                                                                 @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Trips retrieved successfully", HttpStatus.OK,
-                fleet.trips(assetId, driverId, status, from, to, branchId, Pagination.pageRequest(page, size, 200))));
+                fleet.trips(assetId, driverId, status, from, to, branchId, sector, Pagination.pageRequest(page, size, 200))));
     }
 
     @GetMapping("/fleet/trips/{id}")
@@ -138,15 +141,18 @@ public class FleetController {
 
     @GetMapping("/fleet/accidents")
     @PreAuthorize("@access.can('FLEET_VIEW')")
-    @Operation(summary = "Accident reports, newest first (?assetId=&status=OPEN|CLOSED&from=&to=&branchId=)")
+    @Operation(summary = "Accident reports, newest first (?assetId=&driverId=&status=OPEN|CLOSED&from=&to=&branchId=&sector=); severity and "
+            + "costEstimate come from the linked damage report")
     public ResponseEntity<ApiResponse<PagedResult<FleetService.AccidentView>>> accidents(@RequestParam(required = false) @Nullable UUID assetId,
+                                                                                        @RequestParam(required = false) @Nullable UUID driverId,
                                                                                         @RequestParam(required = false) FleetAccident.@Nullable Status status,
                                                                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
                                                                                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
                                                                                         @RequestParam(required = false) @Nullable UUID branchId,
+                                                                                        @RequestParam(required = false) @Nullable String sector,
                                                                                         @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size) {
         return ResponseEntity.ok(ApiResponse.success("Accidents retrieved successfully", HttpStatus.OK,
-                fleet.accidents(assetId, status, from, to, branchId, Pagination.pageRequest(page, size, 200))));
+                fleet.accidents(assetId, driverId, status, from, to, branchId, sector, Pagination.pageRequest(page, size, 200))));
     }
 
     @GetMapping("/fleet/accidents/{id}")
@@ -166,7 +172,7 @@ public class FleetController {
 
     @PatchMapping("/fleet/accidents/{id}")
     @PreAuthorize("@access.can('FLEET_MANAGE')")
-    @Operation(summary = "Update an accident {version, claimStatus NONE|FILED|APPROVED|SETTLED|REJECTED, claimNumber, claimAmount, policeReportNumber, status OPEN|CLOSED}")
+    @Operation(summary = "Update an accident {version, claimStatus NONE|FILED|APPROVED|SETTLED|REJECTED, claimNumber, claimAmount, clearClaimAmount, policeReportNumber, status OPEN|CLOSED}")
     public ResponseEntity<ApiResponse<FleetService.AccidentView>> updateAccident(@PathVariable UUID id, @RequestBody FleetService.AccidentChange request) {
         return ResponseEntity.ok(ApiResponse.success("Accident saved", HttpStatus.OK, fleet.updateAccident(id, request)));
     }
@@ -183,11 +189,12 @@ public class FleetController {
 
     @GetMapping("/fleet/summary")
     @PreAuthorize("@access.can('FLEET_VIEW')")
-    @Operation(summary = "Fuel, distance, trips and accidents per vehicle over a period (?from=&to=&branchId=, a month back by default), "
+    @Operation(summary = "Fuel, distance, trips and accidents per vehicle over a period (?from=&to=&branchId=&sector=, a month back by default), "
             + "and the licences expiring or expired")
     public ResponseEntity<ApiResponse<FleetService.Summary>> summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate from,
                                                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate to,
-                                                                     @RequestParam(required = false) @Nullable UUID branchId) {
-        return ResponseEntity.ok(ApiResponse.success("Fleet summary retrieved successfully", HttpStatus.OK, fleet.summary(from, to, branchId)));
+                                                                     @RequestParam(required = false) @Nullable UUID branchId,
+                                                                     @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Fleet summary retrieved successfully", HttpStatus.OK, fleet.summary(from, to, branchId, sector)));
     }
 }

@@ -191,6 +191,12 @@ expired, one expiring within two weeks), two months of trips and fuel on up to t
 (so consumption, cost per km and the plans by kilometres have something to show), a trip under way, and three
 accidents with their damage reports (one with an injury, one with a third party).
 
+The Real Estate pilot (`owner@real-estate.pilot.test`) has two properties (Cantonments Court, Airport Residential
+Towers), each with two blocks, two floors and three units a floor; leases on three units in four (one overdue, a few
+ending within two months), tenant links on four of them with a tenant's fault in the fault inbox, building services
+placed in the blocks, and the document vault (title deeds, site plans, permits, valuations, insurance, and fire
+certificates about to expire).
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

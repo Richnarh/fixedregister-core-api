@@ -201,6 +201,8 @@ public:
       # the public QR fault page (rate-limited in its controller)
       - /public/faults/*
       - /public/faults/*/photos
+      - /public/tenant/*
+      - /public/tenant/*/faults
       # providers' delivery reports (the HMAC signature is the permission)
       - /webhooks/sms/*
       - /webhooks/email/*

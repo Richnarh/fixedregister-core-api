@@ -80,7 +80,7 @@ public class FleetService {
 
     public record DriverIn(Long version, UUID membershipId, Boolean clearMember, String fullName, String phone, UUID branchId,
                            String licenceNumber, List<String> licenceClasses, LocalDate licenceExpiry, LocalDate medicalExpiry,
-                           FleetDriver.Status status, String notes) {
+                           FleetDriver.Status status, String notes, Boolean clearMedicalExpiry) {
     }
 
     public record DriverView(UUID id, UUID membershipId, String fullName, String phone, UUID branchId, String licenceNumber,
@@ -118,13 +118,14 @@ public class FleetService {
     }
 
     public record AccidentChange(Long version, FleetAccident.ClaimStatus claimStatus, String claimNumber, BigDecimal claimAmount,
-                                 String policeReportNumber, String injuryNote, FleetAccident.Status status) {
+                                 String policeReportNumber, String injuryNote, FleetAccident.Status status, Boolean clearClaimAmount) {
     }
 
     public record AccidentView(UUID id, String number, UUID assetId, String assetCode, String assetName, UUID driverId, String driverName,
                                OffsetDateTime occurredAt, String location, String description, boolean injuries, String injuryNote,
                                String policeStation, String policeReportNumber, String thirdPartyName, String thirdPartyVehicle,
-                               String thirdPartyInsurer, String thirdPartyPhone, UUID damageReportId, FleetAccident.ClaimStatus claimStatus,
+                               String thirdPartyInsurer, String thirdPartyPhone, UUID damageReportId, DamageReport.Severity severity,
+                               BigDecimal costEstimate, String costCurrency, FleetAccident.ClaimStatus claimStatus,
                                String claimNumber, BigDecimal claimAmount, FleetAccident.Status status, String createdBy, long version) {
     }
 
@@ -147,6 +148,7 @@ public class FleetService {
 
     /** {@code GET /fleet/drivers}: in reach, narrowed to a branch (and those below), a status, a name or licence. */
     public List<DriverView> drivers(UUID branchId, FleetDriver.Status status, String q) {
+        require("DRIVERS", "Drivers");
         List<UUID> within = within(branchId);
         String like = q == null || q.isBlank() ? null : q.trim().toLowerCase(Locale.ROOT);
         LocalDate today = AppTime.today();
@@ -159,6 +161,7 @@ public class FleetService {
     }
 
     public DriverView driver(UUID id) {
+        require("DRIVERS", "Drivers");
         return view(driverInReach(id), AppTime.today());
     }
 
@@ -211,7 +214,8 @@ public class FleetService {
             if (!in.licenceExpiry().equals(d.getLicenceExpiry())) d.setLicenceAlertedFor(null);
             d.setLicenceExpiry(in.licenceExpiry());
         }
-        if (in.medicalExpiry() != null) d.setMedicalExpiry(in.medicalExpiry());
+        if (Boolean.TRUE.equals(in.clearMedicalExpiry())) d.setMedicalExpiry(null);
+        else if (in.medicalExpiry() != null) d.setMedicalExpiry(in.medicalExpiry());
         if (in.status() != null) d.setStatus(in.status());
         if (in.notes() != null) d.setNotes(FleetRules.text(in.notes(), 1000, "NOTES_TOO_LONG"));
         if (Boolean.TRUE.equals(in.clearMember())) {
@@ -230,9 +234,14 @@ public class FleetService {
     // ---- the fuel log
 
     /** {@code GET /fleet/fuel}: newest first; a vehicle, a period, a branch (and those below). */
-    public PagedResult<FuelView> fuel(UUID assetId, LocalDate from, LocalDate to, UUID branchId, Pageable pageable) {
+    public PagedResult<FuelView> fuel(UUID assetId, UUID driverId, LocalDate from, LocalDate to, UUID branchId, String sector, Pageable pageable) {
+        require("FUEL_LOG", "Fuel log");
         Map<String, Object> p = new HashMap<>();
-        String where = assetWhere("f", assetId, branchId, p) + period("f.filled_at", from, to, p);
+        String where = assetWhere("f", assetId, branchId, sector, p) + period("f.filled_at", from, to, p);
+        if (driverId != null) {
+            where += " AND f.driver_id = :driver";
+            p.put("driver", driverId);
+        }
         PagedResult<UUID> ids = Pagination.nativePage(cs.sql("SELECT f.id AS id FROM fleet_fuel f JOIN asset a ON a.id = f.asset_id WHERE f.deleted_at IS NULL"
                 + where + " ORDER BY f.filled_at DESC, f.id").params(p), pageable, r -> (UUID) r.get(0));
         return Pagination.withContent(ids, fuelViews(byIds(FleetFuel.class, ids.pageResult())));
@@ -277,9 +286,10 @@ public class FleetService {
 
     /** {@code GET /fleet/trips}: newest first; a vehicle, a driver, a status, a period, a branch (and those below). */
     public PagedResult<TripView> trips(UUID assetId, UUID driverId, FleetTrip.Status status, LocalDate from, LocalDate to, UUID branchId,
-                                      Pageable pageable) {
+                                      String sector, Pageable pageable) {
+        require("TRIP_LOG", "Trip log");
         Map<String, Object> p = new HashMap<>();
-        StringBuilder where = new StringBuilder(assetWhere("t", assetId, branchId, p)).append(period("t.started_at", from, to, p));
+        StringBuilder where = new StringBuilder(assetWhere("t", assetId, branchId, sector, p)).append(period("t.started_at", from, to, p));
         if (driverId != null) {
             where.append(" AND t.driver_id = :driver");
             p.put("driver", driverId);
@@ -294,6 +304,7 @@ public class FleetService {
     }
 
     public TripView trip(UUID id) {
+        require("TRIP_LOG", "Trip log");
         return tripViews(List.of(tripInReach(id))).getFirst();
     }
 
@@ -381,10 +392,15 @@ public class FleetService {
     // ---- accidents
 
     /** {@code GET /fleet/accidents}: newest first; a vehicle, a status, a period, a branch (and those below). */
-    public PagedResult<AccidentView> accidents(UUID assetId, FleetAccident.Status status, LocalDate from, LocalDate to, UUID branchId,
-                                              Pageable pageable) {
+    public PagedResult<AccidentView> accidents(UUID assetId, UUID driverId, FleetAccident.Status status, LocalDate from, LocalDate to,
+                                              UUID branchId, String sector, Pageable pageable) {
+        require("ACCIDENT_REPORTS", "Accident reports");
         Map<String, Object> p = new HashMap<>();
-        StringBuilder where = new StringBuilder(assetWhere("x", assetId, branchId, p)).append(period("x.occurred_at", from, to, p));
+        StringBuilder where = new StringBuilder(assetWhere("x", assetId, branchId, sector, p)).append(period("x.occurred_at", from, to, p));
+        if (driverId != null) {
+            where.append(" AND x.driver_id = :driver");
+            p.put("driver", driverId);
+        }
         if (status != null) {
             where.append(" AND x.status = :status");
             p.put("status", status.name());
@@ -395,6 +411,7 @@ public class FleetService {
     }
 
     public AccidentView accident(UUID id) {
+        require("ACCIDENT_REPORTS", "Accident reports");
         return accidentViews(List.of(accidentInReach(id))).getFirst();
     }
 
@@ -452,7 +469,8 @@ public class FleetService {
         lock(x, in == null ? null : in.version());
         if (in.claimStatus() != null) x.setClaimStatus(in.claimStatus());
         if (in.claimNumber() != null) x.setClaimNumber(FleetRules.text(in.claimNumber(), 60, "TEXT_TOO_LONG"));
-        if (in.claimAmount() != null) x.setClaimAmount(FleetRules.notNegative(in.claimAmount(), "AMOUNT_INVALID").setScale(2, RoundingMode.HALF_UP));
+        if (Boolean.TRUE.equals(in.clearClaimAmount())) x.setClaimAmount(null);
+        else if (in.claimAmount() != null) x.setClaimAmount(FleetRules.notNegative(in.claimAmount(), "AMOUNT_INVALID").setScale(2, RoundingMode.HALF_UP));
         if (in.policeReportNumber() != null) x.setPoliceReportNumber(FleetRules.text(in.policeReportNumber(), 60, "TEXT_TOO_LONG"));
         if (in.injuryNote() != null) x.setInjuryNote(FleetRules.text(in.injuryNote(), 1000, "TEXT_TOO_LONG"));
         if (in.status() != null) x.setStatus(in.status());
@@ -498,11 +516,14 @@ public class FleetService {
     // ---- the summary
 
     /** {@code GET /fleet/summary}: fuel, distance, trips and accidents per vehicle over a period (a month back by default). */
-    public Summary summary(LocalDate from, LocalDate to, UUID branchId) {
+    public Summary summary(LocalDate from, LocalDate to, UUID branchId, String sector) {
+        if (!features.enabled("FUEL_LOG") && !features.enabled("TRIP_LOG") && !features.enabled("ACCIDENT_REPORTS")) {
+            require("FUEL_LOG", "Fleet summary");
+        }
         LocalDate end = to == null ? AppTime.today() : to;
         LocalDate start = from == null ? end.minusMonths(1) : from;
         Map<String, Object> p = new HashMap<>();
-        String where = assetWhere("x", null, branchId, p);
+        String where = assetWhere("x", null, branchId, sector, p);
         p.put("from", start.atStartOfDay(AppTime.ZONE).toOffsetDateTime());
         p.put("to", end.plusDays(1).atStartOfDay(AppTime.ZONE).toOffsetDateTime());
         Map<UUID, BigDecimal[]> fuel = new HashMap<>();
@@ -547,11 +568,14 @@ public class FleetService {
             accidentCount += n;
         }
         vehicles.sort(Comparator.comparing(VehicleSummary::fuelCost).reversed());
-        long open = accidents(null, FleetAccident.Status.OPEN, null, null, branchId, org.springframework.data.domain.PageRequest.of(0, 1)).count();
-        LocalDate today = AppTime.today();
-        List<DriverView> due = drivers(branchId, FleetDriver.Status.ACTIVE, null).stream()
+        long open = !features.enabled("ACCIDENT_REPORTS") ? 0
+                : accidents(null, null, FleetAccident.Status.OPEN, null, null, branchId, sector, org.springframework.data.domain.PageRequest.of(0, 1)).count();
+        List<DriverView> due = !features.enabled("DRIVERS") ? List.of() : drivers(branchId, FleetDriver.Status.ACTIVE, null).stream()
                 .filter(d -> d.licenceState() != FleetRules.LicenceState.VALID).toList();
-        return new Summary(start, end, "GHS", litres, cost, km, tripCount, accidentCount, (int) open, due, vehicles);
+        String currency = cs.sql("SELECT x.currency AS currency, count(*) AS n FROM fleet_fuel x JOIN asset a ON a.id = x.asset_id "
+                        + "WHERE x.deleted_at IS NULL AND x.filled_at >= :from AND x.filled_at < :to" + where + " GROUP BY x.currency ORDER BY n DESC, x.currency LIMIT 1")
+                .params(p).list(r -> r.getString(0)).stream().findFirst().orElse("GHS");
+        return new Summary(start, end, currency, litres, cost, km, tripCount, accidentCount, (int) open, due, vehicles);
     }
 
     // ---- helpers
@@ -621,7 +645,7 @@ public class FleetService {
     }
 
     /** The asset filter of a list: the vehicle, the branches in reach (narrowed to a branch), the sectors in reach. */
-    private String assetWhere(String alias, UUID assetId, UUID branchId, Map<String, Object> p) {
+    private String assetWhere(String alias, UUID assetId, UUID branchId, String sector, Map<String, Object> p) {
         StringBuilder w = new StringBuilder();
         if (assetId != null) {
             w.append(" AND ").append(alias).append(".asset_id = :asset");
@@ -638,6 +662,11 @@ public class FleetService {
             if (sectors.codes().isEmpty()) return w.append(" AND false").toString();
             w.append(" AND a.sector_code IN (:sectors)");
             p.put("sectors", List.copyOf(sectors.codes()));
+        }
+        if (sector != null && !sector.isBlank()) {
+            access.requireSector(sector);
+            w.append(" AND a.sector_code = :sector");
+            p.put("sector", sector);
         }
         return w.toString();
     }
@@ -784,12 +813,19 @@ public class FleetService {
     private List<AccidentView> accidentViews(List<FleetAccident> rows) {
         Map<UUID, AssetLedger.AssetRef> a = assets(rows.stream().map(FleetAccident::getAssetId).toList());
         Map<UUID, String> drivers = driverNames(rows.stream().map(FleetAccident::getDriverId).toList());
+        List<UUID> reportIds = rows.stream().map(FleetAccident::getDamageReportId).filter(java.util.Objects::nonNull).toList();
+        Map<UUID, DamageReport> damage = new HashMap<>();
+        if (!reportIds.isEmpty()) {
+            DamageReport.query(cs.getEm()).whereIn(DamageReport._id, reportIds).list().forEach(d -> damage.put(d.getId(), d));
+        }
         return rows.stream().map(x -> {
             AssetLedger.AssetRef r = a.get(x.getAssetId());
+            DamageReport dr = x.getDamageReportId() == null ? null : damage.get(x.getDamageReportId());
             return new AccidentView(x.getId(), x.getNumber(), x.getAssetId(), r == null ? null : r.code(), r == null ? null : r.name(),
                     x.getDriverId(), drivers.get(x.getDriverId()), x.getOccurredAt(), x.getLocation(), x.getDescription(), x.isInjuries(),
                     x.getInjuryNote(), x.getPoliceStation(), x.getPoliceReportNumber(), x.getThirdPartyName(), x.getThirdPartyVehicle(),
-                    x.getThirdPartyInsurer(), x.getThirdPartyPhone(), x.getDamageReportId(), x.getClaimStatus(), x.getClaimNumber(),
+                    x.getThirdPartyInsurer(), x.getThirdPartyPhone(), x.getDamageReportId(), dr == null ? null : dr.getSeverity(),
+                    dr == null ? null : dr.getCostEstimate(), dr == null ? null : dr.getCurrency(), x.getClaimStatus(), x.getClaimNumber(),
                     x.getClaimAmount(), x.getStatus(), x.getCreatedBy(), x.getVersion());
         }).toList();
     }

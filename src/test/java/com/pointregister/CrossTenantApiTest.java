@@ -215,6 +215,8 @@ class CrossTenantApiTest {
         idsOfB.put("site-placements/id", UUID.randomUUID().toString());
         // the Fleet pack: B has no fleet (its sectors do not include it); any driver, trip or accident id must be 404
         idsOfB.put("fleet/id", UUID.randomUUID().toString());
+        // the Real Estate pack: B has none of it; any lease or document id must be 404
+        idsOfB.put("real-estate/id", UUID.randomUUID().toString());
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

@@ -42,10 +42,18 @@ class DemoSectorPacks {
     private final DemoVolume volume;
     private final PlatformDb platform;
     private final com.pointregister.fleet.application.FleetService fleet;
+    private final com.pointregister.realestate.application.RealEstateService estate;
+    private final com.pointregister.location.application.LocationService locations;
+    private final com.pointregister.asset.application.ConditionService condition;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
+                    com.pointregister.realestate.application.RealEstateService estate,
+                    com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
                     @Value("${pointregister.demo.pack-pilot-assets:40}") int assets) {
+        this.estate = estate;
+        this.locations = locations;
+        this.condition = condition;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -66,6 +74,115 @@ class DemoSectorPacks {
             DemoSeeder.part("the " + sector + " pilot", () -> volume.packPilot(d, sector, new String[]{p[2], p[3]}, assets, c -> pilot(c.org, sector)));
         }
         DemoSeeder.part("the Fleet pilot's drivers, fuel, trips and accidents", this::fleet);
+        DemoSeeder.part("the Real Estate pilot's properties, leases and documents", this::realEstate);
+    }
+
+    /**
+     * The Real Estate pilot's own features: two properties (blocks, floors, units), leases on most units (one overdue,
+     * some ending soon), tenant links and a tenant's fault, building services placed in the blocks and units, and the
+     * vault's documents (fire certificates about to expire). Once (when it has no lease yet).
+     */
+    private void realEstate() {
+        String[] p = PILOTS[1];
+        DemoContext d = orgs.context(p[1] + " (Real estate pilot)", "@real-estate.pilot.test", 9000L + "REAL_ESTATE".hashCode());
+        if (!orgs.exists(d.email("owner"))) return;
+        orgs.load(d, java.util.Map.of(), java.util.Map.of());
+        if (orgs.has(d, "re_lease")) return;
+        DemoVolume.Counter c = new DemoVolume.Counter(d.name + " real estate");
+        java.time.LocalDate today = com.pointregister.utils.AppTime.today();
+        UUID head = d.branch.get("head");
+        java.util.List<UUID> units = new java.util.ArrayList<>();
+        java.util.List<UUID> blocks = new java.util.ArrayList<>();
+        java.util.List<UUID> sites = new java.util.ArrayList<>();
+        d.as("owner", () -> {
+            String[][] properties = {{"Cantonments Court", "CNT"}, {"Airport Residential Towers", "ART"}};
+            for (String[] prop : properties) {
+                UUID site = place(head, null, com.pointregister.location.domain.Location.Type.SITE, prop[0], prop[1]);
+                sites.add(site);
+                for (char b = 'A'; b <= 'B'; b++) {
+                    UUID block = place(head, site, com.pointregister.location.domain.Location.Type.BUILDING, "Block " + b, prop[1] + "-" + b);
+                    blocks.add(block);
+                    for (int f = 0; f <= 1; f++) {
+                        UUID floor = place(head, block, com.pointregister.location.domain.Location.Type.FLOOR, f == 0 ? "Ground floor" : "First floor",
+                                prop[1] + "-" + b + f);
+                        for (int u = 1; u <= 3; u++) {
+                            units.add(place(head, floor, com.pointregister.location.domain.Location.Type.ROOM, "Unit " + b + f + u,
+                                    prop[1] + "-" + b + f + "0" + u));
+                        }
+                    }
+                }
+            }
+        });
+        String[] tenants = {"Akua Mensah", "Kofi Ansah Ltd", "Dr. Yaw Boateng", "Efua Quaye", "Nana Agyeman", "Zenith Consult",
+                "Abena Owusu", "Kwame Asante", "Selorm Agbeko", "Mawuli Dzidzornu", "Fiifi Quansah", "Ama Ofori", "Delali Logistics",
+                "Ibrahim Mahama", "Esi Nkrumah", "Kojo Frimpong"};
+        java.util.List<UUID> leases = new java.util.ArrayList<>();
+        java.util.List<UUID> letUnits = new java.util.ArrayList<>();
+        d.as("owner", () -> {
+            for (int i = 0; i < units.size(); i++) {
+                if (i % 4 == 3) continue; // a quarter of the units are vacant
+                int k = i;
+                // one lease overdue, every fifth ending within two months, the rest well ahead
+                java.time.LocalDate ends = k == 0 ? today.minusDays(5) : k % 5 == 1 ? today.plusDays(20 + k) : today.plusMonths(4 + k % 18);
+                c.run("lease", () -> {
+                    leases.add(estate.createLease(new com.pointregister.realestate.application.RealEstateService.LeaseIn(null, units.get(k),
+                            tenants[k % tenants.length], "+23324455" + String.format("%04d", k), null, ends.minusYears(1).plusDays(1), ends,
+                            java.math.BigDecimal.valueOf(k % 3 == 0 ? 9000 : 3000 + 250L * (k % 6)),
+                            k % 3 == 0 ? com.pointregister.realestate.domain.ReLease.RentPeriod.QUARTERLY
+                                    : com.pointregister.realestate.domain.ReLease.RentPeriod.MONTHLY,
+                            "GHS", java.math.BigDecimal.valueOf(6000), null)).id());
+                    letUnits.add(units.get(k));
+                });
+            }
+            // the building services in the blocks, and some equipment in the let units
+            java.util.List<com.pointregister.asset.application.AssetService.AssetView> pool = d.created;
+            for (int i = 0; i < Math.min(pool.size(), blocks.size() + 6); i++) {
+                var a = pool.get(i);
+                UUID to = i < blocks.size() ? blocks.get(i) : letUnits.get(Math.min(letUnits.size() - 1, i - blocks.size()));
+                c.run("move", () -> condition.move(a.id(), new com.pointregister.asset.application.ConditionService.Move(d.version(a.id()), to,
+                        "Placed in the property")));
+            }
+            for (int i = 0; i < Math.min(4, leases.size()); i++) {
+                UUID lease = leases.get(i);
+                int k = i;
+                c.run("tenant link", () -> {
+                    var link = estate.tenantLink(lease);
+                    if (k == 0) {
+                        var page = estate.tenantPage(link.token());
+                        if (!page.assets().isEmpty()) {
+                            estate.tenantFault(link.token(), new com.pointregister.realestate.application.RealEstateService.TenantFault(
+                                    page.assets().getFirst().id(), "The air conditioner drips water onto the floor", true, page.tenantName(),
+                                    "+233244550000"), "demo-data");
+                        }
+                    }
+                });
+            }
+            String[][] docs = {{"TITLE_DEED", "Land title certificate", "LC/GA/2011/0451"}, {"SITE_PLAN", "Site plan", "SP-2011"},
+                    {"FIRE_CERTIFICATE", "Fire certificate", "GNFS/2026/221"}, {"INSURANCE", "Building insurance policy", "SIC/PROP/88710"},
+                    {"BUILDING_PERMIT", "Building permit", "AMA/BP/2009/77"}, {"VALUATION", "Valuation report", "VAL-2025-14"}};
+            for (int s2 = 0; s2 < sites.size(); s2++) {
+                UUID site = sites.get(s2);
+                int n = s2;
+                for (String[] doc : docs) {
+                    java.time.LocalDate expires = "FIRE_CERTIFICATE".equals(doc[0]) ? today.plusDays(12 + n * 40)
+                            : "INSURANCE".equals(doc[0]) ? today.plusMonths(5) : null;
+                    c.run("document", () -> estate.fileDocument(new com.pointregister.realestate.application.RealEstateService.DocumentIn(null, site,
+                            com.pointregister.realestate.domain.ReDocument.DocType.valueOf(doc[0]), doc[1], doc[2] + "-" + (n + 1),
+                            expires == null ? null : expires.minusYears(1), expires, d.document(doc[1]), null)));
+                }
+            }
+        });
+        c.report();
+    }
+
+    private UUID place(UUID branch, UUID parent, com.pointregister.location.domain.Location.Type type, String name, String code) {
+        com.pointregister.location.api.LocationDTO dto = new com.pointregister.location.api.LocationDTO();
+        dto.setBranchId(branch);
+        dto.setParentId(parent);
+        dto.setType(type);
+        dto.setName(name);
+        dto.setCode(code);
+        return locations.create(dto).getId();
     }
 
     /**
@@ -90,7 +207,7 @@ class DemoSectorPacks {
                 java.time.LocalDate expiry = k == 0 ? today.minusDays(4) : k == 1 ? today.plusDays(12) : today.plusMonths(6 + k * 3);
                 c.run("driver", () -> drivers.add(fleet.createDriver(new com.pointregister.fleet.application.FleetService.DriverIn(null, null, null,
                         names[k], "+2332440011" + (10 + k), d.branch.get("head"), "DL-" + (480100 + k * 37),
-                        k % 3 == 0 ? java.util.List.of("B", "C", "D") : java.util.List.of("B"), expiry, null, null, null)).id()));
+                        k % 3 == 0 ? java.util.List.of("B", "C", "D") : java.util.List.of("B"), expiry, null, null, null, null)).id()));
             }
         });
         java.util.List<com.pointregister.asset.application.AssetService.AssetView> vehicles = d.created.stream()

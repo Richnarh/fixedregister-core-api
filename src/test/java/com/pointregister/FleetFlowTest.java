@@ -60,6 +60,10 @@ class FleetFlowTest extends FlowTestSupport {
         driver = d.path("id").asString();
         assertThat(d.path("licenceState").asString()).isEqualTo("EXPIRING");
         assertThat(d.path("licenceClasses").toString()).isEqualTo("[\"B\",\"C\"]");
+        long dv = ok(api.patch("/fleet/drivers/" + driver, owner.token(), map("version", d.path("version").asLong(),
+                "medicalExpiry", LocalDate.now().plusYears(1).toString()))).data().path("version").asLong();
+        assertThat(ok(api.patch("/fleet/drivers/" + driver, owner.token(), map("version", dv, "clearMedicalExpiry", true))).data()
+                .path("medicalExpiry").asString("")).isEmpty();
         expiredDriver = id(ok(api.post("/fleet/drivers", owner.token(), Map.of("fullName", "Ama Boateng", "branchId", head,
                 "licenceNumber", "DL-999", "licenceExpiry", LocalDate.now().minusDays(3).toString()))));
         assertThat(api.post("/fleet/drivers", owner.token(), Map.of("fullName", "Copy", "branchId", head, "licenceNumber", "dl-123456",
@@ -90,6 +94,7 @@ class FleetFlowTest extends FlowTestSupport {
         JsonNode readings = ok(api.get("/assets/" + car + "/meter-readings?fieldKey=odometer_km", owner.token())).data().path("pageResult");
         assertThat(readings.toString()).contains("10400");
         assertThat(ok(api.get("/fleet/fuel?assetId=" + car, owner.token())).data().path("count").asLong()).isEqualTo(3);
+        assertThat(ok(api.get("/fleet/fuel?driverId=" + driver, owner.token())).data().path("count").asLong()).isEqualTo(1);
     }
 
     @Test
@@ -127,11 +132,20 @@ class FleetFlowTest extends FlowTestSupport {
                 "thirdPartyVehicle", "GW 1188-22", "thirdPartyInsurer", "SIC", "mediaIds", List.of(photo(officer))))).data();
         assertThat(x.path("number").asString()).startsWith("ACC-");
         assertThat(x.path("damageReportId").asString()).isNotBlank();
+        assertThat(x.path("severity").asString()).isEqualTo("MODERATE");
+        assertThat(x.path("costEstimate").decimalValue()).isEqualByComparingTo("4500");
+        assertThat(ok(api.get("/fleet/accidents?driverId=" + driver, owner.token())).data().path("count").asLong()).isEqualTo(1);
         assertThat(ok(api.get("/assets/" + car + "/damage-reports", owner.token())).data().toString()).contains("Rear-ended in slow traffic");
         assertThat(ok(api.get("/notifications", owner.token())).data().toString()).contains("Accident");
         JsonNode claimed = ok(api.patch("/fleet/accidents/" + x.path("id").asString(), owner.token(), map("version", x.path("version").asLong(),
                 "claimStatus", "FILED", "claimNumber", "SIC-MTR-2026-55", "claimAmount", 4200))).data();
         assertThat(claimed.path("claimStatus").asString()).isEqualTo("FILED");
+        JsonNode cleared = ok(api.patch("/fleet/accidents/" + x.path("id").asString(), owner.token(), map("version", claimed.path("version").asLong(),
+                "clearClaimAmount", true))).data();
+        assertThat(cleared.path("claimAmount").asString("")).isEmpty();
+        assertThat(cleared.path("claimNumber").asString()).isEqualTo("SIC-MTR-2026-55");
+        assertThat(ok(api.get("/fleet/accidents?sector=FLEET", owner.token())).data().path("count").asLong()).isEqualTo(1);
+        assertThat(ok(api.get("/fleet/accidents?sector=GENERAL_BUSINESS", owner.token())).data().path("count").asLong()).isZero();
         assertThat(api.post("/fleet/accidents", officer.token(), map("assetId", car, "location", "Yard", "description", "x")).error())
                 .isEqualTo("SEVERITY_REQUIRED");
     }
@@ -150,6 +164,7 @@ class FleetFlowTest extends FlowTestSupport {
     @Order(6)
     void theSummaryTheGateAndReach() {
         JsonNode s = ok(api.get("/fleet/summary", owner.token())).data();
+        assertThat(s.path("currency").asString()).isEqualTo("GHS");
         assertThat(s.path("litres").decimalValue()).isEqualByComparingTo("72");
         assertThat(s.path("distanceKm").decimalValue()).isEqualByComparingTo("120");
         assertThat(s.path("trips").asInt()).isEqualTo(1);
@@ -164,6 +179,8 @@ class FleetFlowTest extends FlowTestSupport {
         ok(api.post("/organisation/sectors", plain.token(), Map.of("sectorCodes", List.of("GENERAL_BUSINESS"))));
         assertThat(api.post("/fleet/fuel", plain.token(), map("assetId", car, "litres", 10, "amount", 100)).error()).isEqualTo("FEATURE_NOT_ENABLED");
         assertThat(api.get("/fleet/trips/" + trip, plain.token()).status()).isEqualTo(404);
+        assertThat(api.get("/fleet/fuel", plain.token()).error()).isEqualTo("FEATURE_NOT_ENABLED");
+        assertThat(api.get("/fleet/summary", plain.token()).error()).isEqualTo("FEATURE_NOT_ENABLED");
         // an officer of the north depot sees none of the head office's fleet
         assertThat(ok(api.get("/fleet/fuel", elsewhere.token())).data().path("count").asLong()).isZero();
         assertThat(api.get("/fleet/trips/" + trip, elsewhere.token()).status()).isEqualTo(404);

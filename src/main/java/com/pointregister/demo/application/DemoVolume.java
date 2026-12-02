@@ -364,7 +364,22 @@ class DemoVolume {
 
     static Profile profile(String code) {
         String c = code.toUpperCase(Locale.ROOT);
-        if (c.contains("VEHICLE") || c.contains("TRUCK") || c.contains("BUS")) {
+        // the Fleet pack's vehicle kinds by name, so trips and fuel are logged against vehicles that read as vehicles
+        if (c.contains("MOTORBIKE") || c.contains("TRICYCLE")) {
+            return new Profile(9_000, 28_000, 48, new String[]{"Honda Ace 125 motorbike", "Haojue HJ125 motorbike", "Royal Aboboyaa tricycle", "Yamaha Crux motorbike"});
+        }
+        if (c.contains("TRAILER")) return new Profile(40_000, 220_000, 120, new String[]{"Flatbed trailer", "Fuel tanker trailer", "Lowbed trailer"});
+        if (c.equals("CARS") || c.contains("SUV")) {
+            return new Profile(90_000, 380_000, 72, new String[]{"Toyota Corolla", "Hyundai Elantra", "Toyota RAV4", "Kia Sportage", "Toyota Land Cruiser Prado"});
+        }
+        if (c.contains("PICKUP") || c.contains("VAN")) {
+            return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
+        }
+        if (c.contains("BUS")) return new Profile(250_000, 900_000, 96, new String[]{"Toyota Coaster bus", "Mercedes-Benz Sprinter minibus", "Yutong coach"});
+        if (c.contains("TRUCK") || c.contains("TANKER")) {
+            return new Profile(300_000, 1_200_000, 120, new String[]{"Isuzu NPR truck", "Tata tipper truck", "MAN TGS tanker", "Howo dump truck"});
+        }
+        if (c.contains("VEHICLE")) {
             return new Profile(120_000, 480_000, 96, new String[]{"Toyota Hilux", "Nissan Navara", "Toyota Coaster bus", "Hyundai H100", "Mitsubishi L200"});
         }
         if (c.contains("GENERATOR")) return new Profile(35_000, 160_000, 120, new String[]{"Perkins 60 kVA generator", "Cummins 100 kVA generator", "FG Wilson 30 kVA generator"});

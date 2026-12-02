@@ -103,6 +103,8 @@ class SecurityRoutesTest {
             "/reference/regions", "/sectors", "/sectors/*",
             // a fault reported from an asset's QR code (off unless the organisation turns it on; the token is checked)
             "/public/faults/*", "/public/faults/*/photos",
+            // a tenant reporting a fault on their unit from their lease's link (the token is checked; the pack's feature too)
+            "/public/tenant/*", "/public/tenant/*/faults",
             // the check of a transfer certificate's code (the number, date, both names and the count only)
             "/public/verify/transfer/*",
             // delivery reports of the SMS and email providers, signed with X-Signature (HMAC-SHA256)
@@ -123,7 +125,8 @@ class SecurityRoutesTest {
             "PUT /storage/local/object", "GET /storage/local/object",
             "GET /reference/regions", "GET /sectors", "GET /sectors/{code}",
             "GET /public/faults/{token}", "POST /public/faults/{token}", "POST /public/faults/{token}/photos",
-            "GET /public/verify/transfer/{publicCode}", "POST /webhooks/{channel}/{provider}");
+            "GET /public/verify/transfer/{publicCode}", "POST /webhooks/{channel}/{provider}",
+            "GET /public/tenant/{token}", "POST /public/tenant/{token}/faults");
     /** Served outside the controllers (actuator, springdoc). */
     static final Set<String> NOT_CONTROLLERS = Set.of("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
 

@@ -139,6 +139,24 @@ public class FaultRequestService {
         return f;
     }
 
+    /**
+     * A fault a tenant reported from their lease's page (Real Estate pack), on an asset of their unit, in the caller's
+     * transaction (the organisation bound, nobody signed in). The asset was checked by the caller. Its reference.
+     */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, noRollbackFor = ApiError.class)
+    public String fromTenant(UUID organisationId, UUID assetId, String description, boolean usable, String name, String phone, String ipHash,
+                             String unit) {
+        AssetLedger.AssetRef a = ledger.find(assetId);
+        FaultRequest f = newRequest(organisationId, a, FaultRequest.Channel.PUBLIC_QR, description, usable);
+        f.setReporterName(name);
+        f.setReporterPhone(phone);
+        f.setIpHash(ipHash);
+        cs.save(f);
+        cs.flush();
+        reported(f, (name == null ? "a tenant" : name) + " (tenant page, " + unit + ")");
+        return f.getReference();
+    }
+
     /** After a request is saved: FAULT_REPORTED on the asset, downtime when not usable, the branch's managers told. */
     void reported(FaultRequest f, String reporter) {
         // the asset's row first: two reports at once on one asset are ordered (one downtime, never a clash)
