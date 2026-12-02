@@ -171,6 +171,36 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   tilapia pond opened three months ago with their values; deaths, sales of spent hens, a purchase of pullets, a
   transfer between the flocks, kidding, a partial fish harvest, a flock count that found fewer birds, and this
   month's valuations at market prices less costs to sell.
+- **More of the Phase 9 blocks (volume, for testing):** added once on top of the above, with dates spread over the
+  past months:
+  - **Map:** every asset placed around its branch's town. Each town also gets four land parcels (`ACC/LC/0101` and
+    on), a car park and a loading yard, a radio mast, two outlets, a training centre and two boreholes: some fifty
+    features in all.
+  - **Customer sites:** thirty outlets across the towns (`KSI-OUT-101` and on), two of them closed. Some 100 assets
+    are placed under agreements (`AGR-2026-101` and on), most with a deposit. Up to three audits per site, about one
+    asset in twelve not found. Recoveries are asked for at a few sites, assets are back from others, and two are
+    lost (now missing).
+  - **Bookings:** sixteen kits of 1–3 free assets, booked back to back from four months ago to six weeks ahead:
+    several hundred bookings. Past ones are returned (about one in seven with a damage charge, some back late) or
+    cancelled. Up to ten are out now. Future ones are confirmed, requested or cancelled. Customers and purposes vary
+    (weddings, funerals, church harvests, conferences).
+  - **Inspections:** nine checklists:
+    - room checks: classroom safety walk, kitchen hygiene;
+    - asset checks: generator weekly check, vehicle pre-trip, ICT, lab, fire safety, furniture condition;
+    - land: boundary walk.
+
+    Several hundred inspections over four months: 1–3 of each of some 320 assets, six of every room, and three of
+    every land parcel. About nine in ten are completed (a few failing; a failed fire-safety extinguisher reports a
+    fault), the rest in progress or cancelled.
+  - **Biological assets:** twelve more groups opened six months ago:
+    - poultry: broilers, layers, guinea fowl;
+    - livestock: pigs, cattle, sheep, rabbits;
+    - fish: a tilapia pond, catfish tanks;
+    - crops and trees: a cassava field, a teak plantation;
+    - other: an apiary.
+
+    Each month brings births or growth, purchases, deaths, sales and harvests, plus a month-end count (now and then
+    a few short) and a valuation at a drifting market price. One cull, and one transfer between the fish groups.
 - **Transfers between organisations:** both organisations verified and in the directory. Harbourline
   (`owner@harbourline.test`, `admin@`, `manager@`, `finance@`, `port.officer@`; the same password) has two port
   offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in
