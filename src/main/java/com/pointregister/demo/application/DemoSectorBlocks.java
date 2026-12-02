@@ -15,6 +15,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -48,9 +50,10 @@ class DemoSectorBlocks {
     private final AssetLedger ledger;
     private final SiteService sites;
     private final BiologicalService bio;
+    private final TransactionTemplate readTx;
 
     DemoSectorBlocks(DemoOrganisations orgs, GeoService geo, InspectionService inspections, BookingService bookings, AssetLedger ledger,
-                     SiteService sites, BiologicalService bio) {
+                     SiteService sites, BiologicalService bio, PlatformTransactionManager transactions) {
         this.orgs = orgs;
         this.geo = geo;
         this.inspections = inspections;
@@ -58,6 +61,8 @@ class DemoSectorBlocks {
         this.ledger = ledger;
         this.sites = sites;
         this.bio = bio;
+        this.readTx = new TransactionTemplate(transactions);
+        this.readTx.setReadOnly(true);
     }
 
     void ridgeview(DemoContext d) {
@@ -134,7 +139,7 @@ class DemoSectorBlocks {
         DemoVolume.Counter c = new DemoVolume.Counter(d.name + " sites");
         d.as("manager", () -> {
             List<AssetService.AssetView> free = d.live(d.created.subList(Math.min(d.created.size(), 80), d.created.size()), DemoContext::free, 60)
-                    .stream().filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()).limit(7).toList();
+                    .stream().filter(a -> unheld(a.id(), AssetHold.Purpose.MOVE)).limit(7).toList();
             if (free.size() < 7 || !d.branch.containsKey("kumasi")) return;
             List<SiteService.SiteView> made = new ArrayList<>();
             Object[][] outlets = {
@@ -185,7 +190,7 @@ class DemoSectorBlocks {
         d.as("manager", () -> {
             // free assets nothing else holds (a movement, a count, an exit, a disposal)
             List<AssetService.AssetView> free = d.live(d.created.subList(Math.min(d.created.size(), 40), d.created.size()), DemoContext::free, 40)
-                    .stream().filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()).limit(8).toList();
+                    .stream().filter(a -> unheld(a.id(), AssetHold.Purpose.MOVE)).limit(8).toList();
             if (free.size() < 8) return;
             java.time.OffsetDateTime now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).withMinute(0).withSecond(0).withNano(0);
             c.run("booking", () -> {
@@ -337,6 +342,17 @@ class DemoSectorBlocks {
 
     static JsonNode point(double lat, double lng) {
         return JSON.readTree(String.format(Locale.ROOT, "{\"type\":\"Point\",\"coordinates\":[%.6f,%.6f]}", lng, lat));
+    }
+
+    /**
+     * Nothing holds the asset for these purposes. Read in a transaction: outside one, row security shows no
+     * organisation's rows, so every asset would look free.
+     */
+    private boolean unheld(UUID asset, AssetHold.Purpose... purposes) {
+        return Boolean.TRUE.equals(readTx.execute(s -> {
+            for (AssetHold.Purpose p : purposes) if (!ledger.holdsOf(List.of(asset), p).isEmpty()) return false;
+            return true;
+        }));
     }
 
     private static BigDecimal dec(double v) {

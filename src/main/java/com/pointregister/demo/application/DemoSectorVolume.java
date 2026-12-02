@@ -56,6 +56,7 @@ class DemoSectorVolume {
     private final AssetService assets;
     private final CrudService cs;
     private final TransactionTemplate tx;
+    private final TransactionTemplate readTx;
 
     DemoSectorVolume(GeoService geo, InspectionService inspections, BookingService bookings, AssetLedger ledger, SiteService sites,
                      BiologicalService bio, AssetService assets, CrudService cs, PlatformTransactionManager transactions) {
@@ -68,6 +69,8 @@ class DemoSectorVolume {
         this.assets = assets;
         this.cs = cs;
         this.tx = new TransactionTemplate(transactions);
+        this.readTx = new TransactionTemplate(transactions);
+        this.readTx.setReadOnly(true);
     }
 
     void ridgeview(DemoContext d) {
@@ -160,7 +163,7 @@ class DemoSectorVolume {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         d.as("manager", () -> {
             List<AssetService.AssetView> free = new ArrayList<>(d.live(spare(d), DemoContext::free, 400).stream()
-                    .filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()).limit(110).toList());
+                    .filter(a -> unheld(a.id(), AssetHold.Purpose.MOVE)).limit(110).toList());
             // too few spare assets (a light demo): coolers and freezers of the outlets' own
             if (free.size() < 110) free.addAll(register(d, r, c, "OFFICE_EQUIPMENT", new String[]{"Beverage cooler", "Chest freezer",
                     "Display chiller", "Ice cream freezer"}, 110 - free.size(), 2800, 9500, "OUT"));
@@ -278,8 +281,7 @@ class DemoSectorVolume {
         OffsetDateTime last = now.plusDays(45);
         d.as("manager", () -> {
             List<AssetService.AssetView> pool = d.live(spare(d), DemoContext::free, 400).stream()
-                    .filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()
-                            && ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.CUSTODY).isEmpty())
+                    .filter(a -> unheld(a.id(), AssetHold.Purpose.MOVE, AssetHold.Purpose.CUSTODY))
                     .toList();
             // only assets no other booking promises in the whole span
             List<UUID> ids = pool.stream().map(AssetService.AssetView::id).limit(120).toList();
@@ -654,6 +656,17 @@ class DemoSectorVolume {
     }
 
     // ---- helpers
+
+    /**
+     * Nothing holds the asset for these purposes. Read in a transaction: outside one, row security shows no
+     * organisation's rows, so every asset would look free.
+     */
+    private boolean unheld(UUID asset, AssetHold.Purpose... purposes) {
+        return Boolean.TRUE.equals(readTx.execute(s -> {
+            for (AssetHold.Purpose p : purposes) if (!ledger.holdsOf(List.of(asset), p).isEmpty()) return false;
+            return true;
+        }));
+    }
 
     /**
      * Assets the volume registers for itself when the register has too few spare ones: in store at the five towns'
