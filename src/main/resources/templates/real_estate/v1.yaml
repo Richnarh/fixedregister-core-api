@@ -1,0 +1,78 @@
+sector: REAL_ESTATE
+name: Real Estate and Facilities
+description: Property owners, estate developers and facility managers - buildings, units and the plant, fittings and furniture in them.
+sortOrder: 40
+release: PILOT
+version: 1
+notes: First release
+features: [PROPERTY_TREE, TENANT_FAULTS, DOCUMENT_VAULT, MAP, INSPECTIONS]
+codePattern: "RE-{CAT}-{SEQ:5}"
+categories:
+  - code: PROPERTIES
+    name: Properties
+    children:
+      - {code: LAND_PLOTS, name: Land and plots}
+      - {code: BUILDINGS, name: Buildings}
+      - {code: UNITS, name: "Units, apartments and offices"}
+  - code: BUILDING_SERVICES
+    name: Building services
+    children:
+      - {code: HVAC, name: Air conditioning and ventilation}
+      - {code: LIFTS, name: Lifts and escalators}
+      - {code: GENERATORS, name: Generators and power}
+      - {code: WATER_SYSTEMS, name: "Pumps, tanks and water"}
+      - {code: FIRE_SAFETY, name: Fire safety equipment}
+      - {code: SECURITY_SYSTEMS, name: "CCTV, access and alarms"}
+  - code: FIXTURES
+    name: Fixtures and fittings
+  - code: FURNITURE
+    name: Furniture
+fields:
+  - {key: property_address, label: Address, type: LONG_TEXT, validation: {maxLength: 500}, categories: [PROPERTIES]}
+  - {key: digital_address, label: GhanaPost GPS address, type: TEXT, validation: {maxLength: 20, pattern: "^[A-Z]{2}-[0-9]{3,4}-[0-9]{3,4}$"}, help: Like GA-123-4567, categories: [PROPERTIES]}
+  - {key: land_title_number, label: Land title number, type: TEXT, validation: {maxLength: 60}, categories: [LAND_PLOTS, BUILDINGS]}
+  - {key: plot_size_acres, label: Plot size, type: DECIMAL, unit: acres, validation: {min: 0}, categories: [LAND_PLOTS]}
+  - {key: floor_area, label: Floor area, type: DECIMAL, unit: m², validation: {min: 0}, categories: [BUILDINGS, UNITS]}
+  - {key: floors, label: Floors, type: INTEGER, validation: {min: 1, max: 200}, categories: [BUILDINGS]}
+  - {key: year_built, label: Year built, type: INTEGER, validation: {min: 1800, max: 2100}, categories: [BUILDINGS]}
+  - {key: unit_number, label: Unit number, type: TEXT, validation: {maxLength: 20}, categories: [UNITS]}
+  - {key: occupancy, label: Occupancy, type: SELECT, options: [Vacant, Let, Owner occupied, Under renovation], categories: [UNITS, BUILDINGS]}
+  - {key: tenant_name, label: Tenant, type: TEXT, validation: {maxLength: 120}, categories: [UNITS]}
+  - {key: lease_expiry, label: Lease ends, type: DATE, tracked: true, categories: [UNITS]}
+  - {key: property_rates_due, label: Property rates due, type: DATE, tracked: true, categories: [LAND_PLOTS, BUILDINGS]}
+  - {key: building_insurance_expiry, label: Building insurance expires, type: DATE, tracked: true, categories: [BUILDINGS]}
+  - {key: fire_certificate_expiry, label: Fire certificate expires, type: DATE, tracked: true, help: From the Ghana National Fire Service, categories: [BUILDINGS]}
+  - {key: capacity_kva, label: Capacity, type: DECIMAL, unit: kVA, validation: {min: 0}, categories: [GENERATORS]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [GENERATORS]}
+  - {key: cooling_capacity_btu, label: Cooling capacity, type: INTEGER, unit: BTU, validation: {min: 0}, categories: [HVAC]}
+  - {key: lift_certificate_expiry, label: Lift certificate expires, type: DATE, tracked: true, categories: [LIFTS]}
+  - {key: extinguisher_type, label: Extinguisher type, type: SELECT, options: [Water, Foam, CO2, Dry powder, Wet chemical], categories: [FIRE_SAFETY]}
+  - {key: refill_due, label: Refill due, type: DATE, tracked: true, categories: [FIRE_SAFETY]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, tracked: true, categories: [BUILDING_SERVICES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [PROPERTIES], description: A photo of the property}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [LAND_PLOTS, BUILDINGS], description: The title deed or indenture}
+maintenancePlans:
+  - name: Generator service every 250 hours
+    type: PREVENTIVE
+    categories: [GENERATORS]
+    meter: running_hours
+    interval: 250
+    tasks: [Change the oil and filters, Check the battery, Test the changeover, {text: Battery voltage, unit: V}]
+  - name: Air conditioner quarterly service
+    type: PREVENTIVE
+    categories: [HVAC]
+    months: 3
+    tasks: [Clean the filters, Check the gas pressure, Clear the drain, {text: Outlet temperature, unit: °C}]
+  - name: Lift monthly inspection
+    type: INSPECTION
+    categories: [LIFTS]
+    months: 1
+    priority: HIGH
+    tasks: [Doors and sensors work, Alarm and phone work, Levelling at each floor]
+  - name: Fire safety monthly check
+    type: INSPECTION
+    categories: [FIRE_SAFETY]
+    months: 1
+    tasks: [Gauge in the green, Seal and pin intact, Clear access]
+reports: [register, by-branch, by-location]

@@ -36,16 +36,20 @@ public class SectorService {
     private final CrudService cs;
     private final OrgCounters counters;
     private final AuditService audit;
+    private final org.springframework.beans.factory.ObjectProvider<SectorSetUp> setUps;
 
-    public SectorService(CrudService cs, OrgCounters counters, AuditService audit) {
+    public SectorService(CrudService cs, OrgCounters counters, AuditService audit,
+                         org.springframework.beans.factory.ObjectProvider<SectorSetUp> setUps) {
         this.cs = cs;
         this.counters = counters;
         this.audit = audit;
+        this.setUps = setUps;
     }
 
     /** A sector as the sign-up screen lists it; {@code monthlyPrice} null when no price is set yet. */
+    /** {@code release}: PILOT (its pilot organisations only) or LIVE; {@code features}: what its template switches on. */
     public record SectorView(String code, String name, String description, BigDecimal monthlyPrice, String currency,
-                             int trialDays, int templateVersion, int categoryCount, int fieldCount) {
+                             int trialDays, int templateVersion, int categoryCount, int fieldCount, String release, List<String> features) {
     }
 
     public record TemplateCategoryView(String code, String name, int sortOrder, List<TemplateCategoryView> children) {
@@ -76,7 +80,9 @@ public class SectorService {
         for (Sector s : sectors) {
             SectorTemplate t = templates.get(s.getCode());
             if (t == null) continue; // a sector without a published template is not offered
-            out.add(view(s, t));
+            SectorView v = view(s, t);
+            // a sector in its pilot is offered to its pilot organisations only (GET /organisation/sectors/available)
+            if ("LIVE".equals(v.release())) out.add(v);
         }
         return out;
     }
@@ -86,6 +92,11 @@ public class SectorService {
         Sector s = activeSector(code).orElseThrow(() -> new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND"));
         SectorTemplate t = currentTemplates().get(s.getCode());
         if (t == null) throw new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND");
+        // a sector in its pilot is shown to its pilot organisations only (none when nobody is signed in)
+        String[] release = releases().get(s.getCode());
+        if (release != null && "PILOT".equals(release[0]) && !pilotCodes().contains(s.getCode())) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND");
+        }
         List<TemplateCategory> categories = templateCategories(t.getId());
         Map<String, List<TemplateCategory>> byParent = new HashMap<>();
         for (TemplateCategory c : categories) byParent.computeIfAbsent(c.getParentCode(), k -> new ArrayList<>()).add(c);
@@ -153,6 +164,14 @@ public class SectorService {
                     .orElseThrow(() -> new ApiError(HttpStatus.BAD_REQUEST, "Unknown sector: " + code, "SECTOR_UNKNOWN"));
             sectors.add(s);
         }
+        Set<String> pilots = pilotCodes();
+        Map<String, String[]> releases = releases();
+        for (Sector s : sectors) {
+            String[] r = releases.get(s.getCode());
+            if (r != null && "PILOT".equals(r[0]) && !pilots.contains(s.getCode())) {
+                throw new ApiError(HttpStatus.BAD_REQUEST, "Unknown sector: " + s.getCode(), "SECTOR_UNKNOWN");
+            }
+        }
         Set<String> enabled = enabledCodes();
         for (String code : codes) {
             if (enabled.contains(code)) {
@@ -186,19 +205,64 @@ public class SectorService {
         if (inserted == 0) {
             throw new ApiError(HttpStatus.CONFLICT, "This sector is already enabled: " + sector.getCode(), "SECTOR_ALREADY_ENABLED");
         }
+        List<TemplateCategory> categories = templateCategories(template.getId());
+        List<TemplateField> fields = templateFields(template.getId());
+        Copied copied = copy(organisationId, sector.getCode(), template, categories, fields);
+        SectorSetUp.Extras extras = extras(template.getId());
+        applyExtras(organisationId, sector.getCode(), extras, false);
 
-        List<TemplateCategory> ordered = parentsFirst(templateCategories(template.getId()));
+        // the rows above are native inserts, which the entity listener does not see: one semantic event instead
+        Map<String, Object> changes = new LinkedHashMap<>();
+        changes.put("sectorCode", sector.getCode());
+        changes.put("templateVersion", template.getTemplateVersion());
+        changes.put("status", trial ? "TRIAL" : "ACTIVE");
+        changes.put("categories", copied.categories());
+        changes.put("fields", copied.fields());
+        changes.put("categoryFields", copied.links());
+        changes.put("evidenceRules", extras.evidenceRules().size());
+        changes.put("maintenancePlans", extras.maintenancePlans().size());
+        audit.record(organisationId, CurrentUser.id(), "SECTOR_ENABLED", "organisation_sector", id, changes);
+    }
+
+    /** What a copy added: categories, fields and the links between them. */
+    record Copied(int categories, int fields, int links) {
+    }
+
+    /**
+     * Copies these template categories and fields into the organisation, leaving out any whose code or key it has
+     * already (its own, or one it removed: a removed category does not come back). A category whose parent the
+     * organisation no longer has goes at the top of the tree.
+     */
+    private Copied copy(UUID organisationId, String sectorCode, SectorTemplate template, List<TemplateCategory> categories,
+                        List<TemplateField> fields) {
+        OffsetDateTime now = AppTime.now();
+        String by = Auditor.current();
         Map<String, UUID> categoryIds = new HashMap<>();
         Map<String, String> paths = new HashMap<>();
+        Set<String> takenCodes = new HashSet<>();
+        cs.sql("""
+                        SELECT id, code, template_code, CAST(path AS text) AS path, deleted_at IS NULL AS live FROM asset_category
+                        WHERE organisation_id = :org AND sector_code = :sector""")
+                .param("org", organisationId).param("sector", sectorCode)
+                .list(r -> {
+                    takenCodes.add(r.getString(1));
+                    if (r.getString(2) != null && Boolean.TRUE.equals(r.get(4))) {
+                        categoryIds.put(r.getString(2), (UUID) r.get(0));
+                        paths.put(r.getString(2), r.getString(3));
+                    }
+                    return null;
+                });
+        List<TemplateCategory> ordered = parentsFirst(categories).stream().filter(c -> !takenCodes.contains(c.getCode())).toList();
         if (!ordered.isEmpty()) {
             long label = counters.nextBlock(organisationId, CATEGORY_LABEL, ordered.size());
             for (TemplateCategory c : ordered) {
                 UUID categoryId = JavaUtils.genId();
                 String own = "c" + label++;
-                String path = c.getParentCode() == null ? own : paths.get(c.getParentCode()) + "." + own;
+                String parentPath = c.getParentCode() == null ? null : paths.get(c.getParentCode());
+                String path = parentPath == null ? own : parentPath + "." + own;
                 int depth = path.split("\\.").length;
                 if (depth > MAX_CATEGORY_DEPTH) {
-                    throw new IllegalStateException("Template " + sector.getCode() + " v" + template.getTemplateVersion()
+                    throw new IllegalStateException("Template " + sectorCode + " v" + template.getTemplateVersion()
                             + " nests categories deeper than " + MAX_CATEGORY_DEPTH);
                 }
                 cs.sql("""
@@ -208,8 +272,8 @@ public class SectorService {
                                         :sort, :now, :by)""")
                         .param("id", categoryId)
                         .param("org", organisationId)
-                        .param("sector", sector.getCode())
-                        .param("parent", c.getParentCode() == null ? null : categoryIds.get(c.getParentCode()))
+                        .param("sector", sectorCode)
+                        .param("parent", parentPath == null ? null : categoryIds.get(c.getParentCode()))
                         .param("label", own)
                         .param("path", path)
                         .param("depth", depth)
@@ -224,19 +288,22 @@ public class SectorService {
             }
         }
 
-        List<TemplateField> fields = templateFields(template.getId());
+        Set<String> takenKeys = new HashSet<>(cs.sql("SELECT field_key FROM field_definition WHERE organisation_id = :org AND sector_code = :sector")
+                .param("org", organisationId).param("sector", sectorCode).list(r -> r.getString(0)));
+        int added = 0;
         int links = 0;
         for (TemplateField f : fields) {
+            if (takenKeys.contains(f.getKey())) continue;
             UUID fieldId = JavaUtils.genId();
             cs.sql("""
                             INSERT INTO field_definition (id, organisation_id, sector_code, field_key, label, field_type, required,
-                                                          options, unit, validation, help_text, template_key, sort_order,
+                                                          options, unit, validation, help_text, template_key, sort_order, tracked,
                                                           created_at, created_by)
                             VALUES (:id, :org, :sector, :key, :label, :type, :required, CAST(:options AS jsonb), :unit,
-                                    CAST(:validation AS jsonb), :help, :key, :sort, :now, :by)""")
+                                    CAST(:validation AS jsonb), :help, :key, :sort, :tracked, :now, :by)""")
                     .param("id", fieldId)
                     .param("org", organisationId)
-                    .param("sector", sector.getCode())
+                    .param("sector", sectorCode)
                     .param("key", f.getKey())
                     .param("label", f.getLabel())
                     .param("type", f.getType().name())
@@ -246,15 +313,16 @@ public class SectorService {
                     .param("validation", f.getValidation())
                     .param("help", f.getHelpText())
                     .param("sort", f.getSortOrder())
+                    .param("tracked", f.isTracked())
                     .param("now", now)
                     .param("by", by)
                     .update();
+            added++;
             int order = 0;
             for (String code : f.getCategoryCodes()) {
                 UUID categoryId = categoryIds.get(code);
-                if (categoryId == null) {
-                    throw new IllegalStateException("Template field " + f.getKey() + " names unknown category " + code);
-                }
+                // a category the organisation removed: the field stays, without that link
+                if (categoryId == null) continue;
                 cs.sql("""
                                 INSERT INTO category_field (id, organisation_id, category_id, field_id, sort_order, created_at,
                                                             created_by)
@@ -270,16 +338,146 @@ public class SectorService {
                 links++;
             }
         }
+        return new Copied(ordered.size(), added, links);
+    }
 
-        // the rows above are native inserts, which the entity listener does not see: one semantic event instead
+    /** The organisation's categories of the sector that came from a template, by template code. */
+    private Map<String, UUID> templateCategoryIds(UUID organisationId, String sectorCode) {
+        Map<String, UUID> out = new HashMap<>();
+        cs.sql("""
+                        SELECT template_code, id FROM asset_category
+                        WHERE organisation_id = :org AND sector_code = :sector AND template_code IS NOT NULL AND deleted_at IS NULL""")
+                .param("org", organisationId).param("sector", sectorCode)
+                .list(r -> out.put(r.getString(0), (UUID) r.get(1)));
+        return out;
+    }
+
+    private void applyExtras(UUID organisationId, String sectorCode, SectorSetUp.Extras extras, boolean upgrade) {
+        if (extras.isEmpty()) return;
+        Map<String, UUID> categories = templateCategoryIds(organisationId, sectorCode);
+        setUps.orderedStream().forEach(s -> s.apply(organisationId, sectorCode, extras, categories, upgrade));
+    }
+
+    /** A template's extras, as the loader stored them. */
+    SectorSetUp.Extras extras(UUID templateId) {
+        String json = cs.sql("SELECT CAST(extras AS text) AS extras FROM sector_template WHERE id = :id").param("id", templateId)
+                .scalar(String.class);
+        return SectorUpgrades.extras(json);
+    }
+
+    // ---- releases and upgrades
+
+    /** The sectors released to the signed-in organisation: live ones, and those it pilots. */
+    public List<SectorView> available() {
+        Set<String> pilots = pilotCodes();
+        List<SectorView> out = new ArrayList<>();
+        Map<String, SectorTemplate> templates = currentTemplates();
+        for (Sector s : Sector.query(cs.getEm()).where(Sector._active, true).andWhereIsNull(Sector._deletedAt).orderByAsc(Sector._sortOrder).list()) {
+            SectorTemplate t = templates.get(s.getCode());
+            if (t == null) continue;
+            SectorView v = view(s, t);
+            if ("LIVE".equals(v.release()) || pilots.contains(s.getCode())) out.add(v);
+        }
+        return out;
+    }
+
+    /** The newer templates the organisation may take, with what each would add. */
+    public List<SectorUpgrades.Offer> upgrades() {
+        Map<String, SectorTemplate> current = currentTemplates();
+        List<SectorUpgrades.Offer> out = new ArrayList<>();
+        for (OrganisationSector o : OrganisationSector.query(cs.getEm()).whereIsNull(OrganisationSector._deletedAt).list()) {
+            SectorTemplate next = current.get(o.getSectorCode());
+            SectorTemplate mine = cs.getEm().find(SectorTemplate.class, o.getTemplateId());
+            if (next == null || mine == null || next.getTemplateVersion() <= mine.getTemplateVersion()) continue;
+            if (o.getSkippedVersion() != null && o.getSkippedVersion() >= next.getTemplateVersion()) continue;
+            out.add(offer(o, mine, next));
+        }
+        return out;
+    }
+
+    /**
+     * {@code POST /organisation/sectors/{code}/upgrade}: takes the offered version (ACCEPT: what it adds is copied,
+     * what the organisation changed stays) or skips it (SKIP: offered again with the next version). 404
+     * {@code SECTOR_NOT_FOUND}; 409 {@code UPGRADE_NONE} (no newer version), {@code VERSION_CONFLICT} (a newer one came
+     * out since: reload); 400 {@code ACTION_INVALID}.
+     */
+    @Transactional
+    public List<SectorUpgrades.Offer> upgrade(String sectorCode, SectorUpgrades.Decision in) {
+        String code = sectorCode == null ? "" : sectorCode.trim().toUpperCase(Locale.ROOT);
+        OrganisationSector o = OrganisationSector.query(cs.getEm()).where(OrganisationSector._sectorCode, code)
+                .andWhereIsNull(OrganisationSector._deletedAt).execute();
+        if (o == null) throw new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND");
+        cs.getEm().refresh(o, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        String action = in == null || in.action() == null ? "" : in.action().trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("ACCEPT", "SKIP").contains(action)) throw new ApiError(HttpStatus.BAD_REQUEST, "Accept or skip.", "ACTION_INVALID");
+        SectorTemplate next = currentTemplates().get(code);
+        SectorTemplate mine = cs.getEm().find(SectorTemplate.class, o.getTemplateId());
+        if (next == null || mine == null || next.getTemplateVersion() <= mine.getTemplateVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "There is no newer version of this sector.", "UPGRADE_NONE");
+        }
+        if (in.version() == null || in.version() != next.getTemplateVersion()) {
+            throw new ApiError(HttpStatus.CONFLICT, "A newer version came out: reload the offer.", "VERSION_CONFLICT");
+        }
+        UUID org = o.getOrganisationId();
         Map<String, Object> changes = new LinkedHashMap<>();
-        changes.put("sectorCode", sector.getCode());
-        changes.put("templateVersion", template.getTemplateVersion());
-        changes.put("status", trial ? "TRIAL" : "ACTIVE");
-        changes.put("categories", ordered.size());
-        changes.put("fields", fields.size());
-        changes.put("categoryFields", links);
-        audit.record(organisationId, CurrentUser.id(), "SECTOR_ENABLED", "organisation_sector", id, changes);
+        changes.put("sectorCode", code);
+        changes.put("fromVersion", mine.getTemplateVersion());
+        changes.put("toVersion", next.getTemplateVersion());
+        if ("SKIP".equals(action)) {
+            o.setSkippedVersion(next.getTemplateVersion());
+            cs.save(o);
+            cs.flush();
+            audit.record(org, CurrentUser.id(), "SECTOR_UPGRADE_SKIPPED", "organisation_sector", o.getId(), changes);
+            return upgrades();
+        }
+        Set<String> oldCodes = new HashSet<>();
+        templateCategories(mine.getId()).forEach(c -> oldCodes.add(c.getCode()));
+        Set<String> oldKeys = new HashSet<>();
+        templateFields(mine.getId()).forEach(f -> oldKeys.add(f.getKey()));
+        List<TemplateCategory> newCategories = templateCategories(next.getId()).stream().filter(c -> !oldCodes.contains(c.getCode())).toList();
+        List<TemplateField> newFields = templateFields(next.getId()).stream().filter(f -> !oldKeys.contains(f.getKey())).toList();
+        Copied copied = copy(org, code, next, newCategories, newFields);
+        SectorSetUp.Extras added = SectorUpgrades.added(extras(mine.getId()), extras(next.getId()));
+        applyExtras(org, code, added, true);
+        o.setTemplateId(next.getId());
+        o.setSkippedVersion(null);
+        cs.save(o);
+        cs.flush();
+        changes.put("categories", copied.categories());
+        changes.put("fields", copied.fields());
+        changes.put("evidenceRules", added.evidenceRules().size());
+        changes.put("maintenancePlans", added.maintenancePlans().size());
+        audit.record(org, CurrentUser.id(), "SECTOR_UPGRADED", "organisation_sector", o.getId(), changes);
+        return upgrades();
+    }
+
+    private SectorUpgrades.Offer offer(OrganisationSector o, SectorTemplate mine, SectorTemplate next) {
+        Set<String> oldCodes = new HashSet<>();
+        templateCategories(mine.getId()).forEach(c -> oldCodes.add(c.getCode()));
+        Set<String> oldKeys = new HashSet<>();
+        templateFields(mine.getId()).forEach(f -> oldKeys.add(f.getKey()));
+        List<String> categories = templateCategories(next.getId()).stream().filter(c -> !oldCodes.contains(c.getCode()))
+                .map(TemplateCategory::getName).toList();
+        List<String> fields = templateFields(next.getId()).stream().filter(f -> !oldKeys.contains(f.getKey())).map(TemplateField::getLabel).toList();
+        SectorSetUp.Extras added = SectorUpgrades.added(extras(mine.getId()), extras(next.getId()));
+        Sector s = Sector.query(cs.getEm()).where(Sector._code, o.getSectorCode()).execute();
+        String name = s == null ? o.getSectorCode() : s.getName();
+        return new SectorUpgrades.Offer(o.getSectorCode(), name, mine.getTemplateVersion(), next.getTemplateVersion(), next.getNotes(),
+                categories, fields, added.maintenancePlans().stream().map(SectorTemplateFile.PlanTemplate::name).toList(),
+                added.evidenceRules().size(), SectorUpgrades.summary(name, categories.size(), fields.size(), added));
+    }
+
+    /** The sectors the signed-in organisation pilots (row-level security: its own rows only). */
+    private Set<String> pilotCodes() {
+        return new HashSet<>(cs.sql("SELECT sector_code FROM sector_pilot WHERE deleted_at IS NULL").list(r -> r.getString(0)));
+    }
+
+    /** Each sector's release and features (not mapped on the entity: read here). */
+    private Map<String, String[]> releases() {
+        Map<String, String[]> out = new HashMap<>();
+        cs.sql("SELECT code, release, array_to_string(features, ',') AS features FROM sector")
+                .list(r -> out.put(r.getString(0), new String[]{r.getString(1), r.getString(2)}));
+        return out;
     }
 
     private Optional<Sector> activeSector(String code) {
@@ -335,8 +533,9 @@ public class SectorService {
         if (!visiting.add(c.getCode())) throw new IllegalStateException("Template categories form a cycle at " + c.getCode());
         if (c.getParentCode() != null) {
             TemplateCategory parent = byCode.get(c.getParentCode());
-            if (parent == null) throw new IllegalStateException("Template category " + c.getCode() + " has an unknown parent");
-            place(parent, byCode, placed, out, visiting);
+            // a parent outside the list is one the organisation has already (an upgrade copies only the new categories);
+            // a template naming a parent it lacks is refused by the validator before it is loaded
+            if (parent != null) place(parent, byCode, placed, out, visiting);
         }
         placed.add(c.getCode());
         out.add(c);
@@ -353,8 +552,10 @@ public class SectorService {
                 .andWhereIsNull(TemplateCategory._deletedAt).count();
         int fields = (int) TemplateField.query(cs.getEm()).where(TemplateField._templateId, t.getId())
                 .andWhereIsNull(TemplateField._deletedAt).count();
+        String[] release = releases().getOrDefault(s.getCode(), new String[]{"LIVE", ""});
+        List<String> features = release[1] == null || release[1].isBlank() ? List.of() : List.of(release[1].split(","));
         return new SectorView(s.getCode(), s.getName(), s.getDescription(), s.getMonthlyPrice(), s.getCurrency(),
-                s.getTrialDays(), t.getTemplateVersion(), categories, fields);
+                s.getTrialDays(), t.getTemplateVersion(), categories, fields, release[0], features);
     }
 
     static JsonNode json(String value) {

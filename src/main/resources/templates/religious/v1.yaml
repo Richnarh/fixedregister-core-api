@@ -1,0 +1,59 @@
+sector: RELIGIOUS
+name: Religious Organisations
+description: Churches, mosques and faith bodies - from the headquarters to areas, districts and local assemblies; donated items, chapel and mission houses, instruments, chairs and canopies for hire.
+sortOrder: 110
+release: PILOT
+version: 1
+notes: First release
+features: [FAITH_TREE, DONATIONS, RENTALS, BOOKINGS, CLERGY_POSTINGS, TRUSTEE_APPROVALS]
+codePattern: "{BRANCH}-{CAT}-{SEQ:4}"
+categories:
+  - code: PROPERTY
+    name: Land and buildings
+    children:
+      - {code: WORSHIP_BUILDINGS, name: Chapels and mosques}
+      - {code: MISSION_HOUSES, name: Mission houses and residences}
+      - {code: LAND, name: Land}
+  - code: SOUND_MUSIC
+    name: Sound and musical instruments
+    children:
+      - {code: PUBLIC_ADDRESS, name: Public address and mixers}
+      - {code: INSTRUMENTS, name: Musical instruments}
+  - code: RENTABLE
+    name: Chairs, canopies and items for hire
+  - code: FURNITURE
+    name: Pews and furniture
+  - code: VEHICLES
+    name: Vehicles
+  - code: OFFICE_EQUIPMENT
+    name: Office and media equipment
+fields:
+  - {key: acquired_by, label: How acquired, type: SELECT, required: true, options: [Purchased, Donated, Built by members, Transferred from another assembly]}
+  - {key: donor_name, label: Donor, type: TEXT, validation: {maxLength: 120}, help: For donated items - the thank-you letter uses it}
+  - {key: donation_date, label: Donated on, type: DATE}
+  - {key: dedicated_on, label: Dedicated on, type: DATE, categories: [PROPERTY, SOUND_MUSIC]}
+  - {key: land_title_number, label: Land title or indenture, type: TEXT, validation: {maxLength: 60}, categories: [PROPERTY]}
+  - {key: trustees_vested, label: Vested in the trustees, type: BOOLEAN, categories: [PROPERTY]}
+  - {key: seating_capacity, label: Seating capacity, type: INTEGER, validation: {min: 1}, categories: [WORSHIP_BUILDINGS]}
+  - {key: resident_minister, label: Resident minister, type: TEXT, validation: {maxLength: 120}, categories: [MISSION_HOUSES]}
+  - {key: rental_rate, label: Hire rate a day, type: DECIMAL, unit: GHS, validation: {min: 0}, categories: [RENTABLE]}
+  - {key: quantity, label: Quantity, type: INTEGER, validation: {min: 1}, help: Chairs and canopies may be registered as one lot, categories: [RENTABLE, FURNITURE]}
+  - {key: brand, label: Brand, type: TEXT, validation: {maxLength: 60}, categories: [SOUND_MUSIC, OFFICE_EQUIPMENT]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}, categories: [SOUND_MUSIC, OFFICE_EQUIPMENT]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [VEHICLES, PROPERTY]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [VEHICLES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo of the item}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [PROPERTY], description: The indenture or title}
+maintenancePlans:
+  - name: Sound system check before the quarter
+    type: INSPECTION
+    categories: [PUBLIC_ADDRESS]
+    months: 3
+    tasks: [Microphones and cables work, Mixer channels work, Speakers clear]
+  - name: Hire items count and check
+    type: INSPECTION
+    categories: [RENTABLE]
+    months: 1
+    tasks: [{text: Items counted, unit: pieces}, Broken items set aside, Canopies clean and dry]
+reports: [register, by-branch, by-location, by-custodian]

@@ -169,6 +169,30 @@ class DemoVolume {
         d.as("manager", () -> register(d, 100, 900000));
     }
 
+    /**
+     * A pilot organisation of a sector pack (Phase 9): signed up, put on the pack's pilot list (by {@code pilot}, as the
+     * platform console would), the pack enabled, three branches with rooms, its people, {@code assets} assets of the
+     * pack's categories and their activity. Built once (its owner's email is the guard).
+     */
+    void packPilot(DemoContext d, String sectorCode, String[] town, int assets, java.util.function.Consumer<DemoContext> pilot) {
+        reach.clear();
+        roomsOf.clear();
+        orgs.start(d, fullName(d.name.hashCode()), town[0]);
+        pilot.accept(d);
+        d.as("owner", () -> {
+            sectors.enable(List.of(sectorCode));
+            String[] second = TOWNS[Math.abs(sectorCode.hashCode()) % TOWNS.length];
+            branch(d, "north", "head", second[1] + " Branch", "BR1", Branch.Type.BRANCH, second[0], second[1]);
+            branch(d, "depot", "head", town[1] + " Depot", "DP1", Branch.Type.DEPOT, town[0], town[1]);
+            for (String b : List.of("head", "north", "depot")) rooms(d, b, 1, 3);
+        });
+        people(d, 10);
+        d.as("manager", () -> register(d, assets, 50000 + Math.abs(sectorCode.hashCode() % 40000)));
+        d.as("manager", () -> activity(d, new ArrayList<>(d.created), "manager", null, null));
+        log.info("Demo data: {} piloting {}: {} assets; sign in as owner{} with password {}", d.name, sectorCode, d.created.size(), d.domain,
+                DemoSeeder.PASSWORD);
+    }
+
     /** A room of the branch, for an item received there. */
     UUID roomOf(DemoContext d, String branchKey) {
         List<String> keys = roomsOf.getOrDefault(branchKey, List.of());

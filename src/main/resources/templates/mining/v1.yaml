@@ -1,0 +1,73 @@
+sector: MINING
+name: Mining and Heavy Equipment
+description: Mines, quarries and contractors - heavy mobile equipment, its components by hours, fixed plant and site equipment moved between sites.
+sortOrder: 70
+release: PILOT
+version: 1
+notes: First release
+features: [COMPONENT_LIFE, SITE_TRANSFERS, AVAILABILITY_REPORT, CRITICALITY]
+codePattern: "MIN-{CAT}-{SEQ:4}"
+categories:
+  - code: HEAVY_MOBILE
+    name: Heavy mobile equipment
+    children:
+      - {code: EXCAVATORS, name: Excavators}
+      - {code: HAUL_TRUCKS, name: Haul trucks and dumpers}
+      - {code: LOADERS_DOZERS, name: Loaders and dozers}
+      - {code: DRILL_RIGS, name: Drill rigs}
+      - {code: GRADERS, name: Graders}
+  - code: COMPONENTS
+    name: Major components
+    children:
+      - {code: ENGINES, name: Engines}
+      - {code: TRANSMISSIONS, name: Transmissions}
+      - {code: FINAL_DRIVES, name: Final drives}
+  - code: FIXED_PLANT
+    name: Fixed plant
+    children:
+      - {code: CRUSHERS, name: Crushers and screens}
+      - {code: PUMPS, name: Pumps}
+      - {code: GENERATORS, name: Generators}
+  - code: LIGHT_VEHICLES
+    name: Light vehicles
+  - code: SITE_EQUIPMENT
+    name: Site and safety equipment
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}}
+  - {key: fleet_number, label: Fleet number, type: TEXT, validation: {maxLength: 20}, categories: [HEAVY_MOBILE, LIGHT_VEHICLES]}
+  - {key: engine_hours, label: Engine hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [HEAVY_MOBILE, FIXED_PLANT, LIGHT_VEHICLES]}
+  - {key: component_hours, label: Component hours, type: DECIMAL, unit: h, validation: {min: 0}, help: Hours since fitted or rebuilt, categories: [COMPONENTS]}
+  - {key: component_life_hours, label: Expected life, type: DECIMAL, unit: h, validation: {min: 0}, categories: [COMPONENTS]}
+  - {key: fitted_to, label: Fitted to (fleet number), type: TEXT, validation: {maxLength: 20}, categories: [COMPONENTS]}
+  - {key: criticality, label: Criticality, type: SELECT, options: [A, B, C], categories: [HEAVY_MOBILE, FIXED_PLANT]}
+  - {key: operating_weight_t, label: Operating weight, type: DECIMAL, unit: t, validation: {min: 0}, categories: [HEAVY_MOBILE]}
+  - {key: bucket_capacity_m3, label: Bucket capacity, type: DECIMAL, unit: m³, validation: {min: 0}, categories: [EXCAVATORS, LOADERS_DOZERS]}
+  - {key: payload_t, label: Payload, type: DECIMAL, unit: t, validation: {min: 0}, categories: [HAUL_TRUCKS]}
+  - {key: mining_permit, label: Mining lease or permit, type: TEXT, validation: {maxLength: 60}, help: The Minerals Commission lease the site works under}
+  - {key: inspection_certificate_expiry, label: Inspection certificate expires, type: DATE, tracked: true, help: From the Inspectorate Division, categories: [HEAVY_MOBILE, FIXED_PLANT]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [HEAVY_MOBILE, LIGHT_VEHICLES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [HEAVY_MOBILE, FIXED_PLANT], description: A photo with the fleet number visible}
+maintenancePlans:
+  - name: 250-hour service
+    type: PREVENTIVE
+    categories: [HEAVY_MOBILE]
+    meter: engine_hours
+    interval: 250
+    priority: HIGH
+    tasks: [Change the engine oil and filters, Grease every point, Check the hydraulic hoses, Oil sample taken]
+  - name: 1,000-hour service
+    type: PREVENTIVE
+    categories: [HEAVY_MOBILE]
+    meter: engine_hours
+    interval: 1000
+    priority: HIGH
+    tasks: [Change the hydraulic and transmission oil, Change the air filters, Adjust the valves, Check the undercarriage]
+  - name: Crusher weekly inspection
+    type: INSPECTION
+    categories: [CRUSHERS]
+    months: 1
+    tasks: [Liner wear, Belts and guards, Lubrication levels]
+reports: [register, by-branch, by-location, movements]

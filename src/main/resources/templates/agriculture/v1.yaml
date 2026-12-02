@@ -1,0 +1,69 @@
+sector: AGRICULTURE
+name: Agriculture
+description: Farms, plantations, poultry and livestock operations and agro-processors - land, machinery, irrigation and storage, and biological assets counted as they are born, die and are sold.
+sortOrder: 120
+release: PILOT
+version: 1
+notes: First release
+features: [BIOLOGICAL_ASSETS, SEASONAL_PLANS, SHARED_EQUIPMENT, BOOKINGS, MAP]
+codePattern: "AGR-{CAT}-{SEQ:5}"
+categories:
+  - code: LAND_FIELDS
+    name: Land and fields
+  - code: MACHINERY
+    name: Farm machinery
+    children:
+      - {code: TRACTORS, name: Tractors}
+      - {code: IMPLEMENTS, name: "Ploughs, harrows and implements"}
+      - {code: HARVESTERS, name: Harvesters and threshers}
+      - {code: SPRAYERS, name: Sprayers}
+  - code: IRRIGATION
+    name: Pumps and irrigation
+  - code: STORAGE
+    name: Silos, cribs and cold rooms
+  - code: PROCESSING
+    name: Processing equipment
+  - code: BIOLOGICAL
+    name: Biological assets
+    children:
+      - {code: LIVESTOCK, name: "Cattle, sheep, goats and pigs"}
+      - {code: POULTRY, name: Poultry flocks}
+      - {code: FISH, name: Fish ponds and cages}
+      - {code: PLANTATIONS, name: Tree crops and plantations}
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}, categories: [MACHINERY, IRRIGATION, PROCESSING]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}, categories: [MACHINERY, IRRIGATION, PROCESSING]}
+  - {key: engine_hours, label: Engine hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [TRACTORS, HARVESTERS, IRRIGATION]}
+  - {key: horsepower, label: Power, type: DECIMAL, unit: hp, validation: {min: 0}, categories: [TRACTORS]}
+  - {key: shared_with, label: Shared with, type: TEXT, validation: {maxLength: 120}, help: The farm or cooperative that books it too, categories: [MACHINERY]}
+  - {key: area_hectares, label: Area, type: DECIMAL, unit: ha, validation: {min: 0}, categories: [LAND_FIELDS, PLANTATIONS]}
+  - {key: soil_type, label: Soil, type: SELECT, options: [Sandy, Loam, Clay, Laterite], categories: [LAND_FIELDS]}
+  - {key: crop, label: Crop, type: TEXT, validation: {maxLength: 60}, categories: [LAND_FIELDS, PLANTATIONS]}
+  - {key: planting_season, label: Season, type: SELECT, options: [Major season, Minor season, All year], categories: [LAND_FIELDS]}
+  - {key: species, label: Species and breed, type: TEXT, validation: {maxLength: 80}, categories: [BIOLOGICAL]}
+  - {key: head_count, label: Head count, type: INTEGER, validation: {min: 0}, help: "Animals or birds in the lot; births, deaths and sales change it", categories: [LIVESTOCK, POULTRY, FISH]}
+  - {key: tree_count, label: Trees, type: INTEGER, validation: {min: 0}, categories: [PLANTATIONS]}
+  - {key: maturity_date, label: Matures on, type: DATE, tracked: true, help: Ready for sale or first harvest, categories: [BIOLOGICAL]}
+  - {key: vaccination_due, label: Vaccination due, type: DATE, tracked: true, categories: [LIVESTOCK, POULTRY]}
+  - {key: fair_value_per_unit, label: Fair value each, type: DECIMAL, unit: GHS, validation: {min: 0}, help: "For IAS 41, at the last count", categories: [BIOLOGICAL]}
+  - {key: storage_capacity_t, label: Capacity, type: DECIMAL, unit: t, validation: {min: 0}, categories: [STORAGE]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [MACHINERY, BIOLOGICAL], description: A photo of the machine or the lot}
+maintenancePlans:
+  - name: Tractor service every 250 hours
+    type: PREVENTIVE
+    categories: [TRACTORS, HARVESTERS]
+    meter: engine_hours
+    interval: 250
+    tasks: [Change the engine oil and filter, Grease every point, Check the hydraulics, Check the tyres]
+  - name: Pre-season machinery check
+    type: INSPECTION
+    categories: [MACHINERY]
+    months: 6
+    tasks: [Blades and discs sharp, Hitches and pins sound, Lights and guards in place]
+  - name: Monthly flock and herd count
+    type: INSPECTION
+    categories: [LIVESTOCK, POULTRY, FISH]
+    months: 1
+    tasks: [{text: Head count, unit: head}, Deaths recorded with the cause, Health observations]
+reports: [register, by-branch, by-location]

@@ -45,6 +45,18 @@ public class OrganisationSector extends OrganisationRecord {
         this.sectorCode = sectorCode;
     }
 
+    /** The template version the organisation chose not to take (V57); the offer returns with the next one. */
+    @Column(name = "skipped_version")
+    private Integer skippedVersion;
+
+    public Integer getSkippedVersion() {
+        return skippedVersion;
+    }
+
+    public void setSkippedVersion(Integer skippedVersion) {
+        this.skippedVersion = skippedVersion;
+    }
+
     public UUID getTemplateId() {
         return templateId;
     }

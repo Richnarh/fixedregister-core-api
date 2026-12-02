@@ -1,0 +1,75 @@
+sector: FLEET
+name: Fleet and Transport
+description: Transport operators, logistics companies and any organisation running vehicles - cars, pickups, buses, trucks, trailers and motorbikes, with their drivers, fuel and trips.
+sortOrder: 30
+release: PILOT
+version: 1
+notes: First release
+features: [FUEL_LOG, DRIVERS, TRIP_LOG, ACCIDENT_REPORTS, TRACKER]
+codePattern: "FLT-{CAT}-{SEQ:4}"
+categories:
+  - code: VEHICLES
+    name: Vehicles
+    children:
+      - {code: CARS, name: Cars and SUVs}
+      - {code: PICKUPS, name: Pickups and vans}
+      - {code: BUSES, name: Buses and minibuses}
+      - {code: TRUCKS, name: Trucks and tankers}
+      - {code: MOTORBIKES, name: Motorbikes and tricycles}
+  - code: TRAILERS
+    name: Trailers
+  - code: WORKSHOP
+    name: Workshop equipment
+    children:
+      - {code: LIFTS_JACKS, name: Lifts and jacks}
+      - {code: DIAGNOSTIC_TOOLS, name: Diagnostic tools}
+  - code: TRACKING_DEVICES
+    name: Trackers and dashcams
+fields:
+  - {key: registration_number, label: Registration number, type: TEXT, required: true, validation: {maxLength: 20}, help: As on the DVLA certificate (GR 1234-24), categories: [VEHICLES, TRAILERS]}
+  - {key: chassis_number, label: Chassis (VIN), type: TEXT, validation: {maxLength: 40}, categories: [VEHICLES, TRAILERS]}
+  - {key: engine_number, label: Engine number, type: TEXT, validation: {maxLength: 40}, categories: [VEHICLES]}
+  - {key: make, label: Make, type: TEXT, validation: {maxLength: 60}, categories: [VEHICLES, TRAILERS]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 60}, categories: [VEHICLES]}
+  - {key: year_of_manufacture, label: Year of manufacture, type: INTEGER, validation: {min: 1950, max: 2100}, categories: [VEHICLES, TRAILERS]}
+  - {key: fuel_type, label: Fuel, type: SELECT, options: [Petrol, Diesel, Electric, Hybrid, LPG, CNG], categories: [VEHICLES]}
+  - {key: seating_capacity, label: Seats, type: INTEGER, validation: {min: 1, max: 100}, categories: [CARS, PICKUPS, BUSES]}
+  - {key: load_capacity_kg, label: Load capacity, type: DECIMAL, unit: kg, validation: {min: 0}, categories: [PICKUPS, TRUCKS, TRAILERS]}
+  - {key: odometer_km, label: Odometer, type: DECIMAL, unit: km, validation: {min: 0}, help: Read at each service and trip, categories: [VEHICLES]}
+  - {key: tracker_id, label: Tracker ID, type: TEXT, validation: {maxLength: 60}, help: "The GPS tracker fitted, from its provider", categories: [VEHICLES, TRAILERS]}
+  - {key: insurance_company, label: Insurer, type: TEXT, validation: {maxLength: 100}, categories: [VEHICLES, TRAILERS]}
+  - {key: insurance_type, label: Insurance cover, type: SELECT, options: [Comprehensive, Third party, Third party fire and theft], categories: [VEHICLES, TRAILERS]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [VEHICLES, TRAILERS]}
+  - {key: roadworthy_expiry, label: Roadworthy certificate expires, type: DATE, tracked: true, categories: [VEHICLES, TRAILERS]}
+  - {key: road_use_permit_expiry, label: Road use permit expires, type: DATE, tracked: true, categories: [TRUCKS, BUSES]}
+  - {key: tyre_size, label: Tyre size, type: TEXT, validation: {maxLength: 30}, categories: [VEHICLES, TRAILERS]}
+  - {key: calibration_due, label: Calibration due, type: DATE, tracked: true, categories: [DIAGNOSTIC_TOOLS]}
+  - {key: safe_working_load_kg, label: Safe working load, type: DECIMAL, unit: kg, validation: {min: 0}, categories: [LIFTS_JACKS]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 2, categories: [VEHICLES, TRAILERS], description: The vehicle from the front and the side}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [VEHICLES, TRAILERS], description: The DVLA registration document}
+maintenancePlans:
+  - name: Service every 5,000 km
+    type: PREVENTIVE
+    categories: [CARS, PICKUPS, MOTORBIKES]
+    meter: odometer_km
+    interval: 5000
+    tasks: [Change the engine oil and filter, Check the brakes and the brake fluid, Check the lights and the horn, {text: Tyre tread depth, unit: mm}]
+  - name: Service every 10,000 km
+    type: PREVENTIVE
+    categories: [BUSES, TRUCKS]
+    meter: odometer_km
+    interval: 10000
+    tasks: [Change the engine oil and filter, Change the fuel and air filters, Check the brakes, Grease the chassis, {text: Tyre tread depth, unit: mm}]
+  - name: Monthly safety inspection
+    type: INSPECTION
+    categories: [VEHICLES]
+    months: 1
+    tasks: [Fire extinguisher present and charged, First aid box complete, Warning triangle present, Spare tyre and jack present]
+  - name: Lift inspection
+    type: INSPECTION
+    categories: [LIFTS_JACKS]
+    months: 6
+    priority: HIGH
+    tasks: [Hydraulics hold the rated load, Safety locks engage, No leaks]
+reports: [register, by-branch, by-custodian, movements]

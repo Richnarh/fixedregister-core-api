@@ -198,6 +198,23 @@ class CrossTenantApiTest {
         idsOfB.put("webhooks/channel", "fax");
         idsOfB.put("webhooks/provider", "none");
         idsOfB.put("reports/type", "no-such-report");
+        // a sector's code: B's Education, which A has not enabled (its upgrade is B's alone)
+        idsOfB.put("organisation/code", "EDUCATION");
+        // the shared building blocks of Phase 9: a map feature, an inspection and its template, a booking, a customer
+        // site (a placement id: any), a biological group
+        idsOfB.put("map/id", api.post("/map/features", tokenB, Map.of("kind", "SITE", "name", "Bravo site", "branchId", headB,
+                "geometry", Map.of("type", "Point", "coordinates", List.of(-0.18, 5.6)))).data().path("id").asString());
+        idsOfB.put("inspection-templates/id", api.post("/inspection-templates", tokenB, Map.of("name", "Bravo check", "kind", "GENERAL",
+                "items", List.of(Map.of("key", "ok", "label", "All fine", "type", "CHECK")))).data().path("id").asString());
+        idsOfB.put("inspections/id", api.post("/inspections", tokenB, Map.of("templateId", idsOfB.get("inspection-templates/id"),
+                "assetId", idsOfB.get("assets/id"))).data().path("id").asString());
+        idsOfB.put("bookings/id", api.post("/bookings", tokenB, Map.of("customerName", "Bravo customer", "startsAt", "2027-01-10T08:00:00Z",
+                "endsAt", "2027-01-11T08:00:00Z", "items", List.of(Map.of("assetId", idsOfB.get("assets/id"))))).data().path("id").asString());
+        idsOfB.put("sites/id", api.post("/sites", tokenB, Map.of("code", "BR-1", "name", "Bravo outlet", "branchId", headB))
+                .data().path("id").asString());
+        idsOfB.put("site-placements/id", UUID.randomUUID().toString());
+        idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
+                "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();
     }
 
@@ -329,8 +346,16 @@ class CrossTenantApiTest {
                 api.get("/evidence-rules", tokenB).data().toString(),
                 api.get("/assets/" + idsOfB.get("assets/id") + "/events", tokenB).data().toString(),
                 api.get("/me/mfa", tokenB).data().toString(),
-                String.valueOf(api.get("/audit-log?size=200", tokenB).data().path("count").asLong()),
+                // the entries people's requests wrote (the system's own, such as a delivery retry of B's notices
+                // running meanwhile, are left out), so a difference names the one added
+                usersEntries(api.get("/audit-log?size=200", tokenB).data().path("pageResult")),
                 api.send("GET", "/auth/sessions", tokenB, null, refreshB).data().toString());
+    }
+
+    private static String usersEntries(JsonNode entries) {
+        StringBuilder out = new StringBuilder();
+        for (JsonNode e : entries) if (!"SYSTEM".equals(e.path("actorType").asString())) out.append(e).append(System.lineSeparator());
+        return out.toString();
     }
 
     private Response owner(String name, String email) {

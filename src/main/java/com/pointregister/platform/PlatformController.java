@@ -57,6 +57,32 @@ public class PlatformController {
     public record MobileSettingsRequest(@Nullable @Size(max = 40) String minAppVersion) {
     }
 
+    /** {@code organisationId}: the organisation to pilot the sector; {@code note}: why (at most 300 characters). */
+    public record PilotRequest(@NotNull UUID organisationId, @Nullable @Size(max = 300) String note) {
+    }
+
+    @GetMapping("/sectors")
+    @Operation(summary = "The sectors, each with its release (PILOT or LIVE), current template version and pilot organisations")
+    public ResponseEntity<ApiResponse<List<PlatformService.SectorRow>>> sectors() {
+        return ResponseEntity.ok(ApiResponse.success("Sectors retrieved", HttpStatus.OK, platform.sectors()));
+    }
+
+    @PostMapping("/sectors/{code}/pilots")
+    @Operation(summary = "Put an organisation on a sector's pilot list: it may enable the sector before its release")
+    public ResponseEntity<ApiResponse<List<PlatformService.SectorRow>>> addPilot(@PathVariable String code, @Valid @RequestBody PilotRequest request,
+                                                                                 HttpServletRequest http) {
+        return ResponseEntity.ok(ApiResponse.success("Pilot added", HttpStatus.OK,
+                platform.addPilot(PlatformGuard.admin(http), code, request.organisationId(), request.note(), http)));
+    }
+
+    @DeleteMapping("/sectors/{code}/pilots/{organisationId}")
+    @Operation(summary = "Take an organisation off a sector's pilot list (a sector it enabled stays enabled)")
+    public ResponseEntity<ApiResponse<List<PlatformService.SectorRow>>> removePilot(@PathVariable String code, @PathVariable UUID organisationId,
+                                                                                    HttpServletRequest http) {
+        return ResponseEntity.ok(ApiResponse.success("Pilot removed", HttpStatus.OK,
+                platform.removePilot(PlatformGuard.admin(http), code, organisationId, http)));
+    }
+
     @GetMapping("/settings/mobile")
     @Operation(summary = "The mobile app's settings: the oldest version still supported")
     public ResponseEntity<ApiResponse<PlatformService.MobileSettings>> mobileSettings() {

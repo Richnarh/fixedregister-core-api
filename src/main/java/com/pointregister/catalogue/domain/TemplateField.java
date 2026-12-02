@@ -35,6 +35,10 @@ public class TemplateField extends BaseModel {
     @Column(name = "required", nullable = false)
     private boolean required;
 
+    /** A DATE the organisation's reminders follow from the start (V57). */
+    @Column(name = "tracked", nullable = false)
+    private boolean tracked;
+
     public static final String _options = "options";
     @Column(name = "options", nullable = false, columnDefinition = "jsonb")
     @ColumnTransformer(write = "?::jsonb")
@@ -92,6 +96,14 @@ public class TemplateField extends BaseModel {
 
     public void setType(FieldType type) {
         this.type = type;
+    }
+
+    public boolean isTracked() {
+        return tracked;
+    }
+
+    public void setTracked(boolean tracked) {
+        this.tracked = tracked;
     }
 
     public boolean isRequired() {

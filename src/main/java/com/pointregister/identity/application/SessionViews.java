@@ -62,10 +62,14 @@ public class SessionViews {
         com.pointregister.access.application.SectorScope sectors = access.computeSectorScope(membership.getId());
         Map<String, com.pointregister.catalogue.domain.Sector> catalogue = new HashMap<>();
         com.pointregister.catalogue.domain.Sector.query(cs.getEm()).list().forEach(s -> catalogue.put(s.getCode(), s));
+        // the membership's own organisation, named: sign-in, refresh and switching run outside the tenant filter, and
+        // row-level security must not be the only guard (a connection that bypasses it would list every organisation's)
         List<SectorRef> accessibleSectors = com.pointregister.catalogue.domain.OrganisationSector.query(cs.getEm())
-                .whereIsNull(com.pointregister.catalogue.domain.OrganisationSector._deletedAt)
+                .where(com.pointregister.catalogue.domain.OrganisationSector._organisationId, membership.getOrganisationId())
+                .andWhereIsNull(com.pointregister.catalogue.domain.OrganisationSector._deletedAt)
                 .list().stream()
                 .map(com.pointregister.catalogue.domain.OrganisationSector::getSectorCode)
+                .distinct()
                 .filter(sectors::reaches)
                 .sorted(Comparator.comparingInt((String c) -> catalogue.containsKey(c) ? catalogue.get(c).getSortOrder() : 0)
                         .thenComparing(Comparator.naturalOrder()))

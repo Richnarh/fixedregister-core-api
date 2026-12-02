@@ -1,0 +1,74 @@
+sector: MANUFACTURING
+name: Manufacturing
+description: Factories and processing plants - production machines, lines, utilities, tooling and the spare parts that keep them running.
+sortOrder: 60
+release: PILOT
+version: 1
+notes: First release
+features: [CRITICALITY, CYCLE_MAINTENANCE, PARTS_BY_MACHINE]
+codePattern: "MFG-{CAT}-{SEQ:5}"
+categories:
+  - code: PRODUCTION
+    name: Production machines
+    children:
+      - {code: PROCESSING, name: Processing machines}
+      - {code: PACKAGING, name: Packaging machines}
+      - {code: CNC_MACHINES, name: CNC and machine tools}
+      - {code: CONVEYORS, name: Conveyors}
+  - code: UTILITIES
+    name: Utilities
+    children:
+      - {code: COMPRESSORS, name: Compressors}
+      - {code: BOILERS, name: Boilers}
+      - {code: GENERATORS, name: Generators}
+      - {code: CHILLERS, name: Chillers}
+  - code: MATERIAL_HANDLING
+    name: Forklifts and material handling
+  - code: TOOLING
+    name: Tooling and moulds
+  - code: QUALITY_LAB
+    name: Quality laboratory
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}, categories: [PRODUCTION, UTILITIES, MATERIAL_HANDLING]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}, categories: [PRODUCTION, UTILITIES, MATERIAL_HANDLING]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}}
+  - {key: criticality, label: Criticality, type: SELECT, required: true, options: [A, B, C], help: A stops production; B slows it; C does not, categories: [PRODUCTION, UTILITIES, MATERIAL_HANDLING]}
+  - {key: production_line, label: Production line, type: TEXT, validation: {maxLength: 60}, categories: [PRODUCTION]}
+  - {key: rated_capacity, label: Rated capacity, type: TEXT, validation: {maxLength: 60}, help: "Like 1,200 bottles an hour", categories: [PRODUCTION]}
+  - {key: cycle_count, label: Cycles, type: INTEGER, validation: {min: 0}, help: From the machine's counter, categories: [PRODUCTION, TOOLING]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [UTILITIES, MATERIAL_HANDLING]}
+  - {key: power_kw, label: Power, type: DECIMAL, unit: kW, validation: {min: 0}, categories: [PRODUCTION, UTILITIES]}
+  - {key: boiler_certificate_expiry, label: Boiler certificate expires, type: DATE, tracked: true, categories: [BOILERS]}
+  - {key: pressure_test_due, label: Pressure test due, type: DATE, tracked: true, categories: [COMPRESSORS, BOILERS]}
+  - {key: forklift_capacity_kg, label: Lifting capacity, type: DECIMAL, unit: kg, validation: {min: 0}, categories: [MATERIAL_HANDLING]}
+  - {key: mould_cavities, label: Cavities, type: INTEGER, validation: {min: 1}, categories: [TOOLING]}
+  - {key: calibration_due, label: Calibration due, type: DATE, tracked: true, categories: [QUALITY_LAB]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, tracked: true, categories: [PRODUCTION, UTILITIES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [PRODUCTION, UTILITIES], description: A photo of the machine and its plate}
+maintenancePlans:
+  - name: Lubrication every 50,000 cycles
+    type: PREVENTIVE
+    categories: [PRODUCTION]
+    meter: cycle_count
+    interval: 50000
+    tasks: [Lubricate the moving parts, Check the belts and chains, Check the guards and the emergency stop]
+  - name: Compressor service every 2,000 hours
+    type: PREVENTIVE
+    categories: [COMPRESSORS]
+    meter: running_hours
+    interval: 2000
+    tasks: [Change the oil and the separator, Clean the intake filter, Drain the receiver, {text: Discharge pressure, unit: bar}]
+  - name: Forklift service every 500 hours
+    type: PREVENTIVE
+    categories: [MATERIAL_HANDLING]
+    meter: running_hours
+    interval: 500
+    tasks: [Change the oil, Check the forks and the chains, Check the brakes and the horn]
+  - name: Mould inspection every 100,000 cycles
+    type: INSPECTION
+    categories: [TOOLING]
+    meter: cycle_count
+    interval: 100000
+    tasks: [Check the cavities for wear, Clean the vents, Check the cooling channels]
+reports: [register, by-branch, by-location]

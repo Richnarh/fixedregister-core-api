@@ -1,0 +1,51 @@
+sector: LAND
+name: Land
+description: Landowners, families, stools, estates and land banks - parcels with their boundaries, documents, leases, ground rent, rates, court dates and encroachment inspections.
+sortOrder: 100
+release: PILOT
+version: 1
+notes: First release
+features: [LAND_PARCELS, MAP, DOCUMENT_VAULT, LEASES, COURT_DATES, ENCROACHMENT, INSPECTIONS]
+codePattern: "LND-{BRANCH}-{SEQ:5}"
+categories:
+  - code: PARCELS
+    name: Land parcels
+    children:
+      - {code: RESIDENTIAL_PLOTS, name: Residential plots}
+      - {code: COMMERCIAL_PLOTS, name: Commercial plots}
+      - {code: AGRICULTURAL_LAND, name: Agricultural land}
+      - {code: UNDEVELOPED_LAND, name: Undeveloped land}
+  - code: STRUCTURES
+    name: Structures on land
+  - code: BOUNDARY_MARKERS
+    name: Pillars and boundary markers
+fields:
+  - {key: parcel_number, label: Parcel number, type: TEXT, required: true, validation: {maxLength: 60}, categories: [PARCELS]}
+  - {key: land_title_number, label: Land title certificate, type: TEXT, validation: {maxLength: 60}, categories: [PARCELS]}
+  - {key: site_plan_number, label: Site plan number, type: TEXT, validation: {maxLength: 60}, categories: [PARCELS]}
+  - {key: land_tenure, label: Tenure, type: SELECT, options: [Freehold, Leasehold, Customary freehold, Stool or skin land, Family land, State land], categories: [PARCELS]}
+  - {key: area_acres, label: Area, type: DECIMAL, unit: acres, validation: {min: 0}, categories: [PARCELS]}
+  - {key: digital_address, label: GhanaPost GPS address, type: TEXT, validation: {maxLength: 20}, categories: [PARCELS]}
+  - {key: gps_boundary, label: Boundary coordinates, type: LONG_TEXT, validation: {maxLength: 4000}, help: "The corner points as latitude and longitude, one per line", categories: [PARCELS]}
+  - {key: land_use, label: Land use, type: SELECT, options: [Residential, Commercial, Agricultural, Industrial, Mixed, Vacant], categories: [PARCELS]}
+  - {key: lessee, label: Lessee, type: TEXT, validation: {maxLength: 120}, categories: [PARCELS]}
+  - {key: lease_start, label: Lease starts, type: DATE, categories: [PARCELS]}
+  - {key: lease_expiry, label: Lease ends, type: DATE, tracked: true, categories: [PARCELS]}
+  - {key: ground_rent_amount, label: Ground rent a year, type: DECIMAL, unit: GHS, validation: {min: 0}, categories: [PARCELS]}
+  - {key: ground_rent_due, label: Ground rent due, type: DATE, tracked: true, categories: [PARCELS]}
+  - {key: property_rates_due, label: Property rates due, type: DATE, tracked: true, categories: [PARCELS]}
+  - {key: litigation_status, label: Litigation, type: SELECT, options: [None, Pending, Judgment given, On appeal, Settled], categories: [PARCELS]}
+  - {key: suit_number, label: Suit number, type: TEXT, validation: {maxLength: 60}, categories: [PARCELS]}
+  - {key: next_court_date, label: Next court date, type: DATE, tracked: true, categories: [PARCELS]}
+  - {key: last_inspection_date, label: Last inspected, type: DATE, categories: [PARCELS]}
+  - {key: encroachment, label: Encroachment found, type: BOOLEAN, categories: [PARCELS]}
+evidenceRules:
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [PARCELS], description: The indenture or the land title certificate}
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [PARCELS], description: A photo of the site}
+maintenancePlans:
+  - name: Encroachment inspection
+    type: INSPECTION
+    categories: [PARCELS]
+    months: 6
+    tasks: [Pillars in place, No new structures, No farming or sand winning, Signboard standing]
+reports: [register, by-branch, by-location, audit-pack]

@@ -131,7 +131,14 @@ abstract class FlowTestSupport {
 
     /** Registers an asset; the asset as the API answers it. */
     JsonNode asset(Member by, String categoryId, String branchId, String name, String cost, String acquired, Integer lifeMonths) {
+        return asset(by, categoryId, branchId, name, cost, acquired, lifeMonths, Map.of());
+    }
+
+    /** As above, with values for the category's fields ({@code attributes}). */
+    JsonNode asset(Member by, String categoryId, String branchId, String name, String cost, String acquired, Integer lifeMonths,
+                   Map<String, Object> attributes) {
         Map<String, Object> body = new HashMap<>();
+        if (!attributes.isEmpty()) body.put("attributes", attributes);
         body.put("categoryId", categoryId);
         body.put("branchId", branchId);
         body.put("name", name);

@@ -32,3 +32,11 @@ sms:
 logging:
   level:
     com.pointregister.http: WARN
+
+# each test class with its own database keeps a cached Spring context and its connection pool: small pools, so the
+# embedded PostgreSQL (300 connections) is not used up across the suite
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 6
+      minimum-idle: 1

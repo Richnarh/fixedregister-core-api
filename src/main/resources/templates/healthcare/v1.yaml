@@ -1,0 +1,66 @@
+sector: HEALTHCARE
+name: Healthcare
+description: Hospitals, clinics, laboratories and pharmacies - medical equipment with its calibration and service, beds, ICT and facilities, department by department.
+sortOrder: 50
+release: PILOT
+version: 1
+notes: First release
+features: [UPTIME_BY_DEPARTMENT, CALIBRATION, VENDOR_SERVICE_LEVELS]
+codePattern: "MED-{CAT}-{SEQ:5}"
+categories:
+  - code: MEDICAL_EQUIPMENT
+    name: Medical equipment
+    children:
+      - {code: DIAGNOSTIC_IMAGING, name: "Imaging (X-ray, ultrasound, CT)"}
+      - {code: PATIENT_MONITORING, name: Patient monitors}
+      - {code: LIFE_SUPPORT, name: "Life support (ventilators, defibrillators)"}
+      - {code: LABORATORY, name: Laboratory analysers}
+      - {code: THEATRE, name: Theatre equipment}
+      - {code: STERILISATION, name: Sterilisation}
+      - {code: DENTAL, name: Dental}
+  - code: PATIENT_FURNITURE
+    name: Beds and patient furniture
+  - code: COLD_CHAIN
+    name: Fridges and cold chain
+  - code: ICT
+    name: ICT equipment
+  - code: FACILITY_PLANT
+    name: Generators, oxygen and plant
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}, categories: [MEDICAL_EQUIPMENT, COLD_CHAIN]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}, categories: [MEDICAL_EQUIPMENT, COLD_CHAIN]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}, categories: [MEDICAL_EQUIPMENT, COLD_CHAIN, ICT]}
+  - {key: department, label: Department, type: SELECT, options: [Outpatients, Emergency, Theatre, ICU, Maternity, Paediatrics, Laboratory, Radiology, Pharmacy, Wards, Administration], help: Uptime is reported by department}
+  - {key: risk_class, label: Risk class, type: SELECT, options: [I, IIa, IIb, III], help: The device's medical device class, categories: [MEDICAL_EQUIPMENT]}
+  - {key: criticality, label: Criticality, type: SELECT, options: [Life support, High, Medium, Low], categories: [MEDICAL_EQUIPMENT]}
+  - {key: fda_approval, label: FDA approval, type: TEXT, validation: {maxLength: 60}, help: The Ghana FDA registration number, categories: [MEDICAL_EQUIPMENT]}
+  - {key: calibration_due, label: Calibration due, type: DATE, tracked: true, categories: [MEDICAL_EQUIPMENT, COLD_CHAIN]}
+  - {key: calibration_interval_months, label: Calibration every, type: INTEGER, unit: months, validation: {min: 1, max: 60}, categories: [MEDICAL_EQUIPMENT]}
+  - {key: service_contract_vendor, label: Service vendor, type: TEXT, validation: {maxLength: 120}, categories: [MEDICAL_EQUIPMENT]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, tracked: true, categories: [MEDICAL_EQUIPMENT, COLD_CHAIN, ICT]}
+  - {key: radiation_licence_expiry, label: Radiation licence expires, type: DATE, tracked: true, help: From the Nuclear Regulatory Authority, categories: [DIAGNOSTIC_IMAGING]}
+  - {key: temperature_range, label: Temperature range, type: TEXT, validation: {maxLength: 30}, help: Like 2 to 8 °C, categories: [COLD_CHAIN]}
+  - {key: operating_hours, label: Operating hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [DIAGNOSTIC_IMAGING, LIFE_SUPPORT, FACILITY_PLANT]}
+  - {key: bed_type, label: Bed type, type: SELECT, options: [Manual, Semi-electric, Electric, ICU, Maternity, Paediatric], categories: [PATIENT_FURNITURE]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [MEDICAL_EQUIPMENT], description: A photo of the device and its label}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [MEDICAL_EQUIPMENT], description: The installation or acceptance test report}
+maintenancePlans:
+  - name: Annual calibration
+    type: CALIBRATION
+    categories: [MEDICAL_EQUIPMENT]
+    months: 12
+    priority: HIGH
+    tasks: [Calibrate against the reference standard, Record the readings before and after, Attach the calibration certificate]
+  - name: Life support quarterly check
+    type: PREVENTIVE
+    categories: [LIFE_SUPPORT]
+    months: 3
+    priority: CRITICAL
+    tasks: [Battery holds its charge, Alarms sound, Self-test passes, Electrical safety test]
+  - name: Cold chain weekly temperature check
+    type: INSPECTION
+    categories: [COLD_CHAIN]
+    months: 1
+    tasks: [{text: Temperature, unit: °C}, Door seals intact, Alarm works]
+reports: [register, by-branch, by-location, missing]

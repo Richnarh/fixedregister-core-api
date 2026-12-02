@@ -31,9 +31,11 @@ class SectorServiceTest {
     }
 
     @Test
-    void anUnknownParentOrACycleIsATemplateError() {
-        assertThatThrownBy(() -> SectorService.parentsFirst(List.of(category("A", "MISSING"))))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("unknown parent");
+    void aParentOutsideTheListIsTakenAsThereACycleIsATemplateError() {
+        // an upgrade copies only the new categories: their parent is one the organisation has (the validator refuses
+        // a template whose parent is missing altogether)
+        assertThat(SectorService.parentsFirst(List.of(category("A1", "A"), category("A11", "A1"))).stream().map(TemplateCategory::getCode))
+                .containsExactly("A1", "A11");
         assertThatThrownBy(() -> SectorService.parentsFirst(List.of(category("A", "B"), category("B", "A"))))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("cycle");
     }

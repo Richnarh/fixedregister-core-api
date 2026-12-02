@@ -1,0 +1,60 @@
+sector: PUBLIC_SECTOR
+name: Public Sector
+description: Ministries, departments, agencies and assemblies - the PFM Act register, GV vehicles and embossed assets, the Auditor-General's audit pack and the board of survey.
+sortOrder: 90
+release: PILOT
+version: 1
+notes: First release
+features: [PFM_REGISTER, GV_PLATES, AUDIT_PACK, BOARD_OF_SURVEY, MAP]
+codePattern: "{BRANCH}-{CAT}-{YYYY}-{SEQ:5}"
+categories:
+  - code: LAND_BUILDINGS
+    name: Land and buildings
+    children:
+      - {code: LAND, name: Land}
+      - {code: OFFICE_BUILDINGS, name: Office buildings}
+      - {code: RESIDENTIAL, name: Residential bungalows and flats}
+  - code: INFRASTRUCTURE
+    name: Infrastructure
+    children:
+      - {code: ROADS_BRIDGES, name: Roads and bridges}
+      - {code: WATER_SANITATION, name: Water and sanitation}
+      - {code: MARKETS_FACILITIES, name: Markets and public facilities}
+  - code: VEHICLES
+    name: Vehicles (GV)
+  - code: PLANT_MACHINERY
+    name: Plant and machinery
+  - code: OFFICE_EQUIPMENT
+    name: Office and ICT equipment
+  - code: FURNITURE
+    name: Furniture and fittings
+fields:
+  - {key: pfm_class, label: PFM class, type: SELECT, required: true, options: [Land, Buildings, Infrastructure, Transport equipment, Plant and machinery, ICT equipment, Office equipment, Furniture and fittings], help: The class of the PFM Act register}
+  - {key: funding_source, label: Funding source, type: SELECT, options: [GoG, IGF, Donor, DACF, Other], help: "Government of Ghana, internally generated funds, a donor or the Common Fund"}
+  - {key: embossed_number, label: Embossed number, type: TEXT, validation: {maxLength: 40}, help: The number embossed or stencilled on the asset}
+  - {key: embossing_checked_on, label: Embossing last checked, type: DATE}
+  - {key: gv_plate, label: GV plate, type: TEXT, validation: {maxLength: 20, pattern: "^GV ?[0-9]{1,5}[- ]?[A-Z0-9]{0,4}$"}, help: Like GV 1234-20, categories: [VEHICLES]}
+  - {key: chassis_number, label: Chassis (VIN), type: TEXT, validation: {maxLength: 40}, categories: [VEHICLES, PLANT_MACHINERY]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [VEHICLES]}
+  - {key: roadworthy_expiry, label: Roadworthy certificate expires, type: DATE, tracked: true, categories: [VEHICLES]}
+  - {key: land_title_number, label: Land title or lease number, type: TEXT, validation: {maxLength: 60}, categories: [LAND, OFFICE_BUILDINGS, RESIDENTIAL]}
+  - {key: gazette_reference, label: Gazette reference, type: TEXT, validation: {maxLength: 60}, help: For acquired land, categories: [LAND]}
+  - {key: site_area_acres, label: Site area, type: DECIMAL, unit: acres, validation: {min: 0}, categories: [LAND]}
+  - {key: valuation_date, label: Last valued on, type: DATE, categories: [LAND_BUILDINGS, INFRASTRUCTURE]}
+  - {key: condition_survey_due, label: Board of survey due, type: DATE, tracked: true, help: The next board of survey inspection}
+  - {key: project_reference, label: Project reference, type: TEXT, validation: {maxLength: 60}, categories: [INFRASTRUCTURE]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo showing the embossed number}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [LAND_BUILDINGS, VEHICLES], description: The title or the vehicle registration}
+maintenancePlans:
+  - name: Embossing check
+    type: INSPECTION
+    categories: [OFFICE_EQUIPMENT, FURNITURE, PLANT_MACHINERY]
+    months: 12
+    tasks: [Embossed number legible, Matches the register, Condition recorded]
+  - name: Vehicle quarterly service
+    type: PREVENTIVE
+    categories: [VEHICLES]
+    months: 3
+    tasks: [Change the engine oil and filter, Check the brakes, Check the tyres and the spare]
+reports: [register, by-branch, by-location, missing, audit-pack, inventory]

@@ -297,6 +297,73 @@ public class PlatformService {
         throw new IllegalStateException("Unexpected time " + value);
     }
 
+    // ---- sector releases
+
+    /** A sector as the console lists it: its release, current template version and pilot organisations. */
+    public record SectorRow(String code, String name, String release, int templateVersion, List<PilotRow> pilots) {
+    }
+
+    public record PilotRow(UUID organisationId, String code, String name, String note, OffsetDateTime since) {
+    }
+
+    /** Every sector with its pilots (a sector in PILOT may be enabled only by these). */
+    public List<SectorRow> sectors() {
+        return db.inTransaction(jdbc -> {
+            Map<String, List<PilotRow>> pilots = new HashMap<>();
+            jdbc.query("""
+                            SELECT p.sector_code, o.id, o.code, o.name, p.note, p.created_at
+                            FROM sector_pilot p JOIN organisation o ON o.id = p.organisation_id
+                            WHERE p.deleted_at IS NULL ORDER BY o.name""",
+                    rs -> {
+                        pilots.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(new PilotRow((UUID) rs.getObject(2), rs.getString(3),
+                                rs.getString(4), rs.getString(5), rs.getObject(6, OffsetDateTime.class)));
+                    });
+            return jdbc.query("""
+                            SELECT s.code, s.name, s.release,
+                                   COALESCE((SELECT max(t.template_version) FROM sector_template t WHERE t.sector_code = s.code AND t.is_current), 0)
+                            FROM sector s WHERE s.is_active AND s.deleted_at IS NULL ORDER BY s.sort_order, s.code""",
+                    (rs, i) -> new SectorRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4),
+                            pilots.getOrDefault(rs.getString(1), List.of())));
+        });
+    }
+
+    /** Puts the organisation on the sector's pilot list. 404 {@code SECTOR_NOT_FOUND}, {@code ORGANISATION_NOT_FOUND}. */
+    public List<SectorRow> addPilot(PlatformAdmin admin, String sectorCode, UUID organisationId, String note, HttpServletRequest http) {
+        String code = sector(sectorCode);
+        requireOrganisation(organisationId);
+        String n = JavaUtils.trimToNull(note);
+        if (n != null && n.length() > 300) throw new ApiError(HttpStatus.BAD_REQUEST, "At most 300 characters.", "NOTE_TOO_LONG");
+        db.inTransaction(jdbc -> {
+            jdbc.update("""
+                            INSERT INTO sector_pilot (id, organisation_id, sector_code, note, created_at, created_by)
+                            VALUES (?, ?, ?, ?, now(), ?) ON CONFLICT (organisation_id, sector_code) DO NOTHING""",
+                    JavaUtils.genId(), organisationId, code, n, "platform:" + admin.email());
+            audit.write(jdbc, admin.id(), "SECTOR_PILOT_ADDED", organisationId, Map.of("sector", code), http);
+            return null;
+        });
+        return sectors();
+    }
+
+    /** Takes the organisation off the pilot list (a sector it enabled stays enabled). */
+    public List<SectorRow> removePilot(PlatformAdmin admin, String sectorCode, UUID organisationId, HttpServletRequest http) {
+        String code = sector(sectorCode);
+        db.inTransaction(jdbc -> {
+            int n = jdbc.update("DELETE FROM sector_pilot WHERE organisation_id = ? AND sector_code = ?", organisationId, code);
+            if (n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Not on the pilot list", "PILOT_NOT_FOUND");
+            audit.write(jdbc, admin.id(), "SECTOR_PILOT_REMOVED", organisationId, Map.of("sector", code), http);
+            return null;
+        });
+        return sectors();
+    }
+
+    private String sector(String sectorCode) {
+        String code = sectorCode == null ? "" : sectorCode.trim().toUpperCase(Locale.ROOT);
+        Integer n = db.inTransaction(jdbc -> jdbc.queryForObject("SELECT count(*) FROM sector WHERE code = ? AND deleted_at IS NULL",
+                Integer.class, code));
+        if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Sector not found", "SECTOR_NOT_FOUND");
+        return code;
+    }
+
     // ---- the mobile app
 
     /** The oldest app version still supported, as set here. */

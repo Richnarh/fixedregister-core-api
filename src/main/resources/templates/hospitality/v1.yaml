@@ -1,0 +1,58 @@
+sector: HOSPITALITY
+name: Hospitality
+description: Hotels, guest houses, resorts and restaurants - rooms and what is in them, kitchen and laundry equipment, linen and the par stock of each room.
+sortOrder: 130
+release: PILOT
+version: 1
+notes: First release
+features: [ROOM_CHECKLISTS, GUEST_DAMAGE, PAR_STOCK, INSPECTIONS]
+codePattern: "HTL-{CAT}-{SEQ:5}"
+categories:
+  - code: GUEST_ROOMS
+    name: Guest room items
+    children:
+      - {code: BEDS_FURNITURE, name: Beds and room furniture}
+      - {code: ROOM_ELECTRONICS, name: "TVs, safes and minibars"}
+      - {code: ROOM_AC, name: Room air conditioners}
+  - code: KITCHEN
+    name: Kitchen equipment
+  - code: LAUNDRY
+    name: Laundry equipment
+  - code: LINEN
+    name: Linen and towels
+  - code: PUBLIC_AREAS
+    name: Lobby, restaurant and pool
+  - code: PLANT
+    name: Generators, boilers and water
+fields:
+  - {key: room_number, label: Room, type: TEXT, validation: {maxLength: 20}, categories: [GUEST_ROOMS]}
+  - {key: room_type, label: Room type, type: SELECT, options: [Standard, Deluxe, Suite, Executive, Family], categories: [GUEST_ROOMS]}
+  - {key: brand, label: Brand, type: TEXT, validation: {maxLength: 60}, categories: [ROOM_ELECTRONICS, ROOM_AC, KITCHEN, LAUNDRY, PLANT]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}, categories: [ROOM_ELECTRONICS, ROOM_AC, KITCHEN, LAUNDRY, PLANT]}
+  - {key: par_level, label: Par level, type: INTEGER, validation: {min: 0}, help: How many the room or outlet should always have, categories: [LINEN, GUEST_ROOMS]}
+  - {key: quantity, label: Quantity, type: INTEGER, validation: {min: 1}, categories: [LINEN]}
+  - {key: guest_charge, label: Charge to a guest if damaged, type: DECIMAL, unit: GHS, validation: {min: 0}, categories: [GUEST_ROOMS, LINEN]}
+  - {key: gas_or_electric, label: Power, type: SELECT, options: [Gas, Electric, Both], categories: [KITCHEN, LAUNDRY]}
+  - {key: food_safety_certificate_expiry, label: Food safety certificate expires, type: DATE, tracked: true, categories: [KITCHEN]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [PLANT]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, tracked: true, categories: [ROOM_ELECTRONICS, ROOM_AC, KITCHEN, LAUNDRY]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [GUEST_ROOMS, KITCHEN, LAUNDRY], description: A photo in place}
+maintenancePlans:
+  - name: Room AC monthly clean
+    type: PREVENTIVE
+    categories: [ROOM_AC]
+    months: 1
+    tasks: [Clean the filters, Clear the drain, {text: Outlet temperature, unit: °C}]
+  - name: Kitchen equipment quarterly service
+    type: PREVENTIVE
+    categories: [KITCHEN]
+    months: 3
+    tasks: [Gas lines and valves leak-free, Thermostats accurate, Extractor hood and filters cleaned]
+  - name: Generator service every 250 hours
+    type: PREVENTIVE
+    categories: [PLANT]
+    meter: running_hours
+    interval: 250
+    tasks: [Change the oil and filters, Test the changeover]
+reports: [register, by-location, missing]

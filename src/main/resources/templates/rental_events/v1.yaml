@@ -1,0 +1,54 @@
+sector: RENTAL_EVENTS
+name: Rental and Events
+description: Event rentals, equipment hire and party suppliers - chairs, tables, canopies, sound, lighting, stages and generators booked out, inspected on return and charged for damage.
+sortOrder: 150
+release: PILOT
+version: 1
+notes: First release
+features: [BOOKINGS, RETURN_INSPECTION, DAMAGE_CHARGES, UTILISATION, INSPECTIONS]
+codePattern: "RNT-{CAT}-{SEQ:5}"
+categories:
+  - code: SEATING_TABLES
+    name: Chairs and tables
+  - code: TENTS_CANOPIES
+    name: Tents and canopies
+  - code: DECOR
+    name: Decor and linen
+  - code: SOUND_LIGHTING
+    name: Sound and lighting
+  - code: STAGING
+    name: Stages and platforms
+  - code: POWER
+    name: Generators and power
+  - code: CATERING
+    name: Catering equipment
+  - code: TRANSPORT
+    name: Delivery vehicles
+fields:
+  - {key: quantity, label: Quantity, type: INTEGER, validation: {min: 1}, help: A lot of identical items (200 chairs) is one asset, categories: [SEATING_TABLES, TENTS_CANOPIES, DECOR, CATERING]}
+  - {key: size, label: Size, type: TEXT, validation: {maxLength: 40}, help: Like 10 x 20 ft, categories: [TENTS_CANOPIES, STAGING]}
+  - {key: colour, label: Colour, type: TEXT, validation: {maxLength: 30}, categories: [SEATING_TABLES, TENTS_CANOPIES, DECOR]}
+  - {key: daily_rate, label: Hire rate a day, type: DECIMAL, unit: GHS, validation: {min: 0}}
+  - {key: deposit, label: Deposit, type: DECIMAL, unit: GHS, validation: {min: 0}}
+  - {key: replacement_cost, label: Charge if lost or destroyed, type: DECIMAL, unit: GHS, validation: {min: 0}}
+  - {key: brand, label: Brand, type: TEXT, validation: {maxLength: 60}, categories: [SOUND_LIGHTING, POWER, CATERING]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}, categories: [SOUND_LIGHTING, POWER]}
+  - {key: capacity_kva, label: Capacity, type: DECIMAL, unit: kVA, validation: {min: 0}, categories: [POWER]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [POWER]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [TRANSPORT]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [TRANSPORT]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo of the item or the lot}
+maintenancePlans:
+  - name: Generator service every 200 hours
+    type: PREVENTIVE
+    categories: [POWER]
+    meter: running_hours
+    interval: 200
+    tasks: [Change the oil and filters, Check the battery, Load test]
+  - name: Canopy and tent check
+    type: INSPECTION
+    categories: [TENTS_CANOPIES]
+    months: 1
+    tasks: [Fabric without tears, Poles and pegs complete, Clean and dry]
+reports: [register, by-location, missing]

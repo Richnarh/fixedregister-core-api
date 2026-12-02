@@ -176,6 +176,16 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in
   transit), has a draft to it, and has a donation from Harbourline waiting to be accepted.
 
+### Sector pack pilots (Phase 9)
+
+One pilot organisation per sector pack, on the pack's pilot list (put there through the platform console's
+connection, as the platform team would), with the pack enabled: its categories, fields (expiry dates tracked),
+evidence rules, maintenance plans (paused until set going), code pattern and features. Each has three branches with
+rooms, ten members and 40 assets (`DEMO_PACK_PILOT_ASSETS` through `pointregister.demo.pack-pilot-assets`) with their
+activity. Sign in as `owner@<sector>.pilot.test`, for example `owner@fleet.pilot.test`, `owner@real-estate.pilot.test`,
+`owner@public-sector.pilot.test` or `owner@rental-events.pilot.test`, with the demo password. Needs the platform
+connection (`platform.datasource.*`, set in the local profile); without it the pilots are left out.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

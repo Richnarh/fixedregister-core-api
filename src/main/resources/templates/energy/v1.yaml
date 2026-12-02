@@ -1,0 +1,69 @@
+sector: ENERGY
+name: Energy, Oil and Gas
+description: Power producers, fuel stations, LPG distributors and oil and gas services - plant, pumps, tanks and cylinders at own and customer sites, with their certificates and HSE inspections.
+sortOrder: 170
+release: PILOT
+version: 1
+notes: First release
+features: [CERTIFICATES, THIRD_PARTY_SITES, HSE_INSPECTIONS, INSPECTIONS, MAP]
+codePattern: "NRG-{CAT}-{SEQ:5}"
+categories:
+  - code: GENERATION
+    name: Generation plant
+    children:
+      - {code: GENERATORS, name: Generators and gensets}
+      - {code: SOLAR, name: Solar arrays and inverters}
+      - {code: TRANSFORMERS, name: Transformers and switchgear}
+  - code: FUEL_STATIONS
+    name: Fuel station equipment
+    children:
+      - {code: DISPENSERS, name: Fuel dispensers}
+      - {code: UNDERGROUND_TANKS, name: Underground tanks}
+  - code: STORAGE_TANKS
+    name: Storage tanks and vessels
+  - code: CYLINDERS
+    name: LPG cylinders
+  - code: PIPELINES
+    name: Pipelines and valves
+  - code: SAFETY_EQUIPMENT
+    name: Safety and firefighting equipment
+  - code: TANKERS
+    name: Tankers and vehicles
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}}
+  - {key: capacity, label: Capacity, type: TEXT, validation: {maxLength: 40}, help: "Like 500 kVA, 45,000 litres or 12.5 kg", categories: [GENERATION, STORAGE_TANKS, UNDERGROUND_TANKS, CYLINDERS]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [GENERATORS]}
+  - {key: customer_site, label: Customer site, type: TEXT, validation: {maxLength: 120}, help: Where the asset stands when it is at a customer's, categories: [GENERATION, CYLINDERS, STORAGE_TANKS]}
+  - {key: npa_licence_number, label: NPA licence, type: TEXT, validation: {maxLength: 60}, categories: [FUEL_STATIONS, STORAGE_TANKS]}
+  - {key: npa_licence_expiry, label: NPA licence expires, type: DATE, tracked: true, categories: [FUEL_STATIONS, STORAGE_TANKS]}
+  - {key: epa_permit_expiry, label: EPA permit expires, type: DATE, tracked: true, categories: [GENERATION, FUEL_STATIONS, STORAGE_TANKS]}
+  - {key: pressure_test_due, label: Pressure test due, type: DATE, tracked: true, categories: [STORAGE_TANKS, CYLINDERS, PIPELINES]}
+  - {key: calibration_due, label: Calibration due, type: DATE, tracked: true, help: GSA calibration of the meter, categories: [DISPENSERS]}
+  - {key: fire_certificate_expiry, label: Fire certificate expires, type: DATE, tracked: true, categories: [FUEL_STATIONS, STORAGE_TANKS]}
+  - {key: hazard_class, label: Hazard class, type: SELECT, options: [Flammable gas, Flammable liquid, High voltage, Pressure, None], categories: [GENERATION, STORAGE_TANKS, CYLINDERS, PIPELINES]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [TANKERS]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [TANKERS, GENERATION]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo with the nameplate}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [STORAGE_TANKS, CYLINDERS, FUEL_STATIONS], description: The test or licence certificate}
+maintenancePlans:
+  - name: Generator service every 500 hours
+    type: PREVENTIVE
+    categories: [GENERATORS]
+    meter: running_hours
+    interval: 500
+    priority: HIGH
+    tasks: [Change the oil and filters, Check the coolant, Load test, {text: Output voltage, unit: V}]
+  - name: Monthly HSE inspection
+    type: INSPECTION
+    categories: [FUEL_STATIONS, STORAGE_TANKS, SAFETY_EQUIPMENT]
+    months: 1
+    priority: HIGH
+    tasks: [No leaks or spills, Fire extinguishers charged, Earthing in place, Signs and PPE in place]
+  - name: Dispenser calibration
+    type: CALIBRATION
+    categories: [DISPENSERS]
+    months: 6
+    tasks: [Calibrated against the measure, Seals in place, Attach the certificate]
+reports: [register, by-branch, by-location, missing]

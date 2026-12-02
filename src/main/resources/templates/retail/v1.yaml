@@ -1,0 +1,69 @@
+sector: RETAIL
+name: Retail and Warehousing
+description: Distributors, retailers, beverage and FMCG companies and warehouses - store and warehouse equipment, and fridges, coolers and displays placed at customer outlets, audited in the field and recovered.
+sortOrder: 140
+release: PILOT
+version: 1
+notes: First release
+features: [OUTLET_ASSETS, FIELD_AUDITS, RECOVERY, THIRD_PARTY_SITES, MAP, INSPECTIONS]
+codePattern: "RTL-{CAT}-{SEQ:6}"
+categories:
+  - code: OUTLET_EQUIPMENT
+    name: Equipment at customer outlets
+    children:
+      - {code: COOLERS, name: Coolers and fridges}
+      - {code: FREEZERS, name: Freezers}
+      - {code: DISPLAYS, name: Display racks and signage}
+      - {code: DISPENSERS, name: Dispensers}
+  - code: STORE_EQUIPMENT
+    name: Store equipment
+    children:
+      - {code: POS, name: Tills and POS terminals}
+      - {code: SHELVING, name: Shelving and gondolas}
+      - {code: COLD_ROOMS, name: Cold rooms}
+  - code: WAREHOUSE
+    name: Warehouse equipment
+    children:
+      - {code: RACKING, name: Racking}
+      - {code: FORKLIFTS, name: Forklifts and pallet jacks}
+  - code: DELIVERY_VEHICLES
+    name: Delivery vehicles
+fields:
+  - {key: serial_number, label: Serial number, type: TEXT, required: true, validation: {maxLength: 60}, categories: [OUTLET_EQUIPMENT, POS]}
+  - {key: brand, label: Brand, type: TEXT, validation: {maxLength: 60}}
+  - {key: outlet_name, label: Outlet, type: TEXT, validation: {maxLength: 120}, help: The customer's shop where it is placed, categories: [OUTLET_EQUIPMENT]}
+  - {key: outlet_owner, label: Outlet owner, type: TEXT, validation: {maxLength: 120}, categories: [OUTLET_EQUIPMENT]}
+  - {key: outlet_phone, label: Outlet phone, type: TEXT, validation: {maxLength: 20}, categories: [OUTLET_EQUIPMENT]}
+  - {key: outlet_digital_address, label: Outlet GhanaPost GPS, type: TEXT, validation: {maxLength: 20}, categories: [OUTLET_EQUIPMENT]}
+  - {key: placement_agreement, label: Placement agreement number, type: TEXT, validation: {maxLength: 60}, categories: [OUTLET_EQUIPMENT]}
+  - {key: placed_on, label: Placed on, type: DATE, categories: [OUTLET_EQUIPMENT]}
+  - {key: sales_rep, label: Sales representative, type: TEXT, validation: {maxLength: 120}, categories: [OUTLET_EQUIPMENT]}
+  - {key: min_monthly_volume, label: Minimum monthly volume, type: INTEGER, unit: cases, validation: {min: 0}, help: Below it the equipment may be recovered, categories: [COOLERS, FREEZERS, DISPENSERS]}
+  - {key: next_audit_due, label: Next field audit, type: DATE, tracked: true, categories: [OUTLET_EQUIPMENT]}
+  - {key: capacity_litres, label: Capacity, type: INTEGER, unit: litres, validation: {min: 0}, categories: [COOLERS, FREEZERS, COLD_ROOMS]}
+  - {key: rack_load_kg, label: Load per level, type: DECIMAL, unit: kg, validation: {min: 0}, categories: [RACKING]}
+  - {key: rack_inspection_due, label: Rack inspection due, type: DATE, tracked: true, categories: [RACKING]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [FORKLIFTS]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [DELIVERY_VEHICLES]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [DELIVERY_VEHICLES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 2, categories: [OUTLET_EQUIPMENT], description: The equipment in place and the outlet's front}
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, categories: [OUTLET_EQUIPMENT], description: The signed placement agreement}
+maintenancePlans:
+  - name: Outlet field audit
+    type: INSPECTION
+    categories: [OUTLET_EQUIPMENT]
+    months: 3
+    tasks: [Equipment at the outlet, Serial matches, Holding our products only, {text: Cooling temperature, unit: °C}, Photo taken]
+  - name: Cooler quarterly service
+    type: PREVENTIVE
+    categories: [COOLERS, FREEZERS, COLD_ROOMS]
+    months: 3
+    tasks: [Clean the condenser, Check the door seals, Check the thermostat]
+  - name: Forklift service every 500 hours
+    type: PREVENTIVE
+    categories: [FORKLIFTS]
+    meter: running_hours
+    interval: 500
+    tasks: [Change the oil, Check the forks and the chains, Check the brakes]
+reports: [register, by-branch, by-location, missing, movements]

@@ -1,0 +1,65 @@
+sector: BANKING
+name: Banking and Finance
+description: Banks, savings and loans, microfinance and insurers - IT assets and software licences, ATMs, branch security and furniture, with the regulator's inventory.
+sortOrder: 80
+release: PILOT
+version: 1
+notes: First release
+features: [IT_ASSETS, LICENCES, CISD_REPORT, DATA_WIPE]
+codePattern: "BNK-{BRANCH}-{SEQ:5}"
+categories:
+  - code: IT_HARDWARE
+    name: IT hardware
+    children:
+      - {code: DESKTOPS_LAPTOPS, name: Desktops and laptops}
+      - {code: SERVERS_STORAGE, name: Servers and storage}
+      - {code: NETWORK_SECURITY, name: Network and security devices}
+      - {code: PRINTERS_SCANNERS, name: Printers and scanners}
+      - {code: MOBILE_DEVICES, name: Phones and tablets}
+  - code: SOFTWARE
+    name: Software and licences
+  - code: BANKING_EQUIPMENT
+    name: Banking equipment
+    children:
+      - {code: ATMS, name: ATMs and kiosks}
+      - {code: CASH_HANDLING, name: Note counters and sorters}
+      - {code: VAULTS_SAFES, name: Vaults and safes}
+  - code: BRANCH_SECURITY
+    name: CCTV and alarms
+  - code: FURNITURE
+    name: Furniture
+  - code: VEHICLES
+    name: Vehicles and bullion vans
+fields:
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}, categories: [IT_HARDWARE, BANKING_EQUIPMENT, BRANCH_SECURITY]}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}, categories: [IT_HARDWARE, BANKING_EQUIPMENT, BRANCH_SECURITY]}
+  - {key: serial_number, label: Serial number, type: TEXT, required: true, validation: {maxLength: 60}, categories: [IT_HARDWARE, BANKING_EQUIPMENT]}
+  - {key: hostname, label: Hostname, type: TEXT, validation: {maxLength: 63}, categories: [IT_HARDWARE]}
+  - {key: ip_address, label: IP address, type: TEXT, validation: {maxLength: 45}, categories: [SERVERS_STORAGE, NETWORK_SECURITY, ATMS, BRANCH_SECURITY]}
+  - {key: mac_address, label: MAC address, type: TEXT, validation: {maxLength: 17, pattern: "^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$"}, categories: [IT_HARDWARE, ATMS]}
+  - {key: operating_system, label: Operating system, type: SELECT, options: [Windows, macOS, Linux, Android, iOS, Other], categories: [IT_HARDWARE]}
+  - {key: encryption, label: Disk encrypted, type: BOOLEAN, categories: [DESKTOPS_LAPTOPS, SERVERS_STORAGE, MOBILE_DEVICES]}
+  - {key: data_classification, label: Data held, type: SELECT, options: [Customer data, Internal, Public, None], help: For the CISD inventory and the data wipe at disposal, categories: [IT_HARDWARE]}
+  - {key: licence_key, label: Licence reference, type: TEXT, validation: {maxLength: 120}, help: The contract or licence number - never the key itself, categories: [SOFTWARE]}
+  - {key: licence_seats, label: Seats, type: INTEGER, validation: {min: 1}, categories: [SOFTWARE]}
+  - {key: licence_expiry, label: Licence expires, type: DATE, tracked: true, categories: [SOFTWARE]}
+  - {key: support_expiry, label: Support contract ends, type: DATE, tracked: true, categories: [IT_HARDWARE, ATMS]}
+  - {key: warranty_expiry, label: Warranty ends, type: DATE, tracked: true, categories: [IT_HARDWARE, BANKING_EQUIPMENT]}
+  - {key: atm_terminal_id, label: Terminal ID, type: TEXT, validation: {maxLength: 20}, categories: [ATMS]}
+  - {key: cash_capacity_notes, label: Cassette capacity, type: INTEGER, unit: notes, validation: {min: 0}, categories: [ATMS]}
+  - {key: safe_rating, label: Safe rating, type: TEXT, validation: {maxLength: 40}, categories: [VAULTS_SAFES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [IT_HARDWARE, BANKING_EQUIPMENT], description: A photo showing the serial label}
+maintenancePlans:
+  - name: ATM quarterly service
+    type: PREVENTIVE
+    categories: [ATMS]
+    months: 3
+    priority: HIGH
+    tasks: [Clean the card reader and the dispenser, Test the cassettes, Check the CCTV and the anti-skimming device]
+  - name: Server patching and health check
+    type: INSPECTION
+    categories: [SERVERS_STORAGE]
+    months: 1
+    tasks: [Patches applied, Backups verified, Disk health and space]
+reports: [register, by-branch, by-custodian, missing, audit-pack]

@@ -1,0 +1,49 @@
+sector: NGO
+name: NGOs and Development
+description: NGOs, foundations and development projects - assets bought with donor and grant money, reported to donors, handed over at the end of a project and disposed of with the donor's approval.
+sortOrder: 160
+release: PILOT
+version: 1
+notes: First release
+features: [DONOR_GRANTS, DONOR_REPORTS, PROJECT_HANDOVER, DONOR_APPROVED_DISPOSAL]
+codePattern: "{BRANCH}-{CAT}-{SEQ:5}"
+categories:
+  - code: VEHICLES
+    name: Vehicles and motorbikes
+  - code: ICT
+    name: Computers, phones and tablets
+  - code: FIELD_EQUIPMENT
+    name: Field equipment
+  - code: MEDICAL_SUPPLIES
+    name: Medical and health equipment
+  - code: OFFICE_EQUIPMENT
+    name: Office equipment and furniture
+  - code: COMMUNITY_ASSETS
+    name: Community assets (boreholes, buildings)
+fields:
+  - {key: donor, label: Donor, type: TEXT, required: true, validation: {maxLength: 120}}
+  - {key: grant_number, label: Grant or award number, type: TEXT, validation: {maxLength: 60}}
+  - {key: project_name, label: Project, type: TEXT, validation: {maxLength: 120}}
+  - {key: project_end_date, label: Project ends, type: DATE, tracked: true, help: The handover or disposal is planned before it}
+  - {key: cost_share_percent, label: Donor share of the cost, type: DECIMAL, unit: "%", validation: {min: 0, max: 100}}
+  - {key: title_holder, label: Title held by, type: SELECT, options: [Organisation, Donor, Beneficiary, Government], help: Who owns it under the grant agreement}
+  - {key: disposal_needs_donor_approval, label: Donor must approve disposal, type: BOOLEAN}
+  - {key: beneficiary, label: Beneficiary or community, type: TEXT, validation: {maxLength: 120}, categories: [COMMUNITY_ASSETS, FIELD_EQUIPMENT]}
+  - {key: registration_number, label: Registration number, type: TEXT, validation: {maxLength: 20}, categories: [VEHICLES]}
+  - {key: insurance_expiry, label: Insurance expires, type: DATE, tracked: true, categories: [VEHICLES]}
+  - {key: serial_number, label: Serial number, type: TEXT, validation: {maxLength: 60}, categories: [ICT, FIELD_EQUIPMENT, MEDICAL_SUPPLIES]}
+evidenceRules:
+  - {event: REGISTERED, kind: DOCUMENT, count: 1, description: The invoice and the grant's purchase approval}
+  - {event: REGISTERED, kind: PHOTO, count: 1, description: A photo showing the donor's marking}
+maintenancePlans:
+  - name: Vehicle quarterly service
+    type: PREVENTIVE
+    categories: [VEHICLES]
+    months: 3
+    tasks: [Change the engine oil and filter, Check the brakes, Check the tyres]
+  - name: Borehole and community asset check
+    type: INSPECTION
+    categories: [COMMUNITY_ASSETS]
+    months: 6
+    tasks: [In use by the community, Water flowing, Repairs needed noted]
+reports: [register, by-branch, by-location, by-custodian, audit-pack]

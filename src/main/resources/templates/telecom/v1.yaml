@@ -1,0 +1,72 @@
+sector: TELECOM
+name: Telecom and ICT Infrastructure
+description: Operators, tower companies, ISPs and data centres - sites and towers, racks and the positions in them, network and power equipment, and customer equipment to recover at the end of a contract.
+sortOrder: 180
+release: PILOT
+version: 1
+notes: First release
+features: [RACK_POSITIONS, CUSTOMER_EQUIPMENT, END_OF_LIFE, THIRD_PARTY_SITES, MAP]
+codePattern: "TEL-{CAT}-{SEQ:6}"
+categories:
+  - code: SITES
+    name: Sites and towers
+  - code: NETWORK
+    name: Network equipment
+    children:
+      - {code: RADIO, name: Radio and microwave}
+      - {code: ROUTERS_SWITCHES, name: Routers and switches}
+      - {code: FIBRE, name: Fibre and transmission}
+  - code: DATA_CENTRE
+    name: Data centre
+    children:
+      - {code: RACKS, name: Racks and cabinets}
+      - {code: SERVERS, name: Servers and storage}
+  - code: POWER
+    name: Power
+    children:
+      - {code: GENERATORS, name: Generators}
+      - {code: BATTERIES, name: Batteries and rectifiers}
+      - {code: SOLAR, name: Solar}
+  - code: CUSTOMER_PREMISES
+    name: Customer premises equipment
+fields:
+  - {key: site_id, label: Site ID, type: TEXT, validation: {maxLength: 30}, categories: [SITES, NETWORK, POWER]}
+  - {key: tower_height_m, label: Tower height, type: DECIMAL, unit: m, validation: {min: 0}, categories: [SITES]}
+  - {key: site_type, label: Site type, type: SELECT, options: [Greenfield, Rooftop, Indoor, Data centre, Street cabinet], categories: [SITES]}
+  - {key: landlord, label: Landlord, type: TEXT, validation: {maxLength: 120}, categories: [SITES]}
+  - {key: site_lease_expiry, label: Site lease ends, type: DATE, tracked: true, categories: [SITES]}
+  - {key: rack_id, label: Rack, type: TEXT, validation: {maxLength: 30}, categories: [NETWORK, SERVERS, BATTERIES]}
+  - {key: rack_unit, label: Rack position (U), type: INTEGER, validation: {min: 1, max: 60}, categories: [NETWORK, SERVERS]}
+  - {key: rack_units_tall, label: Height in U, type: INTEGER, validation: {min: 1, max: 60}, categories: [RACKS, NETWORK, SERVERS]}
+  - {key: manufacturer, label: Manufacturer, type: TEXT, validation: {maxLength: 80}}
+  - {key: model, label: Model, type: TEXT, validation: {maxLength: 80}}
+  - {key: serial_number, label: Serial number, type: TEXT, required: true, validation: {maxLength: 60}, categories: [NETWORK, SERVERS, POWER, CUSTOMER_PREMISES]}
+  - {key: mac_address, label: MAC address, type: TEXT, validation: {maxLength: 17}, categories: [NETWORK, CUSTOMER_PREMISES]}
+  - {key: customer_account, label: Customer account, type: TEXT, validation: {maxLength: 60}, categories: [CUSTOMER_PREMISES]}
+  - {key: installed_at_address, label: Installed at, type: LONG_TEXT, validation: {maxLength: 500}, categories: [CUSTOMER_PREMISES]}
+  - {key: contract_end, label: Customer contract ends, type: DATE, tracked: true, help: Recover the equipment after it, categories: [CUSTOMER_PREMISES]}
+  - {key: end_of_support, label: End of vendor support, type: DATE, tracked: true, categories: [NETWORK, SERVERS]}
+  - {key: running_hours, label: Running hours, type: DECIMAL, unit: h, validation: {min: 0}, categories: [GENERATORS]}
+  - {key: battery_installed_on, label: Batteries fitted on, type: DATE, categories: [BATTERIES]}
+  - {key: nca_licence_expiry, label: NCA licence expires, type: DATE, tracked: true, categories: [SITES]}
+evidenceRules:
+  - {event: REGISTERED, kind: PHOTO, count: 1, categories: [SITES, NETWORK, POWER], description: A photo in place with the label}
+maintenancePlans:
+  - name: Site generator service every 250 hours
+    type: PREVENTIVE
+    categories: [GENERATORS]
+    meter: running_hours
+    interval: 250
+    priority: HIGH
+    tasks: [Change the oil and filters, Check the fuel level, Test the changeover]
+  - name: Quarterly site inspection
+    type: INSPECTION
+    categories: [SITES]
+    months: 3
+    tasks: [Fence and gate secure, Aviation light works, Earthing intact, Shelter clean and cool]
+  - name: Battery health check
+    type: INSPECTION
+    categories: [BATTERIES]
+    months: 3
+    tasks: [{text: Float voltage, unit: V}, No swelling or leaks, Autonomy test]
+reports: [register, by-branch, by-location, missing]
