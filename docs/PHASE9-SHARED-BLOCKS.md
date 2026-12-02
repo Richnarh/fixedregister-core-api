@@ -1,8 +1,23 @@
 # Phase 9: the shared building blocks (status)
 
 My share of Phase 9 is the five shared building blocks. The template foundation and the 16 sector packs are the core
-session's. Each block is generic: a sector pack switches it on through its sector features once `SectorFeatures`
-lands, and until then every block is on. My migrations are V61–V70.
+session's. My migrations are V61–V70.
+
+Each block is generic, and a sector switches it on through its features (`SectorFeatures`). An organisation has a
+feature when one of its sectors in use (trial or active), released to it, lists it.
+
+- **Keys:** MAP, INSPECTIONS, BOOKINGS, THIRD_PARTY_SITES and BIOLOGICAL_ASSETS.
+- **Education** (V58) lists MAP, INSPECTIONS, BOOKINGS and BIOLOGICAL_ASSETS.
+- **General Business** lists MAP, INSPECTIONS, BOOKINGS and THIRD_PARTY_SITES.
+- **When a feature is off,** each block's create and list entry points answer 404 `FEATURE_NOT_ENABLED`:
+  - map: GET /map, features list and create, set position;
+  - inspections: checklists list and create, begin, list;
+  - bookings: create, list, calendar, availability, utilisation;
+  - sites: list, create, place, placements, audit;
+  - biological assets: groups list, create, movements, counts, valuations, summary.
+- **What stays open:** GETs of existing rows, and the steps that finish work already begun (answers, completion,
+  check-out and return, recovery), so nothing in flight is stranded.
+- **For the UI:** `GET /organisation/features` lists the organisation's features, so menus can be hidden.
 
 | Block | Module | Migration | Status |
 |---|---|---|---|
@@ -187,7 +202,6 @@ Finance.
 
 ## Not built yet
 
-- The `SectorFeatures` gate on each block: they are all on until the core session's service lands.
 - Mobile sync actions for these blocks (positions from scans, inspections and audits offline).
 
 ## Names, currency and idempotency

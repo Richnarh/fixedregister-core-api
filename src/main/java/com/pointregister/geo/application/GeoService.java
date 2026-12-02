@@ -32,12 +32,15 @@ public class GeoService {
     static final int LAYER_CAP = 5000;
     static final Set<String> LAYERS = Set.of("branches", "locations", "assets", "features");
 
+    private final com.pointregister.catalogue.application.SectorFeatures features;
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
     private final AssetLedger ledger;
 
-    public GeoService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger) {
+    public GeoService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger,
+            com.pointregister.catalogue.application.SectorFeatures features) {
+        this.features = features;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -70,6 +73,7 @@ public class GeoService {
     /** {@code PUT /assets/{id}/position}: where the asset is now (set by hand). 404 {@code ASSET_NOT_FOUND}; 400 {@code POSITION_INVALID}. */
     @Transactional
     public PositionView setPosition(UUID assetId, PositionIn in) {
+        requireFeature();
         AssetLedger.AssetRef a = ledger.reachable(assetId);
         GeoRules.Point p = GeoRules.point(in == null ? null : in.lat(), in == null ? null : in.lng());
         return view(record(a.id(), p, GeoRules.accuracy(in.accuracyM()), AssetPosition.Source.MANUAL));
@@ -134,6 +138,7 @@ public class GeoService {
 
     /** {@code GET /map/features}: features in reach, in the viewport, of a kind; by name. */
     public List<FeatureView> features(String bbox, MapFeature.Kind kind, UUID branchId, String sector) {
+        requireFeature();
         GeoRules.Box box = GeoRules.box(bbox);
         Scope s = scope(branchId, sector, "f.branch_id", "f.sector_code", true);
         StringBuilder sql = new StringBuilder("SELECT f.id FROM map_feature f WHERE f.deleted_at IS NULL AND ").append(s.where());
@@ -163,6 +168,7 @@ public class GeoService {
      */
     @Transactional
     public FeatureView create(FeatureIn in) {
+        requireFeature();
         if (in == null || in.kind() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose what the feature is.", "KIND_REQUIRED");
         if (in.branchId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch it belongs to.", "BRANCH_REQUIRED");
         MapFeature f = new MapFeature();
@@ -272,6 +278,7 @@ public class GeoService {
      * {@code LAYER_INVALID}.
      */
     public MapView map(String bbox, String layers, UUID branchId, String sector) {
+        requireFeature();
         GeoRules.Box box = GeoRules.box(bbox);
         Set<String> wanted = layers(layers);
         List<Map<String, Object>> out = new ArrayList<>();
@@ -425,5 +432,12 @@ public class GeoService {
             }
         }
         return new Scope(w.isEmpty() ? "true" : String.join(" AND ", w), p);
+    }
+
+    /** 404 {@code FEATURE_NOT_ENABLED} unless the organisation's sectors include MAP (rows already made stay readable). */
+    private void requireFeature() {
+        if (!features.enabled("MAP")) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "This is not part of this organisation's sectors (the map).", "FEATURE_NOT_ENABLED");
+        }
     }
 }

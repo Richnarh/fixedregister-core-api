@@ -53,6 +53,7 @@ public class BookingService {
     static final int CALENDAR_CAP = 5000;
     private static final List<String> PROMISED = List.of("CONFIRMED", "CHECKED_OUT");
 
+    private final com.pointregister.catalogue.application.SectorFeatures features;
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
@@ -61,7 +62,9 @@ public class BookingService {
     private final InspectionService inspections;
 
     public BookingService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, OrgCounters counters,
-                          InspectionService inspections) {
+                          InspectionService inspections,
+            com.pointregister.catalogue.application.SectorFeatures features) {
+        this.features = features;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -135,6 +138,7 @@ public class BookingService {
      */
     @Transactional
     public BookingView create(NewBooking in) {
+        requireFeature();
         if (in == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Give the booking.", "ITEMS_REQUIRED");
         BookingRules.window(in.startsAt(), in.endsAt());
         Map<UUID, BigDecimal> rates = items(in.items());
@@ -302,6 +306,7 @@ public class BookingService {
     /** {@code GET /bookings}: in reach, by start; by status, an asset, the window overlapping [from, to), the active branch and sector. */
     public PagedResult<BookingView> list(Pageable pageable, Booking.Status status, UUID assetId, OffsetDateTime from, OffsetDateTime to,
                                          UUID branchId, String sector) {
+        requireFeature();
         Scope s = scope(branchId, sector);
         StringBuilder sql = new StringBuilder("SELECT b.id FROM booking b WHERE b.deleted_at IS NULL").append(s.bookingWhere())
                 .append(" AND NOT EXISTS (SELECT 1 FROM booking_item i JOIN asset a ON a.id = i.asset_id WHERE i.booking_id = b.id")
@@ -339,6 +344,7 @@ public class BookingService {
      * reach and the switchers; an asset or a branch narrows it. 400 {@code WINDOW_INVALID}.
      */
     public List<CalendarEntry> calendar(OffsetDateTime from, OffsetDateTime to, UUID assetId, UUID branchId, String sector) {
+        requireFeature();
         BookingRules.window(from, to);
         Scope s = scope(branchId, sector);
         Map<String, Object> p = new HashMap<>(s.params());
@@ -370,6 +376,7 @@ public class BookingService {
      * {@code ASSET_NOT_FOUND}.
      */
     public List<Availability> availability(List<UUID> assetIds, OffsetDateTime from, OffsetDateTime to, UUID excludeBookingId) {
+        requireFeature();
         BookingRules.window(from, to);
         List<UUID> ids = assetIds == null ? List.of() : assetIds.stream().filter(Objects::nonNull).distinct().toList();
         if (ids.isEmpty() || ids.size() > BookingRules.MAX_ITEMS) {
@@ -386,6 +393,7 @@ public class BookingService {
      * its bookings, hours booked (confirmed, out or returned), the share of the period and the rental earned.
      */
     public List<Utilisation> utilisation(OffsetDateTime from, OffsetDateTime to, UUID branchId, String sector) {
+        requireFeature();
         BookingRules.window(from, to);
         Scope s = scope(branchId, sector);
         Map<String, Object> p = new HashMap<>(s.params());
@@ -415,6 +423,13 @@ public class BookingService {
                 .map(e -> new Utilisation(e.getKey(), labels.get(e.getKey())[0], labels.get(e.getKey())[1], e.getValue()[1], e.getValue()[0] / 3600,
                         BookingRules.percent(e.getValue()[0], period), rental.get(e.getKey()), labels.get(e.getKey())[2]))
                 .sorted(Comparator.comparing(Utilisation::percent).reversed()).toList();
+    }
+
+    /** 404 {@code FEATURE_NOT_ENABLED} unless the organisation's sectors include BOOKINGS (rows already made stay readable). */
+    private void requireFeature() {
+        if (!features.enabled("BOOKINGS")) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "This is not part of this organisation's sectors (Bookings).", "FEATURE_NOT_ENABLED");
+        }
     }
 
     // ---- helpers

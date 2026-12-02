@@ -49,6 +49,7 @@ public class InspectionService {
     static final String MEDIA_TARGET = "inspection";
     static final ZoneId ZONE = ZoneId.of("Africa/Accra");
 
+    private final com.pointregister.catalogue.application.SectorFeatures features;
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
@@ -59,7 +60,9 @@ public class InspectionService {
     private final OrgCounters counters;
 
     public InspectionService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, GeoService geo, MediaService media,
-                             FaultRequestService faults, OrgCounters counters) {
+                             FaultRequestService faults, OrgCounters counters,
+            com.pointregister.catalogue.application.SectorFeatures features) {
+        this.features = features;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -119,6 +122,7 @@ public class InspectionService {
 
     /** {@code GET /inspection-templates}: by name; of a kind, active or not. */
     public List<TemplateView> templates(String kind, Boolean active) {
+        requireFeature();
         String k = kind == null || kind.isBlank() ? null : kind.strip().toUpperCase(Locale.ROOT);
         return InspectionTemplate.query(cs.getEm()).whereIsNull(InspectionTemplate._deletedAt).orderByAsc(InspectionTemplate._name).list().stream()
                 .filter(t -> k == null || k.equals(t.getKind())).filter(t -> active == null || t.isActive() == active)
@@ -136,6 +140,7 @@ public class InspectionService {
      */
     @Transactional
     public TemplateView createTemplate(TemplateIn in) {
+        requireFeature();
         InspectionTemplate t = new InspectionTemplate();
         t.setId(JavaUtils.genId());
         t.setOrganisationId(CurrentUser.organisationId());
@@ -190,6 +195,7 @@ public class InspectionService {
      */
     @Transactional
     public InspectionView start(StartIn in) {
+        requireFeature();
         if (in == null || in.templateId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the checklist.", "TEMPLATE_REQUIRED");
         int subjects = (in.assetId() != null ? 1 : 0) + (in.locationId() != null ? 1 : 0) + (in.featureId() != null ? 1 : 0);
         if (subjects != 1) throw new ApiError(HttpStatus.BAD_REQUEST, "Inspect one asset, location or map feature.", "SUBJECT_REQUIRED");
@@ -404,6 +410,7 @@ public class InspectionService {
     public PagedResult<InspectionView> list(Pageable pageable, Inspection.Status status, Inspection.Result result, String kind, UUID templateId,
                                             UUID assetId, String contextType, UUID contextId, UUID branchId, String sector, LocalDate from,
                                             LocalDate to) {
+        requireFeature();
         StringBuilder sql = new StringBuilder("SELECT i.id FROM inspection i WHERE i.deleted_at IS NULL");
         Map<String, Object> p = new HashMap<>();
         BranchScope reach = access.scope();
@@ -469,6 +476,13 @@ public class InspectionService {
         Map<UUID, Inspection> byId = new HashMap<>();
         if (!ids.pageResult().isEmpty()) Inspection.query(cs.getEm()).whereIn(Inspection._id, ids.pageResult()).list().forEach(x -> byId.put(x.getId(), x));
         return Pagination.withContent(ids, ids.pageResult().stream().map(byId::get).filter(Objects::nonNull).map(x -> view(x, false)).toList());
+    }
+
+    /** 404 {@code FEATURE_NOT_ENABLED} unless the organisation's sectors include INSPECTIONS (rows already made stay readable). */
+    private void requireFeature() {
+        if (!features.enabled("INSPECTIONS")) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "This is not part of this organisation's sectors (Inspections).", "FEATURE_NOT_ENABLED");
+        }
     }
 
     // ---- helpers

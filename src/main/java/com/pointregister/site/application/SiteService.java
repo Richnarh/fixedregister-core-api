@@ -52,6 +52,7 @@ public class SiteService {
     static final String CONTEXT = "SITE_AUDIT";
     private static final EnumSet<SitePlacement.Status> OPEN = EnumSet.of(SitePlacement.Status.PLACED, SitePlacement.Status.RECOVERY_REQUESTED);
 
+    private final com.pointregister.catalogue.application.SectorFeatures features;
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
@@ -59,7 +60,9 @@ public class SiteService {
     private final GeoService geo;
     private final InspectionService inspections;
 
-    public SiteService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, GeoService geo, InspectionService inspections) {
+    public SiteService(CrudService cs, AccessService access, BranchService branches, AssetLedger ledger, GeoService geo, InspectionService inspections,
+            com.pointregister.catalogue.application.SectorFeatures features) {
+        this.features = features;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -115,6 +118,7 @@ public class SiteService {
 
     /** {@code GET /sites}: sites in reach, by name; by status, a search on code or name, the active branch and sector. */
     public PagedResult<SiteView> sites(Pageable pageable, String q, CustomerSite.Status status, UUID branchId, String sector) {
+        requireFeature();
         StringBuilder sql = new StringBuilder("SELECT s.id FROM customer_site s WHERE s.deleted_at IS NULL AND ");
         Map<String, Object> p = new HashMap<>();
         sql.append(scope(branchId, sector, p));
@@ -145,6 +149,7 @@ public class SiteService {
      */
     @Transactional
     public SiteView createSite(SiteIn in) {
+        requireFeature();
         if (in == null || in.branchId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch that serves the site.", "BRANCH_REQUIRED");
         CustomerSite s = new CustomerSite();
         s.setId(JavaUtils.genId());
@@ -228,6 +233,7 @@ public class SiteService {
      */
     @Transactional
     public List<PlacementView> place(UUID siteId, PlaceIn in) {
+        requireFeature();
         CustomerSite s = siteEntity(siteId);
         cs.getEm().refresh(s, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (s.getStatus() != CustomerSite.Status.ACTIVE) throw new ApiError(HttpStatus.CONFLICT, "This site is closed.", "SITE_CLOSED");
@@ -337,6 +343,7 @@ public class SiteService {
     /** {@code GET /site-placements}: placements in reach, by site; by status, a site, those not audited in {@code notAuditedDays}. */
     public PagedResult<PlacementView> placements(Pageable pageable, SitePlacement.Status status, UUID siteId, Integer notAuditedDays, UUID branchId,
                                                  String sector) {
+        requireFeature();
         StringBuilder sql = new StringBuilder("SELECT p.id FROM site_placement p JOIN customer_site s ON s.id = p.site_id JOIN asset a ON a.id = p.asset_id"
                 + " WHERE p.deleted_at IS NULL AND ");
         Map<String, Object> params = new HashMap<>();
@@ -381,6 +388,7 @@ public class SiteService {
      */
     @Transactional
     public AuditView audit(UUID siteId, AuditIn in) {
+        requireFeature();
         CustomerSite s = siteEntity(siteId);
         cs.getEm().refresh(s, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         Map<UUID, SitePlacement> open = new LinkedHashMap<>();
@@ -449,6 +457,13 @@ public class SiteService {
         CustomerSite s = siteEntity(siteId);
         return SiteAudit.query(cs.getEm()).where(SiteAudit._siteId, s.getId()).andWhereIsNull(SiteAudit._deletedAt).orderByDesc(SiteAudit._auditedAt)
                 .list().stream().map(this::view).toList();
+    }
+
+    /** 404 {@code FEATURE_NOT_ENABLED} unless the organisation's sectors include THIRD_PARTY_SITES (rows already made stay readable). */
+    private void requireFeature() {
+        if (!features.enabled("THIRD_PARTY_SITES")) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "This is not part of this organisation's sectors (Customer sites).", "FEATURE_NOT_ENABLED");
+        }
     }
 
     // ---- helpers

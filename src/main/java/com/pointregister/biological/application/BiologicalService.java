@@ -35,12 +35,15 @@ import java.util.*;
 public class BiologicalService {
     static final ZoneId ZONE = ZoneId.of("Africa/Accra");
 
+    private final com.pointregister.catalogue.application.SectorFeatures features;
     private final CrudService cs;
     private final AccessService access;
     private final BranchService branches;
     private final List<BiologicalValueListener> listeners;
 
-    public BiologicalService(CrudService cs, AccessService access, BranchService branches, List<BiologicalValueListener> listeners) {
+    public BiologicalService(CrudService cs, AccessService access, BranchService branches, List<BiologicalValueListener> listeners,
+            com.pointregister.catalogue.application.SectorFeatures features) {
+        this.features = features;
         this.cs = cs;
         this.access = access;
         this.branches = branches;
@@ -91,6 +94,7 @@ public class BiologicalService {
 
     /** {@code GET /biological-groups}: in reach, by code; by kind and status, the active branch (subtree) and sector. */
     public List<GroupView> groups(BioGroup.Kind kind, BioGroup.Status status, UUID branchId, String sector) {
+        requireFeature();
         Map<String, Object> p = new HashMap<>();
         StringBuilder sql = new StringBuilder("SELECT g.id FROM bio_group g WHERE g.deleted_at IS NULL AND ").append(scope(branchId, sector, p));
         if (kind != null) {
@@ -121,6 +125,7 @@ public class BiologicalService {
      */
     @Transactional
     public GroupView createGroup(GroupIn in) {
+        requireFeature();
         if (in == null || in.kind() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Say what the group is.", "KIND_REQUIRED");
         if (in.branchId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the branch that keeps the group.", "BRANCH_REQUIRED");
         BioGroup g = new BioGroup();
@@ -236,6 +241,7 @@ public class BiologicalService {
      */
     @Transactional
     public List<MovementView> move(UUID groupId, MoveIn in) {
+        requireFeature();
         BioGroup g = groupEntity(groupId);
         if (in == null || in.kind() == null || !BiologicalRules.RECORDABLE.contains(in.kind())) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Record a birth, purchase, death, sale, cull, harvest or transfer out.", "KIND_INVALID");
@@ -337,6 +343,7 @@ public class BiologicalService {
      */
     @Transactional
     public CountView count(UUID groupId, CountIn in) {
+        requireFeature();
         BioGroup g = locked(groupId);
         if (g.getStatus() != BioGroup.Status.ACTIVE) throw new ApiError(HttpStatus.CONFLICT, g.getCode() + " is closed.", "GROUP_CLOSED");
         BigDecimal counted = BiologicalRules.counted(in == null ? null : in.counted());
@@ -381,6 +388,7 @@ public class BiologicalService {
      */
     @Transactional
     public ValuationView value(UUID groupId, ValueIn in) {
+        requireFeature();
         BioGroup g = locked(groupId);
         BigDecimal price = BiologicalRules.price(in == null ? null : in.pricePerUnit());
         if (price == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Give the price per " + g.getUnit() + ".", "AMOUNT_INVALID");
@@ -453,6 +461,7 @@ public class BiologicalService {
      * valuations on or before), and the gain or loss of the valuations in the period. 400 {@code PERIOD_INVALID}.
      */
     public List<Summary> summary(LocalDate from, LocalDate to, UUID branchId, String sector) {
+        requireFeature();
         LocalDate end = to == null ? today() : to;
         LocalDate start = from == null ? end.withDayOfYear(1) : from;
         if (start.isAfter(end)) throw new ApiError(HttpStatus.BAD_REQUEST, "The period starts after it ends.", "PERIOD_INVALID");
@@ -502,6 +511,13 @@ public class BiologicalService {
     private static BigDecimal lastValue(List<BioValuation> vals, LocalDate on) {
         return vals.stream().filter(v -> !v.getValuedOn().isAfter(on))
                 .max(Comparator.comparing(BioValuation::getValuedOn).thenComparing(BioValuation::getCreatedAt)).map(BioValuation::getFairValue).orElse(null);
+    }
+
+    /** 404 {@code FEATURE_NOT_ENABLED} unless the organisation's sectors include BIOLOGICAL_ASSETS (rows already made stay readable). */
+    private void requireFeature() {
+        if (!features.enabled("BIOLOGICAL_ASSETS")) {
+            throw new ApiError(HttpStatus.NOT_FOUND, "This is not part of this organisation's sectors (Biological assets).", "FEATURE_NOT_ENABLED");
+        }
     }
 
     // ---- helpers
