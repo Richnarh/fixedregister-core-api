@@ -103,6 +103,7 @@ class ManufacturingFlowTest extends FlowTestSupport {
         assertThat(f.path("plans").get(0).path("cyclesLeft").decimalValue().signum()).isPositive();
         assertThat(f.path("plans").get(0).path("projectedDue").asString()).isNotBlank();
         assertThat(ok(api.get("/manufacturing/cycles?line=line%201", owner.token())).data().size()).isEqualTo(2);
+        assertThat(ok(api.get("/manufacturing/lines", owner.token())).data().toString()).contains("\"line\":\"Line 1\"").contains("\"machines\":2");
     }
 
     @Test

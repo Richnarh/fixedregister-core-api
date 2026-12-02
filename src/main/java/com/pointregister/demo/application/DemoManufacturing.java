@@ -142,7 +142,7 @@ class DemoManufacturing {
             for (AssetService.AssetView a : machines) {
                 if (!Boolean.TRUE.equals(counter.get(a.categoryId())) || !planned.add(a.categoryId())) continue;
                 c.run("cycle plan", () -> plans.create(new MaintenancePlanService.PlanIn("Lubrication every 50,000 cycles (" + a.categoryName() + ")",
-                        MaintenancePlan.PlanType.PREVENTIVE, null, a.categoryId(), null, null, null, "cycle_count", new BigDecimal("50000"),
+                        MaintenancePlan.PlanType.PREVENTIVE, null, a.categoryId(), d.branch.get("head"), null, null, "cycle_count", new BigDecimal("50000"),
                         MaintenancePlan.Rule.METER, MaintenancePlan.Basis.FLOATING, null, null, new BigDecimal("2000"), WorkOrder.Priority.NORMAL,
                         null, null, null, null, "Lubricate and check every 50,000 cycles",
                         List.of(new MaintenancePlanService.TaskIn("Lubricate the moving parts", MaintenancePlanTask.Kind.CHECK, null, false),
@@ -172,6 +172,7 @@ class DemoManufacturing {
                     List<UUID> mine = partsOf.getOrDefault(a.id(), List.of());
                     c.run("breakdown", () -> {
                         UUID w = create(a.id(), FAULTS[r.nextInt(FAULTS.length)], "A".equals(criticality.get(a.id())));
+                        assign(d, w);
                         workOrders.start(w, new WorkOrderService.Step(v(w), "Fitter on the machine"));
                         if (store != null && !mine.isEmpty()) {
                             UUID part = mine.get(r.nextInt(mine.size()));
@@ -191,6 +192,7 @@ class DemoManufacturing {
                     downNow++;
                     c.run("down now", () -> {
                         UUID w = create(a.id(), "Gearbox failure: waiting for parts", true);
+                        assign(d, w);
                         orgs.backdateWork(d, w, 5 + r.nextInt(40), null);
                     });
                 }
@@ -202,6 +204,10 @@ class DemoManufacturing {
     private UUID create(UUID asset, String title, boolean critical) {
         return workOrders.create(new WorkOrderService.NewWorkOrder(asset, WorkOrder.Type.CORRECTIVE,
                 critical ? WorkOrder.Priority.CRITICAL : WorkOrder.Priority.HIGH, title, null, true, null, null)).workOrder().id();
+    }
+
+    private void assign(DemoContext d, UUID id) {
+        workOrders.assign(id, new WorkOrderService.Assignment(v(id), d.membership("manager"), null, null, false, null, null));
     }
 
     private long v(UUID id) {

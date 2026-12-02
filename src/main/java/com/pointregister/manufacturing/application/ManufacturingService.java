@@ -307,6 +307,22 @@ public class ManufacturingService {
         return new CycleEntered(saved, readings.size() - saved, created, results);
     }
 
+    public record ProductionLine(String line, int machines) {
+    }
+
+    /** {@code GET /manufacturing/lines}: the production lines of the machines in scope (the Production line field), with how many machines each. */
+    public List<ProductionLine> lines(UUID branchId, String sector) {
+        require("CYCLE_MAINTENANCE", "Cycle maintenance");
+        Map<String, Object> p = new HashMap<>();
+        String where = scope(branchId, sector, sectorsWith("CYCLE_MAINTENANCE"), p);
+        Map<String, Integer> counts = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        cs.sql("SELECT btrim(a.attributes ->> 'production_line') AS line, count(*) AS n FROM asset a WHERE a.deleted_at IS NULL"
+                        + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT') AND COALESCE(btrim(a.attributes ->> 'production_line'), '') <> ''"
+                        + where + " GROUP BY 1").params(p)
+                .list(r -> counts.merge(r.getString(0), ((Number) r.get(1)).intValue(), Integer::sum));
+        return counts.entrySet().stream().map(e -> new ProductionLine(e.getKey(), e.getValue())).toList();
+    }
+
     // ---- parts by machine
 
     /**

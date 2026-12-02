@@ -375,6 +375,20 @@ class DemoVolume {
         if (c.contains("PICKUP") || c.contains("VAN")) {
             return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
         }
+        if (c.equals("PACKAGING")) {
+            return new Profile(180_000, 1_400_000, 120, new String[]{"Krones bottle filler", "Capper", "Labeller", "Shrink wrapper", "Case packer", "Palletiser"});
+        }
+        if (c.equals("PROCESSING")) {
+            return new Profile(150_000, 1_200_000, 120, new String[]{"Syrup mixer", "CIP skid", "Bottle washer", "Pasteuriser", "Carbonator", "Water treatment unit"});
+        }
+        if (c.equals("CNC_MACHINES")) return new Profile(90_000, 600_000, 120, new String[]{"CNC lathe", "CNC milling centre", "Surface grinder", "Pillar drill"});
+        if (c.equals("CONVEYORS")) return new Profile(40_000, 250_000, 120, new String[]{"Bottle conveyor", "Case conveyor", "Accumulation table", "Pallet conveyor"});
+        if (c.equals("COMPRESSORS")) return new Profile(60_000, 400_000, 120, new String[]{"Screw air compressor", "High-pressure PET compressor", "Air dryer"});
+        if (c.equals("BOILERS")) return new Profile(200_000, 900_000, 180, new String[]{"Steam boiler 2 t/h", "Thermal oil heater"});
+        if (c.equals("CHILLERS")) return new Profile(120_000, 500_000, 120, new String[]{"Glycol chiller", "Cooling tower"});
+        if (c.equals("MATERIAL_HANDLING")) return new Profile(80_000, 350_000, 96, new String[]{"Toyota forklift 2.5 t", "Electric pallet truck", "Reach truck"});
+        if (c.equals("TOOLING")) return new Profile(15_000, 180_000, 96, new String[]{"PET preform mould", "Change parts set", "Cap mould"});
+        if (c.equals("QUALITY_LAB")) return new Profile(5_000, 90_000, 96, new String[]{"Brix refractometer", "CO2 tester", "pH meter", "Torque tester"});
         if (c.contains("BUS")) return new Profile(250_000, 900_000, 96, new String[]{"Toyota Coaster bus", "Mercedes-Benz Sprinter minibus", "Yutong coach"});
         if (c.contains("TRUCK") || c.contains("TANKER")) {
             return new Profile(300_000, 1_200_000, 120, new String[]{"Isuzu NPR truck", "Tata tipper truck", "MAN TGS tanker", "Howo dump truck"});

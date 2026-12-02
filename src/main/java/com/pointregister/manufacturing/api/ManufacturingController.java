@@ -53,10 +53,19 @@ public class ManufacturingController {
         return ResponseEntity.ok(ApiResponse.success("Cycle counters retrieved successfully", HttpStatus.OK, manufacturing.cycles(branchId, sector, line)));
     }
 
+    @GetMapping("/manufacturing/lines")
+    @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
+    @Operation(summary = "The production lines of the machines in scope (?branchId=&sector=), with how many machines each, for the filters")
+    public ResponseEntity<ApiResponse<List<ManufacturingService.ProductionLine>>> lines(@RequestParam(required = false) @Nullable UUID branchId,
+                                                                                       @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Production lines retrieved successfully", HttpStatus.OK, manufacturing.lines(branchId, sector)));
+    }
+
     @PostMapping("/manufacturing/cycles")
     @PreAuthorize("@access.can('METER_READING_ENTER')")
     @Operation(summary = "A shift's counter readings {readings: [{assetId, value, readAt?}]} (at most 200), each saved on its own as a "
-            + "cycle_count reading; answers what was saved, what was refused and why, and the work orders the plans raised")
+            + "cycle_count reading; answers what was saved, what was refused and why, and the work orders the plans raised. Send an "
+            + "Idempotency-Key so a retried batch is not entered twice")
     public ResponseEntity<ApiResponse<ManufacturingService.CycleEntered>> enterCycles(@RequestBody ManufacturingService.CycleEntry request) {
         return ResponseEntity.ok(ApiResponse.success("Readings entered", HttpStatus.OK, manufacturing.enterCycles(request)));
     }
