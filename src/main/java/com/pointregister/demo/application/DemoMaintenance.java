@@ -44,6 +44,7 @@ class DemoMaintenance {
     private final FaultRequestService faults;
     private final ServiceContractService contracts;
     private final PartsService parts;
+    private final StoreCountService storeCounts;
     private final MaintenanceScheduler scheduler;
     private final ThirdPartyService thirdParties;
     private final CategoryAdminService categoryAdmin;
@@ -51,7 +52,7 @@ class DemoMaintenance {
 
     DemoMaintenance(DemoOrganisations orgs, MaintenanceSettingsService settings, MaintenancePlanService plans, MeterReadingService meters,
                     WorkOrderService workOrders, WorkOrderCostService costs, FaultRequestService faults, ServiceContractService contracts,
-                    PartsService parts, MaintenanceScheduler scheduler, ThirdPartyService thirdParties, CategoryAdminService categoryAdmin,
+                    PartsService parts, StoreCountService storeCounts, MaintenanceScheduler scheduler, ThirdPartyService thirdParties, CategoryAdminService categoryAdmin,
                     ApprovalService approvals) {
         this.orgs = orgs;
         this.settings = settings;
@@ -62,6 +63,7 @@ class DemoMaintenance {
         this.faults = faults;
         this.contracts = contracts;
         this.parts = parts;
+        this.storeCounts = storeCounts;
         this.scheduler = scheduler;
         this.thirdParties = thirdParties;
         this.categoryAdmin = categoryAdmin;
@@ -73,6 +75,7 @@ class DemoMaintenance {
     void ridgeview(DemoContext d) {
         if (orgs.has(d, "maintenance_plan")) {
             log.info("Demo data: {} has maintenance already", d.name);
+            storeCounts(d);
             return;
         }
         if (!d.people.containsKey("technician")) {
@@ -153,6 +156,56 @@ class DemoMaintenance {
         List<AssetService.AssetView> pool = new ArrayList<>(d.created);
         d.as("manager", () -> randomWork(d, c, pool, Math.max(15, pool.size() / 25), List.of("technician")));
         d.as("manager", () -> randomFaults(d, c, pool, Math.max(8, pool.size() / 50)));
+        c.report();
+        storeCounts(d);
+    }
+
+    /**
+     * Store counts (the stock-take screen in parts mode), once: the head office store counted and closed (one part
+     * short, posted as an adjustment; one over, left for a recount), and the Tema store's count under way.
+     */
+    void storeCounts(DemoContext d) {
+        if (orgs.has(d, "store_count")) return;
+        DemoVolume.Counter c = new DemoVolume.Counter(d.name + " store counts");
+        d.as("manager", () -> {
+            List<PartsService.StoreView> open = parts.stores(null, true);
+            if (open.isEmpty()) return;
+            PartsService.StoreView head = open.stream().filter(x -> x.name().startsWith("Head")).findFirst().orElse(open.getFirst());
+            PartsService.StoreView tema = open.stream().filter(x -> !x.id().equals(head.id())).findFirst().orElse(null);
+            c.run("store count", () -> {
+                StoreCountService.CountView v = storeCounts.create(new StoreCountService.NewCount(head.id(), "Year-end count", null));
+                v = storeCounts.start(v.id(), new StoreCountService.Version(v.version()));
+                List<StoreCountService.Count> lines = new ArrayList<>();
+                UUID shortPart = null;
+                UUID overPart = null;
+                for (StoreCountService.LineView l : v.lines()) {
+                    BigDecimal counted = l.expected();
+                    if (shortPart == null && l.expected().compareTo(BigDecimal.ONE) >= 0) {
+                        shortPart = l.partId();
+                        counted = l.expected().subtract(BigDecimal.ONE);
+                    } else if (overPart == null) {
+                        overPart = l.partId();
+                        counted = l.expected().add(BigDecimal.TWO);
+                    }
+                    lines.add(new StoreCountService.Count(l.partId(), counted));
+                }
+                if (lines.isEmpty()) return;
+                v = storeCounts.record(v.id(), new StoreCountService.Counts(lines));
+                v = storeCounts.finish(v.id(), new StoreCountService.Version(v.version()));
+                List<StoreCountService.Ignore> ignore = overPart == null ? List.of()
+                        : List.of(new StoreCountService.Ignore(overPart, "Probably booked to the wrong bin: recount next week"));
+                storeCounts.close(v.id(), new StoreCountService.Close(v.version(), "One filter short after the year-end count", ignore, List.of()));
+            });
+            if (tema != null) {
+                c.run("store count", () -> {
+                    StoreCountService.CountView v = storeCounts.create(new StoreCountService.NewCount(tema.id(), null, null));
+                    v = storeCounts.start(v.id(), new StoreCountService.Version(v.version()));
+                    List<StoreCountService.Count> half = new ArrayList<>();
+                    for (int i = 0; i < v.lines().size(); i += 2) half.add(new StoreCountService.Count(v.lines().get(i).partId(), v.lines().get(i).expected()));
+                    if (!half.isEmpty()) storeCounts.record(v.id(), new StoreCountService.Counts(half));
+                });
+            }
+        });
         c.report();
     }
 

@@ -135,7 +135,8 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   quarterly, yearly calibration and a monthly inspection, and the preventive work the scheduler opened from them;
   work orders in every status (closed with costs, with a vendor, waiting for an Admin over GHS 10,000, on hold,
   emergency, cancelled, an improvement completed); fault reports new, converted and dismissed; and corrective work
-  spread over the register.
+  spread over the register. Store counts: the head office store's year-end count closed (one filter short, posted
+  as an adjustment; one part over, left for a recount) and the Tema store's count under way.
 - **The books:** IAS 16, financial year from January, GHS 500 capitalisation threshold, four eyes on runs; category
   defaults with GRA classes; the general ledger mapping with a cost centre per branch; **opening balances** for the
   60 oldest assets imported from the Excel workbook to the cut-over (four months back), with a GHS 0.40 difference

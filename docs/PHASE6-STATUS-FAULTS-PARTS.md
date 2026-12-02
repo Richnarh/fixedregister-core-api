@@ -27,6 +27,14 @@ This covers all of my share: faults and the public page, stores, parts and costs
 | GET, PATCH | /parts/{id}/stock | MAINTENANCE_VIEW / PARTS_MANAGE | Stock per store with reorder suggestions; a store's minimum and reorder levels. |
 | POST | /part-movements | PARTS_MANAGE | RECEIVE, ADJUST (signed, with a reason) or TRANSFER between stores. |
 | GET | /part-movements | MAINTENANCE_VIEW | History. Filters: part, store, work order. |
+| GET | /store-counts | MAINTENANCE_VIEW | Store counts (parts mode of the stock-take screen), newest first. Filters: storeId, status, branchId (subtree). |
+| GET | /store-counts/{id} | MAINTENANCE_VIEW | A count with each part's on hand, counted, difference, its value at the average cost, and its resolution. |
+| POST | /store-counts | PARTS_MANAGE | A draft count {storeId, name?, note?} (Idempotency-Key). |
+| POST | /store-counts/{id}/start | PARTS_MANAGE | {version}: COUNTING, a line for each part the store holds. One count under way per store (409 `COUNT_OPEN`). |
+| POST | /store-counts/{id}/counts | PARTS_MANAGE | {lines: [{partId, counted}]}: scanned or typed, again as often as needed; a part not on the list can be counted too. |
+| POST | /store-counts/{id}/finish | PARTS_MANAGE | {version}: RECONCILING (409 `NOTHING_COUNTED`). |
+| POST | /store-counts/{id}/close | PARTS_MANAGE | {version, note?, ignore?: [{partId, note}], costs?: [{partId, unitCost}]}: each difference posted as an ADJUST movement, or left with a note. More found of a part the store holds at no cost needs its unit cost (400 `COST_REQUIRED`, data.partId); a shortfall the store no longer holds: 409 `STOCK_INSUFFICIENT` with data.partId. |
+| POST | /store-counts/{id}/cancel | PARTS_MANAGE | {note?}: nothing posted. |
 | GET | /work-orders/{id}/costs | MAINTENANCE_VIEW | Labour, parts, vendor and other costs, totals, estimate and approval, parts out. |
 | POST | /work-orders/{id}/labour | WORK_ORDER_EXECUTE | Hours × rate (the member's by default), or a flat amount. |
 | DELETE | /work-orders/{id}/labour/{lineId} | WORK_ORDER_EXECUTE | Remove a labour line. |
@@ -110,7 +118,10 @@ This covers all of my share: faults and the public page, stores, parts and costs
 
 ## Known limits
 
-- **Not built yet:** counting a store's parts on the Phase 3 stock-take screen ("parts mode"). Until then a count is recorded as an ADJUST movement with its reason.
+- **Store counts (parts mode, V56):** each counted line keeps what the store held at the moment it was counted, so
+  issues, receipts and transfers during the count are never counted twice; closing posts counted − held as an ADJUST
+  movement (more found at the store's average cost). Parts not counted are left alone; a shortfall the store no
+  longer holds is refused (409 `STOCK_INSUFFICIENT`). Counting from the mobile app (sync) is not built yet.
 - **Costs after completion:** they skip re-approval. The work-order core's `costsChanged` acts only while the work is in progress or on hold; the core session is deciding the fix.
 
 - **Uploads:** no virus scanning yet; photos are checked by size and file signature only. Upload tickets that are never used leave objects under `incoming/`. A bucket lifecycle rule (expire `org/*/media/incoming/` after a day) should be set in R2/S3.
