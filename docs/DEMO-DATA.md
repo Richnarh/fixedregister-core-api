@@ -241,6 +241,12 @@ on every machine; a 50,000-cycle lubrication plan per production category and a 
 every machine with a counter (so the plans have raised work orders); and two months of breakdowns, more on the A
 machines, with parts issued from the store, three A machines still down.
 
+The Mining pilot (`owner@mining.pilot.test`) has its machines with fleet numbers (EX-, HT-, LD-...) and classes, two
+months of daily engine hours on each; an engine and a transmission fitted to each heavy machine (up to thirty), some
+near or past their expected life and some rebuilt once before; two months of breakdowns with their downtime, a few
+machines still down; and moves on the lowbed from the head office pit to the north pit, some received (one machine
+driven the last stretch) and some still on the road.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

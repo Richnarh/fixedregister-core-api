@@ -125,7 +125,8 @@ public class ManufacturingService {
     // ---- criticality
 
     /**
-     * {@code GET /criticality}: the machines of the sectors with criticality (Manufacturing, Mining) by class A, B, C
+     * {@code GET /criticality}: the machines of the sectors with criticality (Manufacturing, Mining), those whose category
+     * has the Criticality field (not tooling, components or instruments), by class A, B, C
      * (and those not set) over a period (a month back by default): how many, down now, open work orders, overdue planned
      * work, breakdowns, availability, MTBF and MTTR; and the A machines that need attention (down, or planned work overdue).
      */
@@ -154,6 +155,9 @@ public class ManufacturingService {
                                     AND w.type IN ('CORRECTIVE', 'EMERGENCY') AND w.status NOT IN ('CANCELLED', 'REJECTED')
                                     AND w.created_at >= :start AND w.created_at < :end) AS breakdowns
                         FROM asset a WHERE a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')
+                          AND EXISTS (SELECT 1 FROM category_field cf JOIN field_definition fd ON fd.id = cf.field_id
+                                      JOIN asset_category up ON up.id = cf.category_id JOIN asset_category me ON me.id = a.category_id
+                                      WHERE fd.field_key = 'criticality' AND me.path <@ up.path AND cf.deleted_at IS NULL AND fd.deleted_at IS NULL)
                         """ + where + " ORDER BY a.code LIMIT " + MAX_MACHINES)
                 .params(p)
                 .list(r -> new Machine((UUID) r.get(0), r.getString(1), r.getString(2), (UUID) r.get(3), ManufacturingRules.criticality(r.getString(4)),

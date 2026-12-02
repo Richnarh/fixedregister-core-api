@@ -74,6 +74,8 @@ class DemoSeedSmokeTest {
         assertThat(made.get("machine_part")).isPositive();
         assertThat(made.get("plan_asset_state")).isPositive();
         assertThat(made.get("downtime")).isPositive();
+        assertThat(made.get("mining_component_fit")).isPositive();
+        assertThat(made.get("lowbed moves")).as("the Mining pilot's moves between pits").isPositive();
     }
 
     @Test
@@ -91,7 +93,8 @@ class DemoSeedSmokeTest {
         Map<String, Long> out = new LinkedHashMap<>();
         try (Connection c = TestDatabases.connectAsOwner(dbUrl); Statement s = c.createStatement()) {
             for (String table : new String[]{"organisations:organisation", "assets:asset", "work_order", "re_lease", "fleet_driver", "machine_part",
-                    "plan_asset_state", "downtime", "meter_reading", "service_contract"}) {
+                    "plan_asset_state", "downtime", "meter_reading", "service_contract",
+                    "mining_component_fit", "lowbed moves:movement WHERE reference LIKE 'LB-%'"}) {
                 String[] k = table.split(":");
                 String name = k.length == 2 ? k[1] : k[0];
                 try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {

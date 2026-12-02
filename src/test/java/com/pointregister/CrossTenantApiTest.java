@@ -220,6 +220,8 @@ class CrossTenantApiTest {
         // the Manufacturing pack: a machine is an asset (B's), a parts-list line B has none of
         idsOfB.put("machines/id", idsOfB.get("assets/id"));
         idsOfB.put("machines/lineId", UUID.randomUUID().toString());
+        // the Mining pack: a component or machine is an asset (B's)
+        idsOfB.put("mining/id", idsOfB.get("assets/id"));
         idsOfB.put("biological-groups/id", api.post("/biological-groups", tokenB, Map.of("code", "BR-FLOCK", "name", "Bravo flock",
                 "kind", "POULTRY", "branchId", headB)).data().path("id").asString());
         assertThat(secret).isNotBlank();

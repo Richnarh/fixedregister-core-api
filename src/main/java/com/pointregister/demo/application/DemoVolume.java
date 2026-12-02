@@ -375,6 +375,19 @@ class DemoVolume {
         if (c.contains("PICKUP") || c.contains("VAN")) {
             return new Profile(120_000, 420_000, 84, new String[]{"Toyota Hilux", "Nissan Navara", "Mitsubishi L200", "Hyundai H100 van", "Toyota HiAce van"});
         }
+        // the Mining pack's fleet
+        if (c.equals("EXCAVATORS")) return new Profile(1_800_000, 6_500_000, 120, new String[]{"CAT 336 excavator", "Komatsu PC450 excavator", "Liebherr R 9200 excavator", "Hitachi EX1200 excavator"});
+        if (c.equals("HAUL_TRUCKS")) return new Profile(3_500_000, 12_000_000, 120, new String[]{"CAT 777 haul truck", "Komatsu HD785 dump truck", "Bell B40E articulated dumper", "Volvo A45G hauler"});
+        if (c.equals("LOADERS_DOZERS")) return new Profile(1_200_000, 5_000_000, 120, new String[]{"CAT 988 wheel loader", "CAT D9 dozer", "Komatsu D155 dozer", "Volvo L220 loader"});
+        if (c.equals("DRILL_RIGS")) return new Profile(1_500_000, 7_000_000, 120, new String[]{"Sandvik DR410i drill rig", "Epiroc SmartROC D65", "Atlas Copco DM45"});
+        if (c.equals("GRADERS")) return new Profile(900_000, 3_000_000, 120, new String[]{"CAT 16M grader", "Komatsu GD825 grader"});
+        if (c.equals("ENGINES")) return new Profile(250_000, 900_000, 60, new String[]{"CAT C15 engine", "Cummins QSK19 engine", "Komatsu SAA6D engine"});
+        if (c.equals("TRANSMISSIONS")) return new Profile(150_000, 600_000, 60, new String[]{"Powershift transmission", "Allison 6000 transmission"});
+        if (c.equals("FINAL_DRIVES")) return new Profile(80_000, 300_000, 60, new String[]{"Final drive (left)", "Final drive (right)"});
+        if (c.equals("CRUSHERS")) return new Profile(800_000, 4_000_000, 180, new String[]{"Metso jaw crusher", "Sandvik cone crusher", "Vibrating screen"});
+        if (c.equals("PUMPS")) return new Profile(60_000, 450_000, 96, new String[]{"Pit dewatering pump", "Slurry pump", "Diesel trash pump"});
+        if (c.equals("LIGHT_VEHICLES")) return new Profile(250_000, 600_000, 72, new String[]{"Toyota Land Cruiser 79 pickup", "Toyota Hilux 4x4", "Mine bus"});
+        if (c.equals("SITE_EQUIPMENT")) return new Profile(2_000, 80_000, 60, new String[]{"Gas detector", "Lighting tower", "Fire suppression unit", "Radio base station"});
         if (c.equals("PACKAGING")) {
             return new Profile(180_000, 1_400_000, 120, new String[]{"Krones bottle filler", "Capper", "Labeller", "Shrink wrapper", "Case packer", "Palletiser"});
         }
