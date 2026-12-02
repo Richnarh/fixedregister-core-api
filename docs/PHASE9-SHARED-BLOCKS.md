@@ -29,7 +29,7 @@ lands, and until then every block is on. My migrations are V61–V70.
 
 | Method | Path | Permission | What |
 |---|---|---|---|
-| GET | /map | ASSET_VIEW | A GeoJSON FeatureCollection (`?bbox=minLng,minLat,maxLng,maxLat&layers=branches,locations,assets,features&branchId=&sector=`). Every feature's properties say its `layer`, `id` and `name`; assets also carry code, status, category and branch, features their kind, reference and area. Each layer is capped at 5,000, and `truncated` names the layers that were cut. |
+| GET | /map | ASSET_VIEW | A GeoJSON FeatureCollection (`?bbox=minLng,minLat,maxLng,maxLat&layers=branches,locations,assets,features&branchId=&sector=`). Every feature's properties say its `layer`, `id` and `name`; assets also carry `code`, `status`, `categoryId` and `branchId`, features their `kind`, `reference` and `areaM2`. Each layer is capped at 5,000, and `truncated` names the layers that were cut. |
 | GET, PUT, DELETE | /assets/{id}/position | ASSET_VIEW / ASSET_EDIT | The asset's position {lat, lng, accuracyM?}. GET answers null when the asset has none. |
 | GET | /map/features | ASSET_VIEW | `?bbox=&kind=&branchId=&sector=`, by name. |
 | GET, PATCH, DELETE | /map/features/{id} | ASSET_VIEW / MAP_MANAGE | One feature. PATCH takes the version read, and `clearAsset` / `clearLocation` to unlink. |
@@ -65,7 +65,7 @@ MAP_MANAGE goes to Owner, Admin and Asset Manager.
 | Method | Path | Permission | What |
 |---|---|---|---|
 | GET | /inspection-templates, /inspection-templates/{id} | ASSET_VIEW | Checklists (`?kind=&active=`). |
-| POST, PATCH | /inspection-templates[/{id}] | INSPECTION_MANAGE | A checklist {name, kind, sectorCode?, categoryId?, items}; PATCH with its version. |
+| POST, PATCH | /inspection-templates[/{id}] | INSPECTION_MANAGE | A checklist {name, kind, sectorCode?, categoryId?, items}; PATCH with its version, `clearCategory`. |
 | GET | /inspections | ASSET_VIEW | `?status=&result=&kind=&templateId=&assetId=&contextType=&contextId=&branchId=&sector=&from=&to=`, newest first. |
 | GET | /inspections/{id} | ASSET_VIEW | Items, answers with photos, what is still `missing`, the result. |
 | POST | /inspections | INSPECTION_PERFORM | Begin {templateId, assetId \| locationId \| featureId, contextType?, contextId?}. |
@@ -126,13 +126,14 @@ BOOKING_MANAGE goes to Owner, Admin, Asset Manager and Field Officer.
 - **Field audits** (`site_audit`):
   - Record which of the site's placed assets were found. Those not listed count as not found.
   - Each placement keeps its last audit and whether the asset was found.
-  - With a checklist, each found asset is inspected (context SITE_AUDIT).
+  - With a checklist, each found asset is inspected (context SITE_AUDIT, with the site's id).
+  - An auditor judges only the placed assets they reach; the others are left out of the audit, not marked missing.
   - `GET /site-placements?notAuditedDays=90` lists what has gone unaudited.
 
 | Method | Path | Permission | What |
 |---|---|---|---|
 | GET | /sites, /sites/{id} | ASSET_VIEW | `?q=&status=&branchId=&sector=`; a site with its open placements, the number placed and its last audit. |
-| POST, PATCH | /sites[/{id}] | SITE_MANAGE | {code, name, branchId, thirdPartyId?, sectorCode?, address?, contactName?, contactPhone?, lat?, lng?, featureId?, note?}; PATCH with its version, `status` CLOSED. |
+| POST, PATCH | /sites[/{id}] | SITE_MANAGE | {code, name, branchId, thirdPartyId?, sectorCode?, address?, contactName?, contactPhone?, lat?, lng?, featureId?, note?}; PATCH with its version, `status` CLOSED, `clearThirdParty`, `clearPosition`, `clearFeature`. |
 | POST | /sites/{id}/placements | SITE_MANAGE | {assetIds, agreementRef?, deposit?}. |
 | GET, POST | /sites/{id}/audits | ASSET_VIEW / SITE_AUDIT | {lines: [{assetId, found?, note?}], lat?, lng?, note?, inspectionTemplateId?}. |
 | GET | /site-placements | ASSET_VIEW | `?status=&siteId=&notAuditedDays=&branchId=&sector=`. |
@@ -147,7 +148,8 @@ SITE_MANAGE goes to Owner, Admin and Asset Manager. SITE_AUDIT goes to them and 
   - It opens with a quantity and, optionally, its value on the day it starts.
   - Closing a group needs a quantity of 0.
 - **Movements** (`bio_movement`): BIRTH, PURCHASE, DEATH, SALE, CULL, HARVEST and TRANSFER_OUT are recorded by people.
-  - Purchases, sales, culls and harvests carry a unit price or an amount.
+  - Purchases, sales and harvests must carry a unit price or an amount (400 `AMOUNT_REQUIRED`). A cull may carry one
+    (meat sold) or not (destroyed).
   - A transfer to another group of the same unit makes its TRANSFER_IN, at the source's last value per unit.
   - Taking more than the group holds is refused (409 `QUANTITY_INSUFFICIENT`).
   - Each movement keeps the quantity after it.
@@ -175,7 +177,7 @@ SITE_MANAGE goes to Owner, Admin and Asset Manager. SITE_AUDIT goes to them and 
 |---|---|---|---|
 | GET | /biological-groups, /biological-groups/{id} | ASSET_VIEW | `?kind=&status=&branchId=&sector=`. |
 | GET | /biological-groups/summary | ASSET_VIEW | `?from=&to=&branchId=&sector=` (the year so far by default). |
-| POST, PATCH | /biological-groups[/{id}] | BIOLOGICAL_MANAGE | {code, name, kind, branchId, unit?, species?, locationId?, sectorCode?, startedOn?, openingQuantity?, openingValue?, note?}; PATCH with its version, `status` CLOSED. |
+| POST, PATCH | /biological-groups[/{id}] | BIOLOGICAL_MANAGE | {code, name, kind, branchId, unit?, species?, locationId?, sectorCode?, startedOn?, openingQuantity?, openingValue?, note?}; PATCH with its version, `status` CLOSED, `clearLocation`. |
 | GET, POST | /biological-groups/{id}/movements | ASSET_VIEW / BIOLOGICAL_MANAGE | {kind, quantity, movedOn?, unitPrice?, amount?, counterparty?, reason?, toGroupId?}. |
 | GET, POST | /biological-groups/{id}/counts | ASSET_VIEW / BIOLOGICAL_MANAGE | {counted, countedOn?, note?}. |
 | GET, POST | /biological-groups/{id}/valuations | ASSET_VIEW / BIOLOGICAL_VALUE | {pricePerUnit, costToSellPercent?, valuedOn?, source?, note?}. |
@@ -187,3 +189,12 @@ Finance.
 
 - The `SectorFeatures` gate on each block: they are all on until the core session's service lands.
 - Mobile sync actions for these blocks (positions from scans, inspections and audits offline).
+
+## Names, currency and idempotency
+
+- **Names in the views:**
+  - Inspections carry `subjectCode`, `subjectName`, `branchName` and `inspectorName`.
+  - Bookings carry `thirdPartyName` and `memberName`; booking lists leave out `inspectionIds` (one booking has them).
+- **Currency:** utilisation rows carry the bookings' `currency`.
+- **Idempotency-Key** works on every create, including those under a record: `POST /biological-groups/{id}/movements`,
+  `/counts`, `/valuations`, and `POST /sites/{id}/placements`, `/audits`.

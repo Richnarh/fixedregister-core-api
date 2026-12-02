@@ -71,7 +71,7 @@ public class SiteService {
     /** Only the values sent change on an update; {@code status} CLOSED closes a site with nothing placed. */
     public record SiteIn(Long version, String code, String name, UUID thirdPartyId, UUID branchId, String sectorCode, String address,
                          String contactName, String contactPhone, BigDecimal lat, BigDecimal lng, UUID featureId, String note,
-                         CustomerSite.Status status) {
+                         CustomerSite.Status status, Boolean clearThirdParty, Boolean clearPosition, Boolean clearFeature) {
     }
 
     public record SiteView(UUID id, String code, String name, UUID thirdPartyId, String thirdPartyName, UUID branchId, String sectorCode,
@@ -196,17 +196,22 @@ public class SiteService {
             if (code != null) access.requireSector(code);
             s.setSectorCode(code);
         }
-        if (in.thirdPartyId() != null) {
+        if (Boolean.TRUE.equals(in.clearThirdParty())) s.setThirdPartyId(null);
+        else if (in.thirdPartyId() != null) {
             Long n = cs.sql("SELECT count(*) FROM third_party WHERE id = :id AND deleted_at IS NULL").param("id", in.thirdPartyId()).scalar(Long.class);
             if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Third party not found", "THIRD_PARTY_NOT_FOUND");
             s.setThirdPartyId(in.thirdPartyId());
         }
-        if (in.featureId() != null) s.setFeatureId(geo.feature(in.featureId()).id());
+        if (Boolean.TRUE.equals(in.clearFeature())) s.setFeatureId(null);
+        else if (in.featureId() != null) s.setFeatureId(geo.feature(in.featureId()).id());
         if (in.address() != null) s.setAddress(text(in.address(), 300));
         if (in.contactName() != null) s.setContactName(text(in.contactName(), 120));
         if (in.contactPhone() != null) s.setContactPhone(text(in.contactPhone(), 30));
         if (in.note() != null) s.setNote(text(in.note(), 1000));
-        if (in.lat() != null || in.lng() != null) {
+        if (Boolean.TRUE.equals(in.clearPosition())) {
+            s.setLat(null);
+            s.setLng(null);
+        } else if (in.lat() != null || in.lng() != null) {
             BigDecimal[] p = position(in.lat(), in.lng());
             s.setLat(p[0]);
             s.setLng(p[1]);
@@ -379,9 +384,11 @@ public class SiteService {
         CustomerSite s = siteEntity(siteId);
         cs.getEm().refresh(s, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         Map<UUID, SitePlacement> open = new LinkedHashMap<>();
+        // the auditor judges only what they can see: placed assets out of their reach are left out of the audit
         SitePlacement.query(cs.getEm()).where(SitePlacement._siteId, s.getId()).andWhereIn(SitePlacement._status, new ArrayList<>(OPEN))
-                .andWhereIsNull(SitePlacement._deletedAt).orderByAsc(SitePlacement._placedAt).list().forEach(p -> open.put(p.getAssetId(), p));
-        if (open.isEmpty()) throw new ApiError(HttpStatus.CONFLICT, "Nothing is placed at this site.", "NOTHING_PLACED");
+                .andWhereIsNull(SitePlacement._deletedAt).orderByAsc(SitePlacement._placedAt).list().stream()
+                .filter(p -> assetVisible(p.getAssetId())).forEach(p -> open.put(p.getAssetId(), p));
+        if (open.isEmpty()) throw new ApiError(HttpStatus.CONFLICT, "Nothing you can see is placed at this site.", "NOTHING_PLACED");
         Map<UUID, AuditLineIn> given = new HashMap<>();
         for (AuditLineIn l : in == null || in.lines() == null ? List.<AuditLineIn>of() : in.lines()) {
             if (l == null || l.assetId() == null) continue;
@@ -422,7 +429,7 @@ public class SiteService {
             line.setNote(l == null ? null : text(l.note(), 500));
             if (seen && in.inspectionTemplateId() != null) {
                 line.setInspectionId(inspections.start(new InspectionService.StartIn(in.inspectionTemplateId(), p.getAssetId(), null, null, CONTEXT,
-                        a.getId())).id());
+                        s.getId())).id());
             }
             cs.save(line);
             p.setLastAuditAt(now);
@@ -473,6 +480,12 @@ public class SiteService {
         if (p == null || s == null || !inReach(s)) throw new ApiError(HttpStatus.NOT_FOUND, "Placement not found", "PLACEMENT_NOT_FOUND");
         cs.getEm().refresh(p, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         return p;
+    }
+
+    /** The open placements of the site whose assets the viewer reaches. */
+    private long visibleOpen(UUID siteId) {
+        return SitePlacement.query(cs.getEm()).where(SitePlacement._siteId, siteId).andWhereIn(SitePlacement._status, new ArrayList<>(OPEN))
+                .andWhereIsNull(SitePlacement._deletedAt).list().stream().filter(p -> assetVisible(p.getAssetId())).count();
     }
 
     private long countOpen(UUID siteId) {
@@ -554,7 +567,7 @@ public class SiteService {
         OffsetDateTime last = cs.sql("SELECT max(audited_at) FROM site_audit WHERE site_id = :s AND deleted_at IS NULL").param("s", s.getId())
                 .list(r -> Optional.ofNullable(offset(r.get(0)))).stream().findFirst().flatMap(x -> x).orElse(null);
         return new SiteView(s.getId(), s.getCode(), s.getName(), s.getThirdPartyId(), tp, s.getBranchId(), s.getSectorCode(), s.getAddress(),
-                s.getContactName(), s.getContactPhone(), s.getLat(), s.getLng(), s.getFeatureId(), s.getStatus(), s.getNote(), countOpen(s.getId()), last,
+                s.getContactName(), s.getContactPhone(), s.getLat(), s.getLng(), s.getFeatureId(), s.getStatus(), s.getNote(), visibleOpen(s.getId()), last,
                 placements, s.getVersion());
     }
 

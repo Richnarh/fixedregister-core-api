@@ -75,7 +75,8 @@ public class InspectionService {
     }
 
     /** Only the values sent change on an update; {@code version} is the one read. */
-    public record TemplateIn(Long version, String name, String kind, String sectorCode, UUID categoryId, List<ItemIn> items, Boolean active) {
+    public record TemplateIn(Long version, String name, String kind, String sectorCode, UUID categoryId, List<ItemIn> items, Boolean active,
+                             Boolean clearCategory) {
     }
 
     public record ItemView(String key, String label, String type, boolean required, boolean photoRequired, List<String> options,
@@ -107,7 +108,8 @@ public class InspectionService {
     }
 
     public record InspectionView(UUID id, String number, UUID templateId, String templateName, String kind, Inspection.SubjectType subjectType,
-                                 UUID assetId, UUID locationId, UUID featureId, UUID branchId, String sectorCode, String contextType, UUID contextId,
+                                 UUID assetId, UUID locationId, UUID featureId, String subjectCode, String subjectName, UUID branchId,
+                                 String branchName, String inspectorName, String sectorCode, String contextType, UUID contextId,
                                  Inspection.Status status, Inspection.Result result, int passed, int failed, int faultsRaised,
                                  List<String> missing, UUID inspectorMembershipId, OffsetDateTime startedAt, OffsetDateTime completedAt,
                                  BigDecimal lat, BigDecimal lng, String note, List<ItemView> items, List<AnswerView> answers, long version) {
@@ -169,7 +171,9 @@ public class InspectionService {
             if (s != null) access.requireSector(s);
             t.setSectorCode(s);
         }
-        if (in.categoryId() != null) {
+        if (Boolean.TRUE.equals(in.clearCategory())) {
+            t.setCategoryId(null);
+        } else if (in.categoryId() != null) {
             Long n = cs.sql("SELECT count(*) FROM asset_category WHERE id = :id AND deleted_at IS NULL").param("id", in.categoryId()).scalar(Long.class);
             if (n == null || n == 0) throw new ApiError(HttpStatus.NOT_FOUND, "Category not found", "CATEGORY_NOT_FOUND");
             t.setCategoryId(in.categoryId());
@@ -585,11 +589,27 @@ public class InspectionService {
         List<AnswerView> answerViews = !full ? List.of() : rows.values().stream()
                 .map(r -> new AnswerView(r.getItemKey(), r.getValue(), r.getPassed(), r.getNote(), mediaIds(r), r.getAnsweredAt(),
                         r.getAnsweredByMembershipId())).toList();
+        String[] subject = subject(i);
+        String branchName = cs.sql("SELECT name FROM branch WHERE id = :id").param("id", i.getBranchId()).scalar(String.class);
+        String inspector = i.getInspectorMembershipId() == null ? null : access.memberNames(List.of(i.getInspectorMembershipId())).get(i.getInspectorMembershipId());
         return new InspectionView(i.getId(), i.getNumber(), i.getTemplateId(), i.getTemplateName(), i.getKind(), i.getSubjectType(), i.getAssetId(),
-                i.getLocationId(), i.getFeatureId(), i.getBranchId(), i.getSectorCode(), i.getContextType(), i.getContextId(), i.getStatus(),
+                i.getLocationId(), i.getFeatureId(), subject[0], subject[1], i.getBranchId(), branchName, inspector, i.getSectorCode(), i.getContextType(),
+                i.getContextId(), i.getStatus(),
                 i.getResult(), i.getPassed(), i.getFailed(), i.getFaultsRaised(), missing, i.getInspectorMembershipId(), i.getStartedAt(),
                 i.getCompletedAt(), i.getLat(), i.getLng(), i.getNote(), full ? items.stream().map(InspectionService::itemView).toList() : List.of(),
                 answerViews, i.getVersion());
+    }
+
+    /** The code and name of what was inspected (an asset, a location, a map feature). */
+    private String[] subject(Inspection i) {
+        return switch (i.getSubjectType()) {
+            case ASSET -> cs.sql("SELECT code, name FROM asset WHERE id = :id").param("id", i.getAssetId())
+                    .list(r -> new String[]{r.getString(0), r.getString(1)}).stream().findFirst().orElse(new String[2]);
+            case LOCATION -> cs.sql("SELECT code, name FROM location WHERE id = :id").param("id", i.getLocationId())
+                    .list(r -> new String[]{r.getString(0), r.getString(1)}).stream().findFirst().orElse(new String[2]);
+            case FEATURE -> cs.sql("SELECT reference, name FROM map_feature WHERE id = :id").param("id", i.getFeatureId())
+                    .list(r -> new String[]{r.getString(0), r.getString(1)}).stream().findFirst().orElse(new String[2]);
+        };
     }
 
     /** An inspection's photos are seen by those who reach what it inspected. */

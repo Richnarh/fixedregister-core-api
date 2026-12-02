@@ -92,7 +92,7 @@ class DemoSectorBlocks {
             for (Object[] g : groups) {
                 c.run("group", () -> group.put((String) g[0], bio.createGroup(new BiologicalService.GroupIn(null, (String) g[0], (String) g[1],
                         (BioGroup.Kind) g[2], (String) g[3], (String) g[4], branch, null, null, opened, new BigDecimal((String) g[5]),
-                        new BigDecimal((String) g[6]), "School farm", null)).id()));
+                        new BigDecimal((String) g[6]), "School farm", null, null)).id()));
             }
             if (group.size() < 4) return;
             move(c, group.get("FLOCK-A"), BioMovement.Kind.DEATH, "35", today.minusDays(60), null, null, "Heat stress");
@@ -145,7 +145,7 @@ class DemoSectorBlocks {
                 UUID branch = d.branch.get((String) o[2]);
                 if (branch == null) continue;
                 c.run("site", () -> made.add(sites.createSite(new SiteService.SiteIn(null, (String) o[0], (String) o[1], null, branch, null, null,
-                        (String) o[3], (String) o[4], dec((double) o[5]), dec((double) o[6]), null, null, null))));
+                        (String) o[3], (String) o[4], dec((double) o[5]), dec((double) o[6]), null, null, null, null, null, null))));
             }
             if (made.size() < 3) return;
             c.run("placement", () -> sites.place(made.get(0).id(), new SiteService.PlaceIn(List.of(free.get(0).id(), free.get(1).id(), free.get(2).id()),
@@ -230,19 +230,19 @@ class DemoSectorBlocks {
                     List.of(item("clean", "Clean and tidy", "CHECK", true, false, null, null, false),
                             item("furniture", "Furniture", "CHOICE", true, false, List.of("Good", "Worn", "Broken"), List.of("Broken"), false),
                             item("lights", "All lights work", "PASS_FAIL", true, false, null, null, false),
-                            item("room_photo", "Photo of the room", "PHOTO", true, false, null, null, false)), true)).id()));
+                            item("room_photo", "Photo of the room", "PHOTO", true, false, null, null, false)), true, null)).id()));
             c.run("checklist", () -> template.put("hse", inspections.createTemplate(new InspectionService.TemplateIn(null, "Health and safety inspection",
                     "HSE", null, null,
                     List.of(item("extinguisher", "Fire extinguisher in date and charged", "PASS_FAIL", true, true, null, null, true),
                             item("pressure", "Extinguisher pressure (bar)", "NUMBER", true, false, null, null, true),
                             item("exits", "Exits clear", "PASS_FAIL", true, false, null, null, false),
-                            item("remarks", "Remarks", "TEXT", false, false, null, null, false)), true)).id()));
+                            item("remarks", "Remarks", "TEXT", false, false, null, null, false)), true, null)).id()));
             c.run("checklist", () -> template.put("boundary", inspections.createTemplate(new InspectionService.TemplateIn(null, "Boundary walk", "ENCROACHMENT",
                     null, null,
                     List.of(item("pillars", "Boundary pillars in place", "PASS_FAIL", true, true, null, null, false),
                             item("encroachment", "Signs of encroachment", "CHOICE", true, false, List.of("None", "Suspected", "Building started"),
                                     List.of("Building started"), false),
-                            item("notes", "What was seen", "TEXT", false, false, null, null, false)), true)).id()));
+                            item("notes", "What was seen", "TEXT", false, false, null, null, false)), true, null)).id()));
         });
         List<AssetService.AssetView> pool = d.created.subList(0, Math.min(d.created.size(), 12));
         d.as("manager", () -> {

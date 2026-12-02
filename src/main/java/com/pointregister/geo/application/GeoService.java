@@ -288,7 +288,7 @@ public class GeoService {
             Scope s = scope(branchId, null, "l.branch_id", null, false);
             List<Map<String, Object>> rows = points("""
                     SELECT l.id, l.name, l.branch_id, l.gps_lat, l.gps_lng FROM location l
-                    WHERE l.deleted_at IS NULL AND l.gps_lat IS NOT NULL AND\s""" + s.where(), s.params(), box, "l.gps_lat", "l.gps_lng",
+                    WHERE l.deleted_at IS NULL AND l.gps_lat IS NOT NULL AND l.gps_lng IS NOT NULL AND\s""" + s.where(), s.params(), box, "l.gps_lat", "l.gps_lng",
                     r -> props("location", r.get(0), r.getString(1), Map.of("branchId", String.valueOf(r.get(2)))));
             add(out, cut, "locations", rows);
         }

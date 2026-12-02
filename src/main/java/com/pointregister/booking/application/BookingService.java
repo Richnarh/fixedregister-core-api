@@ -107,8 +107,8 @@ public class BookingService {
                            String damageNote, boolean returned) {
     }
 
-    public record BookingView(UUID id, String number, Booking.Status status, UUID branchId, UUID thirdPartyId, String customerName,
-                              String customerPhone, UUID memberId, String purpose, OffsetDateTime startsAt, OffsetDateTime endsAt, long days,
+    public record BookingView(UUID id, String number, Booking.Status status, UUID branchId, UUID thirdPartyId, String thirdPartyName,
+                              String customerName, String customerPhone, UUID memberId, String memberName, String purpose, OffsetDateTime startsAt, OffsetDateTime endsAt, long days,
                               String currency, BigDecimal rentalAmount, BigDecimal deposit, BigDecimal damageCharges, BigDecimal total,
                               List<ItemView> items, List<UUID> inspectionIds, OffsetDateTime confirmedAt, OffsetDateTime checkedOutAt,
                               OffsetDateTime returnedAt, OffsetDateTime cancelledAt, String note, OffsetDateTime createdAt, long version) {
@@ -122,7 +122,7 @@ public class BookingService {
     }
 
     public record Utilisation(UUID assetId, String assetCode, String assetName, long bookings, long bookedHours, BigDecimal percent,
-                              BigDecimal rental) {
+                              BigDecimal rental, String currency) {
     }
 
     // ---- writing
@@ -391,14 +391,15 @@ public class BookingService {
         Map<String, Object> p = new HashMap<>(s.params());
         p.put("from", from);
         p.put("to", to);
-        record Row(UUID asset, String code, String name, OffsetDateTime start, OffsetDateTime end, BigDecimal amount) {
+        record Row(UUID asset, String code, String name, OffsetDateTime start, OffsetDateTime end, BigDecimal amount, String currency) {
         }
         List<Row> rows = cs.sql("""
-                        SELECT a.id, a.code, a.name AS asset_name, b.starts_at, b.ends_at, i.amount
+                        SELECT a.id, a.code, a.name AS asset_name, b.starts_at, b.ends_at, i.amount, b.currency
                         FROM booking b JOIN booking_item i ON i.booking_id = b.id AND i.deleted_at IS NULL JOIN asset a ON a.id = i.asset_id
                         WHERE b.deleted_at IS NULL AND b.status IN ('CONFIRMED', 'CHECKED_OUT', 'RETURNED') AND b.starts_at < :to AND b.ends_at > :from
                           AND\s""" + s.where() + (s.narrowed() ? " AND " + s.narrow() : ""))
-                .params(p).list(r -> new Row((UUID) r.get(0), r.getString(1), r.getString(2), offset(r.get(3)), offset(r.get(4)), (BigDecimal) r.get(5)));
+                .params(p).list(r -> new Row((UUID) r.get(0), r.getString(1), r.getString(2), offset(r.get(3)), offset(r.get(4)), (BigDecimal) r.get(5),
+                        r.getString(6)));
         long period = Duration.between(from, to).getSeconds();
         Map<UUID, long[]> seconds = new LinkedHashMap<>();
         Map<UUID, BigDecimal> rental = new HashMap<>();
@@ -408,11 +409,11 @@ public class BookingService {
             acc[0] += BookingRules.covered(r.start(), r.end(), from, to);
             acc[1]++;
             rental.merge(r.asset(), r.amount(), BigDecimal::add);
-            labels.put(r.asset(), new String[]{r.code(), r.name()});
+            labels.put(r.asset(), new String[]{r.code(), r.name(), r.currency()});
         }
         return seconds.entrySet().stream()
                 .map(e -> new Utilisation(e.getKey(), labels.get(e.getKey())[0], labels.get(e.getKey())[1], e.getValue()[1], e.getValue()[0] / 3600,
-                        BookingRules.percent(e.getValue()[0], period), rental.get(e.getKey())))
+                        BookingRules.percent(e.getValue()[0], period), rental.get(e.getKey()), labels.get(e.getKey())[2]))
                 .sorted(Comparator.comparing(Utilisation::percent).reversed()).toList();
     }
 
@@ -626,8 +627,11 @@ public class BookingService {
                     i.getDamageCharge(), i.getDamageNote(), i.isReturned());
         }).toList();
         List<UUID> inspectionIds = full ? inspections.forContext(CONTEXT, b.getId()).stream().map(InspectionService.InspectionView::id).toList() : List.of();
-        return new BookingView(b.getId(), b.getNumber(), b.getStatus(), b.getBranchId(), b.getThirdPartyId(), b.getCustomerName(), b.getCustomerPhone(),
-                b.getMemberId(), b.getPurpose(), b.getStartsAt(), b.getEndsAt(), BookingRules.days(b.getStartsAt(), b.getEndsAt()), b.getCurrency(),
+        String thirdPartyName = b.getThirdPartyId() == null ? null
+                : cs.sql("SELECT name FROM third_party WHERE id = :id").param("id", b.getThirdPartyId()).scalar(String.class);
+        String memberName = b.getMemberId() == null ? null : access.memberNames(List.of(b.getMemberId())).get(b.getMemberId());
+        return new BookingView(b.getId(), b.getNumber(), b.getStatus(), b.getBranchId(), b.getThirdPartyId(), thirdPartyName, b.getCustomerName(),
+                b.getCustomerPhone(), b.getMemberId(), memberName, b.getPurpose(), b.getStartsAt(), b.getEndsAt(), BookingRules.days(b.getStartsAt(), b.getEndsAt()), b.getCurrency(),
                 b.getRentalAmount(), b.getDeposit(), b.getDamageCharges(), b.getRentalAmount().add(b.getDamageCharges()), views, inspectionIds,
                 b.getConfirmedAt(), b.getCheckedOutAt(), b.getReturnedAt(), b.getCancelledAt(), b.getNote(), b.getCreatedAt(), b.getVersion());
     }

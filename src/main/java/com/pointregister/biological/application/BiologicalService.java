@@ -50,7 +50,7 @@ public class BiologicalService {
     /** A new group; {@code openingQuantity} (and what it is worth, {@code openingValue}) as it stands on {@code startedOn}. */
     public record GroupIn(Long version, String code, String name, BioGroup.Kind kind, String species, String unit, UUID branchId, UUID locationId,
                           String sectorCode, LocalDate startedOn, BigDecimal openingQuantity, BigDecimal openingValue, String note,
-                          BioGroup.Status status) {
+                          BioGroup.Status status, Boolean clearLocation) {
     }
 
     public record GroupView(UUID id, String code, String name, BioGroup.Kind kind, String species, String unit, UUID branchId, UUID locationId,
@@ -211,7 +211,9 @@ public class BiologicalService {
             if (!branch.equals(g.getBranchId()) && in.locationId() == null) g.setLocationId(null);
             g.setBranchId(branch);
         }
-        if (in.locationId() != null) {
+        if (Boolean.TRUE.equals(in.clearLocation())) {
+            g.setLocationId(null);
+        } else if (in.locationId() != null) {
             UUID branch = cs.sql("SELECT branch_id FROM location WHERE id = :id AND deleted_at IS NULL").param("id", in.locationId()).scalar(UUID.class);
             if (branch == null || !branch.equals(g.getBranchId())) throw new ApiError(HttpStatus.NOT_FOUND, "Location not found", "LOCATION_NOT_FOUND");
             g.setLocationId(in.locationId());

@@ -51,6 +51,15 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             "/org-transfers", "/maintenance-plans", "/work-orders", "/fault-requests", "/stores", "/parts", "/part-movements", "/service-contracts", "/organisation/reminder-rules", "/disposals", "/store-counts", "/map/features", "/inspection-templates", "/inspections", "/bookings", "/sites", "/biological-groups",
             "/exports", "/devices");
 
+    /** Creates under a record (a group's movements, counts and valuations; a site's placements and audits). */
+    static final java.util.List<java.util.regex.Pattern> CREATE_PATTERNS = java.util.List.of(
+            java.util.regex.Pattern.compile("^/biological-groups/[0-9a-fA-F-]{36}/(movements|counts|valuations)$"),
+            java.util.regex.Pattern.compile("^/sites/[0-9a-fA-F-]{36}/(placements|audits)$"));
+
+    static boolean creates(String path) {
+        return CREATE_ENDPOINTS.contains(path) || CREATE_PATTERNS.stream().anyMatch(p -> p.matcher(path).matches());
+    }
+
     /** Responses worth replaying: success, and errors the same request always gets again. */
     static boolean replayable(int status) {
         return (status >= 200 && status < 300) || status == 400 || status == 404 || status == 422;
@@ -59,7 +68,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        return !"POST".equalsIgnoreCase(request.getMethod()) || request.getHeader(HEADER) == null || !CREATE_ENDPOINTS.contains(path);
+        return !"POST".equalsIgnoreCase(request.getMethod()) || request.getHeader(HEADER) == null || !creates(path);
     }
 
     @Override
