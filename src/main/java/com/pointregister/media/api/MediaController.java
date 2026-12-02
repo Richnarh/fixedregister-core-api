@@ -41,7 +41,11 @@ public class MediaController {
             + " or @access.can('VENDOR_CONTRACT_MANAGE') or @access.can('TRANSFER_CREATE') or @access.can('TRANSFER_ACCEPT')"
             + " or @access.can('VALUE_ADJUST') or @access.can('DISPOSAL_REQUEST') or @access.can('DISPOSAL_EXECUTE')"
             // Phase 9: inspection photos
-            + " or @access.can('INSPECTION_PERFORM')";
+            + " or @access.can('INSPECTION_PERFORM')"
+            // the Real Estate pack's document vault
+            + " or @access.can('PROPERTY_MANAGE')";
+    /** Who may open a file: the record it is on decides (MediaTargets), so any of the views that show files. */
+    private static final String VIEWER = "@access.can('ASSET_VIEW') or @access.can('PROPERTY_VIEW')";
 
     private final MediaService media;
     private final com.pointregister.identity.application.UsageLimits limits;
@@ -90,14 +94,14 @@ public class MediaController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @PreAuthorize(VIEWER)
     @Operation(summary = "A file's details")
     public ResponseEntity<ApiResponse<MediaView>> get(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success("File retrieved successfully", HttpStatus.OK, media.get(id)));
     }
 
     @GetMapping("/{id}/download-url")
-    @PreAuthorize("@access.can('ASSET_VIEW')")
+    @PreAuthorize(VIEWER)
     @Operation(summary = "A link to read the file, valid for five minutes")
     public ResponseEntity<ApiResponse<Download>> downloadUrl(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success("Download link created", HttpStatus.OK, media.downloadUrl(id)));

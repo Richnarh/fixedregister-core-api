@@ -86,7 +86,8 @@ public class RealEstateService {
     }
 
     public record LeaseIn(Long version, UUID locationId, String tenantName, String tenantPhone, String tenantEmail, LocalDate startsOn,
-                          LocalDate endsOn, BigDecimal rentAmount, ReLease.RentPeriod rentPeriod, String currency, BigDecimal deposit, String notes) {
+                          LocalDate endsOn, BigDecimal rentAmount, ReLease.RentPeriod rentPeriod, String currency, BigDecimal deposit, String notes,
+                          Boolean clearDeposit) {
     }
 
     public record LeaseEnd(Long version, LocalDate endedOn, String note) {
@@ -103,7 +104,7 @@ public class RealEstateService {
     }
 
     public record DocumentIn(Long version, UUID locationId, ReDocument.DocType docType, String title, String reference, LocalDate issuedOn,
-                             LocalDate expiresOn, UUID mediaId, String notes) {
+                             LocalDate expiresOn, UUID mediaId, String notes, Boolean clearIssuedOn, Boolean clearExpiresOn) {
     }
 
     public record DocumentView(UUID id, UUID locationId, String locationName, ReDocument.DocType docType, String title, String reference,
@@ -309,7 +310,9 @@ public class RealEstateService {
         }
         if (in.rentPeriod() != null) l.setRentPeriod(in.rentPeriod());
         if (in.currency() != null) l.setCurrency(RealEstateRules.currency(in.currency()));
-        if (in.deposit() != null) {
+        if (Boolean.TRUE.equals(in.clearDeposit())) {
+            l.setDeposit(null);
+        } else if (in.deposit() != null) {
             if (in.deposit().signum() < 0) throw new ApiError(HttpStatus.BAD_REQUEST, "Not below zero.", "AMOUNT_INVALID");
             l.setDeposit(in.deposit().setScale(2, RoundingMode.HALF_UP));
         }
@@ -374,8 +377,12 @@ public class RealEstateService {
     private void applyDocument(ReDocument d, DocumentIn in, boolean create) {
         if (create || in.title() != null) d.setTitle(RealEstateRules.required(in.title(), 200, "TITLE_REQUIRED", "Give the document a title."));
         if (in.reference() != null) d.setReference(RealEstateRules.text(in.reference(), 100, "TEXT_TOO_LONG"));
-        if (in.issuedOn() != null) d.setIssuedOn(in.issuedOn());
-        if (in.expiresOn() != null) {
+        if (Boolean.TRUE.equals(in.clearIssuedOn())) d.setIssuedOn(null);
+        else if (in.issuedOn() != null) d.setIssuedOn(in.issuedOn());
+        if (Boolean.TRUE.equals(in.clearExpiresOn())) {
+            d.setExpiresOn(null);
+            d.setAlertedFor(null);
+        } else if (in.expiresOn() != null) {
             if (!in.expiresOn().equals(d.getExpiresOn())) d.setAlertedFor(null);
             d.setExpiresOn(in.expiresOn());
         }

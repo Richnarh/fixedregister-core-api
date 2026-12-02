@@ -76,6 +76,10 @@ class RealEstateFlowTest extends FlowTestSupport {
         lease = l.path("id").asString();
         assertThat(l.path("state").asString()).isEqualTo("ENDING");
         assertThat(l.path("monthlyRent").decimalValue()).isEqualByComparingTo("3000");
+        // a deposit entered by mistake can be removed
+        JsonNode cleared = ok(api.patch("/real-estate/leases/" + lease, owner.token(), map("version", l.path("version").asLong(),
+                "clearDeposit", true))).data();
+        assertThat(cleared.path("deposit").asString("")).isEmpty();
         assertThat(api.post("/real-estate/leases", owner.token(), map("locationId", unitA1, "tenantName", "Someone else",
                 "startsOn", LocalDate.now().toString(), "endsOn", LocalDate.now().plusYears(1).toString(), "rentAmount", 1)).error()).isEqualTo("UNIT_LET");
         assertThat(api.post("/real-estate/leases", owner.token(), map("locationId", unitA2, "tenantName", "Backwards",
@@ -121,6 +125,12 @@ class RealEstateFlowTest extends FlowTestSupport {
                 "title", "Fire certificate 2026", "reference", "GNFS/CC/2026/14", "issuedOn", LocalDate.now().minusMonths(11).toString(),
                 "expiresOn", LocalDate.now().plusDays(10).toString(), "mediaId", file))).data();
         assertThat(d.path("expiry").asString()).isEqualTo("EXPIRING");
+        String docId = d.path("id").asString();
+        JsonNode noExpiry = ok(api.patch("/real-estate/documents/" + docId, owner.token(), map("version", d.path("version").asLong(),
+                "clearExpiresOn", true))).data();
+        assertThat(noExpiry.path("expiry").asString()).isEqualTo("NONE");
+        ok(api.patch("/real-estate/documents/" + docId, owner.token(), map("version", noExpiry.path("version").asLong(),
+                "expiresOn", LocalDate.now().plusDays(10).toString())));
         assertThat(ok(api.get("/real-estate/documents?locationId=" + site, owner.token())).data().size()).isEqualTo(1);
         assertThat(ok(api.get("/real-estate/documents?expiringWithin=30", owner.token())).data().size()).isEqualTo(1);
         assertThat(ok(api.get("/real-estate/documents?docType=TITLE_DEED", owner.token())).data().size()).isZero();

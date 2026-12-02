@@ -213,7 +213,7 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
 One pilot organisation per sector pack, on the pack's pilot list (put there through the platform console's
 connection, as the platform team would), with the pack enabled: its categories, fields (expiry dates tracked),
 evidence rules, maintenance plans (paused until set going), code pattern and features. Each has three branches with
-rooms, ten members and 40 assets (`DEMO_PACK_PILOT_ASSETS` through `pointregister.demo.pack-pilot-assets`) with their
+rooms, ten members and 120 assets (`DEMO_PACK_PILOT_ASSETS` through `pointregister.demo.pack-pilot-assets`) with their
 activity. Sign in as `owner@<sector>.pilot.test`, for example `owner@fleet.pilot.test`, `owner@real-estate.pilot.test`,
 `owner@public-sector.pilot.test` or `owner@rental-events.pilot.test`, with the demo password. Needs the platform
 connection (`platform.datasource.*`, set in the local profile); without it the pilots are left out.
@@ -223,11 +223,17 @@ expired, one expiring within two weeks), two months of trips and fuel on up to t
 (so consumption, cost per km and the plans by kilometres have something to show), a trip under way, and three
 accidents with their damage reports (one with an injury, one with a third party).
 
-The Real Estate pilot (`owner@real-estate.pilot.test`) has two properties (Cantonments Court, Airport Residential
-Towers), each with two blocks, two floors and three units a floor; leases on three units in four (one overdue, a few
-ending within two months), tenant links on four of them with a tenant's fault in the fault inbox, building services
+The Real Estate pilot (`owner@real-estate.pilot.test`) has four properties (Cantonments Court, Airport Residential
+Towers, East Legon Gardens, Labone Mews), each with two blocks, two floors and three units a floor; leases on three units in four (one overdue, a few
+ending within two months), tenant links on ten of them with four tenants' faults in the fault inbox, building services
 placed in the blocks, and the document vault (title deeds, site plans, permits, valuations, insurance, and fire
 certificates about to expire).
+
+The Healthcare pilot (`owner@healthcare.pilot.test`) has its devices in departments (Outpatients to Wards) with
+calibration due dates (some overdue, some this month); three biomedical vendors, two under contract with response and
+completion targets; two months of breakdowns repaired by them (two per device, up to 200; some past their target, four devices still
+down); and a calibration with its certificate for every other device (up to 80) with their certificates. Uptime by department, the calibration schedule and vendor service levels all
+have data.
 
 ### Load-test organisations
 

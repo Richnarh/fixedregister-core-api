@@ -33,7 +33,7 @@ pointregister:
     # more assets in Ridgeview, and the load-test organisations (0 for none); each is built once
     ridgeview-extra-assets: ${DEMO_RIDGEVIEW_EXTRA_ASSETS:400}
     # one pilot organisation per Phase 9 sector pack, with this many assets
-    pack-pilot-assets: ${DEMO_PACK_PILOT_ASSETS:40}
+    pack-pilot-assets: ${DEMO_PACK_PILOT_ASSETS:120}
     load:
       organisations: ${DEMO_LOAD_ORGS:3}
       branches: ${DEMO_LOAD_BRANCHES:30}

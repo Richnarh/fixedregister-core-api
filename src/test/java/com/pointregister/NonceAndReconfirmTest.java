@@ -47,8 +47,8 @@ class NonceAndReconfirmTest {
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
         registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
-        registry.add("spring.flyway.user", () -> "postgres");
-        registry.add("spring.flyway.password", () -> "postgres");
+        registry.add("spring.flyway.user", () -> TestDatabases.OWNER_USER);
+        registry.add("spring.flyway.password", () -> TestDatabases.OWNER_PASSWORD);
         registry.add("auth.refresh-cookie.secure", () -> "false");
         registry.add("auth.oauth.require-nonce", () -> "true");
         registry.add("auth.oauth.google.client-ids", () -> GOOGLE_CLIENT);

@@ -111,7 +111,7 @@ public class MaintenanceInsights {
     }
 
     /** The asset's schedule: its category's operating hours, else the nearest parent's, else 24/7. */
-    UptimeRules.Schedule scheduleOf(UUID categoryId) {
+    public UptimeRules.Schedule scheduleOf(UUID categoryId) {
         String json = cs.sql("""
                         SELECT h.weekly_schedule::text FROM asset_category me JOIN asset_category c ON me.path <@ c.path
                         JOIN operating_hours h ON h.category_id = c.id AND h.deleted_at IS NULL

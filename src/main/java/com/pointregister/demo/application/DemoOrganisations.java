@@ -184,6 +184,34 @@ class DemoOrganisations {
         }));
     }
 
+    /**
+     * Demo only: gives a work order a history on the day the demo is built (the services always stamp now). Its opening
+     * (created, assigned, started, the SLA due times) and its downtime's start move {@code openedHoursAgo} into the past;
+     * its completion and the downtime's end {@code finishedHoursAgo} (null: still running). The resolution result is
+     * worked out again from the new times.
+     */
+    void backdateWork(DemoContext d, UUID workOrder, int openedHoursAgo, Integer finishedHoursAgo) {
+        system(() -> {
+            TenantSession.bind(cs.getEm(), d.org, null);
+            int done = finishedHoursAgo == null ? 0 : finishedHoursAgo;
+            cs.sql("""
+                            UPDATE work_order SET created_at = created_at - make_interval(hours => :o), assigned_at = assigned_at - make_interval(hours => :o),
+                                response_due_at = response_due_at - make_interval(hours => :o), completion_due_at = completion_due_at - make_interval(hours => :o),
+                                started_at = started_at - make_interval(hours => :o), completed_at = completed_at - make_interval(hours => :f),
+                                closed_at = closed_at - make_interval(hours => :f),
+                                sla_resolution_met = CASE WHEN completed_at IS NULL THEN sla_resolution_met
+                                    ELSE completed_at - make_interval(hours => :f) <= completion_due_at - make_interval(hours => :o) END
+                            WHERE organisation_id = :org AND id = :id""")
+                    .param("o", openedHoursAgo).param("f", done).param("org", d.org).param("id", workOrder).update();
+            return cs.sql("""
+                            UPDATE downtime SET started_at = started_at - make_interval(hours => :o), ended_at = ended_at - make_interval(hours => :f),
+                                hours = CASE WHEN ended_at IS NULL THEN NULL
+                                    ELSE round(CAST(EXTRACT(EPOCH FROM ((ended_at - make_interval(hours => :f)) - (started_at - make_interval(hours => :o)))) / 3600 AS numeric), 2) END
+                            WHERE organisation_id = :org AND work_order_id = :id""")
+                    .param("o", openedHoursAgo).param("f", done).param("org", d.org).param("id", workOrder).update();
+        });
+    }
+
     private static <T> List<T> rows(List<T> list) {
         return list;
     }

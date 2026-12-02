@@ -46,6 +46,9 @@ If one of these classes is missing something you need, improve the class. Don't 
 - Flows with no token (sign-up, sign-in, refresh) bind the organisation themselves with `TenantSession.bind`.
   `SystemContext.run` is for the rare signed-in flow that crosses organisations (switch organisation).
 - Another organisation's id always answers 404, never 403.
+- A SECURITY DEFINER lookup (a public token, a nightly job's organisations) runs as `asset_owner`, which is not
+  BYPASSRLS, and FORCE RLS applies to it: each table it reads needs the owner's read-only `definer_lookup` policy
+  (V69; add new tables in a new migration). Tests migrate as a non-superuser `asset_owner`, as production does.
 - `RowLevelSecurityTest` and `ApiFlowTest` are release blockers.
 
 ## Sign-in (do not bypass)

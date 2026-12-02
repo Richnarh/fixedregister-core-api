@@ -45,15 +45,17 @@ class DemoSectorPacks {
     private final com.pointregister.realestate.application.RealEstateService estate;
     private final com.pointregister.location.application.LocationService locations;
     private final com.pointregister.asset.application.ConditionService condition;
+    private final DemoHealthcare healthcare;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
-                    @Value("${pointregister.demo.pack-pilot-assets:40}") int assets) {
+                    DemoHealthcare healthcare, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
+        this.healthcare = healthcare;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -75,6 +77,7 @@ class DemoSectorPacks {
         }
         DemoSeeder.part("the Fleet pilot's drivers, fuel, trips and accidents", this::fleet);
         DemoSeeder.part("the Real Estate pilot's properties, leases and documents", this::realEstate);
+        DemoSeeder.part("the Healthcare pilot's departments, repairs, calibrations and vendors", () -> healthcare.build(PILOTS[2][1]));
     }
 
     /**
@@ -95,7 +98,8 @@ class DemoSectorPacks {
         java.util.List<UUID> blocks = new java.util.ArrayList<>();
         java.util.List<UUID> sites = new java.util.ArrayList<>();
         d.as("owner", () -> {
-            String[][] properties = {{"Cantonments Court", "CNT"}, {"Airport Residential Towers", "ART"}};
+            String[][] properties = {{"Cantonments Court", "CNT"}, {"Airport Residential Towers", "ART"}, {"East Legon Gardens", "ELG"},
+                    {"Labone Mews", "LBM"}};
             for (String[] prop : properties) {
                 UUID site = place(head, null, com.pointregister.location.domain.Location.Type.SITE, prop[0], prop[1]);
                 sites.add(site);
@@ -130,7 +134,7 @@ class DemoSectorPacks {
                             java.math.BigDecimal.valueOf(k % 3 == 0 ? 9000 : 3000 + 250L * (k % 6)),
                             k % 3 == 0 ? com.pointregister.realestate.domain.ReLease.RentPeriod.QUARTERLY
                                     : com.pointregister.realestate.domain.ReLease.RentPeriod.MONTHLY,
-                            "GHS", java.math.BigDecimal.valueOf(6000), null)).id());
+                            "GHS", java.math.BigDecimal.valueOf(6000), null, null)).id());
                     letUnits.add(units.get(k));
                 });
             }
@@ -142,16 +146,17 @@ class DemoSectorPacks {
                 c.run("move", () -> condition.move(a.id(), new com.pointregister.asset.application.ConditionService.Move(d.version(a.id()), to,
                         "Placed in the property")));
             }
-            for (int i = 0; i < Math.min(4, leases.size()); i++) {
+            for (int i = 0; i < Math.min(10, leases.size()); i++) {
                 UUID lease = leases.get(i);
                 int k = i;
                 c.run("tenant link", () -> {
                     var link = estate.tenantLink(lease);
-                    if (k == 0) {
+                    if (k < 4) {
                         var page = estate.tenantPage(link.token());
                         if (!page.assets().isEmpty()) {
                             estate.tenantFault(link.token(), new com.pointregister.realestate.application.RealEstateService.TenantFault(
-                                    page.assets().getFirst().id(), "The air conditioner drips water onto the floor", true, page.tenantName(),
+                                    page.assets().get(k % page.assets().size()).id(), new String[]{"The air conditioner drips water onto the floor",
+                                    "The water heater does not heat", "The door lock is stiff", "The ceiling fan makes a grinding noise"}[k], true, page.tenantName(),
                                     "+233244550000"), "demo-data");
                         }
                     }
@@ -168,7 +173,7 @@ class DemoSectorPacks {
                             : "INSURANCE".equals(doc[0]) ? today.plusMonths(5) : null;
                     c.run("document", () -> estate.fileDocument(new com.pointregister.realestate.application.RealEstateService.DocumentIn(null, site,
                             com.pointregister.realestate.domain.ReDocument.DocType.valueOf(doc[0]), doc[1], doc[2] + "-" + (n + 1),
-                            expires == null ? null : expires.minusYears(1), expires, d.document(doc[1]), null)));
+                            expires == null ? null : expires.minusYears(1), expires, d.document(doc[1]), null, null, null)));
                 }
             }
         });

@@ -83,7 +83,7 @@ public class RealEstateController {
 
     @PatchMapping("/real-estate/leases/{id}")
     @PreAuthorize("@access.can('PROPERTY_MANAGE')")
-    @Operation(summary = "Change a lease {version, ...}: a renewal is a new endsOn (reminded about afresh)")
+    @Operation(summary = "Change a lease {version, ...; clearDeposit}: a renewal is a new endsOn (reminded about afresh)")
     public ResponseEntity<ApiResponse<RealEstateService.LeaseView>> updateLease(@PathVariable UUID id, @RequestBody RealEstateService.LeaseIn request) {
         return ResponseEntity.ok(ApiResponse.success("Lease saved", HttpStatus.OK, estate.updateLease(id, request)));
     }
@@ -140,7 +140,7 @@ public class RealEstateController {
 
     @PatchMapping("/real-estate/documents/{id}")
     @PreAuthorize("@access.can('PROPERTY_MANAGE')")
-    @Operation(summary = "Change a document's details {version, title, reference, issuedOn, expiresOn, docType, notes}")
+    @Operation(summary = "Change a document's details {version, title, reference, issuedOn, expiresOn, docType, notes; clearIssuedOn, clearExpiresOn}")
     public ResponseEntity<ApiResponse<RealEstateService.DocumentView>> updateDocument(@PathVariable UUID id,
                                                                                      @RequestBody RealEstateService.DocumentIn request) {
         return ResponseEntity.ok(ApiResponse.success("Document saved", HttpStatus.OK, estate.updateDocument(id, request)));
