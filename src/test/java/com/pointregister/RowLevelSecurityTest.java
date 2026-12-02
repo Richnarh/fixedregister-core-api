@@ -32,7 +32,7 @@ class RowLevelSecurityTest {
             "part_stock", "part_movement", "work_order_cost", "work_order_step", "downtime", "operating_hours",
             "finance_settings", "book", "category_finance", "tax_pool", "asset_book", "period", "depreciation_run", "depreciation_line",
             "value_adjustment", "tax_pool_year", "disposal", "disposal_item", "gl_mapping", "journal_export", "journal_line",
-            "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule", "store_count", "store_count_line",
+            "notification_settings", "notification", "delivery", "notification_preference", "sms_consent", "tracked_date", "reminder_rule", "store_count", "store_count_line", "asset_position", "map_feature", "inspection_template", "inspection", "inspection_answer", "booking", "booking_item", "customer_site", "site_placement", "site_audit", "site_audit_line", "bio_group", "bio_movement", "bio_count", "bio_valuation",
             "opening_balance_job");
 
     /** Transfers between organisations: no organisation_id; each side sees its own (V41, V44), a third sees nothing. */

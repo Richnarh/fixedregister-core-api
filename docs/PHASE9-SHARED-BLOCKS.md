@@ -1,0 +1,185 @@
+# Phase 9: the shared building blocks (status)
+
+My share of Phase 9 is the five shared building blocks. The template foundation and the 16 sector packs are the core
+session's. Each block is generic: a sector pack switches it on through its sector features once `SectorFeatures`
+lands, and until then every block is on. My migrations are V61–V70.
+
+| Block | Module | Migration | Status |
+|---|---|---|---|
+| Map view | `geo` | V61 | Built |
+| Inspection checklists | `inspection` | V62 | Built |
+| Booking and rental calendar | `booking` | V63 | Built |
+| Assets at third-party sites | `site` | V64 | Built |
+| Biological asset counts | `biological` | V65 | Built (journal through a listener) |
+
+## Map view
+
+- **Points:** branches and locations already carry a point (`gps_lat`, `gps_lng`). Assets get their last known
+  position in `asset_position`: set by hand (MANUAL), from a scan with the phone's position (SCAN, through
+  `GeoService.seen`), or by import (IMPORT).
+- **Features:** `map_feature` holds drawn features (PARCEL, SITE, TOWER, OUTLET, ZONE, OTHER):
+  - The geometry is a GeoJSON Point, or a Polygon whose holes are subtracted from its area. Rings are closed when they
+    are not.
+  - Each feature has a bounding box, a centre of area and an area in m² (on a local flat projection, accurate to well
+    under 1% at parcel scale).
+  - Each feature belongs to a branch, and optionally to a sector, an asset (the land or tower on the register) and a
+    location.
+- **Reach and filters:** everything follows reach and the switchers. Features with no sector are visible to every
+  sector.
+
+| Method | Path | Permission | What |
+|---|---|---|---|
+| GET | /map | ASSET_VIEW | A GeoJSON FeatureCollection (`?bbox=minLng,minLat,maxLng,maxLat&layers=branches,locations,assets,features&branchId=&sector=`). Every feature's properties say its `layer`, `id` and `name`; assets also carry code, status, category and branch, features their kind, reference and area. Each layer is capped at 5,000, and `truncated` names the layers that were cut. |
+| GET, PUT, DELETE | /assets/{id}/position | ASSET_VIEW / ASSET_EDIT | The asset's position {lat, lng, accuracyM?}. GET answers null when the asset has none. |
+| GET | /map/features | ASSET_VIEW | `?bbox=&kind=&branchId=&sector=`, by name. |
+| GET, PATCH, DELETE | /map/features/{id} | ASSET_VIEW / MAP_MANAGE | One feature. PATCH takes the version read, and `clearAsset` / `clearLocation` to unlink. |
+| POST | /map/features | MAP_MANAGE | {kind, name, branchId, geometry, reference?, sectorCode?, assetId?, locationId?, note?} (Idempotency-Key). |
+
+Errors:
+- 400: `POSITION_INVALID`, `GEOMETRY_INVALID`, `BBOX_INVALID`, `LAYER_INVALID`.
+- 404: `FEATURE_NOT_FOUND`.
+
+MAP_MANAGE goes to Owner, Admin and Asset Manager.
+
+## Inspection checklists
+
+- **Checklists** (`inspection_template`) have a kind and a list of items:
+  - The kind is a code: ROOM, HSE, ENCROACHMENT, OUTLET_AUDIT, CHECK_OUT, RETURN, GENERAL ...
+  - Each item has a key, a label, a type, `required`, `photoRequired` and `raiseFault`.
+  - Types: CHECK (ticked passes), PASS_FAIL (PASS, FAIL or NA), NUMBER (fails outside `min`..`max`), CHOICE (one of
+    `options`; fails when in `failValues`), TEXT and PHOTO.
+  - A checklist can be limited to a sector and point at a category.
+- **Inspections:**
+  - An inspection is of one asset, location or map feature in reach.
+  - It copies its checklist's items when it begins, so later changes to the checklist don't touch it.
+  - Answers can be sent again as often as needed. The latest value stands; photos are added to those already there,
+    up to 10 an item.
+  - Completing needs every required item and every photo asked for. Otherwise: 400 `ANSWERS_MISSING`, data.keys.
+  - It ends PASS, or FAIL when any item failed.
+  - A failed `raiseFault` item reports a fault on the asset inspected, if the asset is still on the register and in
+    the completer's reach.
+- **Use by other blocks:** they start inspections with a `contextType` and `contextId` (BOOKING, a site audit) and
+  read them back by context.
+- **Photos** are media of target `inspection`. Uploading needs INSPECTION_PERFORM.
+
+| Method | Path | Permission | What |
+|---|---|---|---|
+| GET | /inspection-templates, /inspection-templates/{id} | ASSET_VIEW | Checklists (`?kind=&active=`). |
+| POST, PATCH | /inspection-templates[/{id}] | INSPECTION_MANAGE | A checklist {name, kind, sectorCode?, categoryId?, items}; PATCH with its version. |
+| GET | /inspections | ASSET_VIEW | `?status=&result=&kind=&templateId=&assetId=&contextType=&contextId=&branchId=&sector=&from=&to=`, newest first. |
+| GET | /inspections/{id} | ASSET_VIEW | Items, answers with photos, what is still `missing`, the result. |
+| POST | /inspections | INSPECTION_PERFORM | Begin {templateId, assetId \| locationId \| featureId, contextType?, contextId?}. |
+| PUT | /inspections/{id}/answers | INSPECTION_PERFORM | {answers: [{key, value?, note?, mediaIds?}]}. |
+| POST | /inspections/{id}/complete, /cancel | INSPECTION_PERFORM | {version, note?, lat?, lng?} / {note?}. |
+
+INSPECTION_PERFORM goes to Owner, Admin, Asset Manager, Field Officer and Technician. INSPECTION_MANAGE goes to Owner,
+Admin and Asset Manager.
+
+## Booking and rental calendar
+
+- **Who it's for:** a booking reserves assets for a third party, a customer by name (and phone), or a member, from
+  `startsAt` to `endsAt`.
+- **Charges:** each asset has a rate per day. Every started 24 hours counts as a day, so the rental is rate × days.
+  The deposit and damage charges are kept apart; the total is rental plus damage.
+- **Statuses:**
+  - REQUESTED.
+  - CONFIRMED: the assets are promised. No other confirmed or checked-out booking may overlap; otherwise 409
+    `BOOKING_CONFLICT` with data.conflicts. The asset rows are locked while this is checked.
+  - CHECKED_OUT: the assets go with the customer. They must be free of custody and of other holds, and while out
+    they are held against moves, custody, counts and exits.
+  - RETURNED: assets come back (all of them, or some at a time) with any damage charge.
+  - CANCELLED: only before check-out.
+- **Inspections:** check-out and return can each start an inspection of every asset (context BOOKING) from a
+  checklist.
+- **Calendar, availability and utilisation** read the same rows, within reach and the switchers.
+
+| Method | Path | Permission | What |
+|---|---|---|---|
+| GET | /bookings, /bookings/{id} | ASSET_VIEW | `?status=&assetId=&from=&to=&branchId=&sector=`; one booking with its items, amounts and inspections. |
+| GET | /bookings/calendar | ASSET_VIEW | Every booked asset in `?from=&to=` (ISO date-times), with `?assetId=&branchId=&sector=`. |
+| GET | /bookings/availability | ASSET_VIEW | `?assetIds=&from=&to=&excludeBookingId=`: free, or the bookings in the way. |
+| GET | /bookings/utilisation | ASSET_VIEW | Per booked asset: bookings, hours, % of the period, rental. |
+| POST | /bookings | BOOKING_MANAGE | {thirdPartyId? \| customerName (+ customerPhone) \| memberId, startsAt, endsAt, items: [{assetId, ratePerDay?}], branchId?, purpose?, deposit?, currency?, note?, confirm?}. |
+| PATCH | /bookings/{id} | BOOKING_MANAGE | Before check-out, {version, ...}. |
+| POST | /bookings/{id}/confirm, /check-out, /return, /cancel | BOOKING_MANAGE | {version} / {version, inspectionTemplateId?} / {version, items?: [{assetId, damageCharge?, damageNote?}], inspectionTemplateId?, note?} / {note?}. |
+
+BOOKING_MANAGE goes to Owner, Admin, Asset Manager and Field Officer.
+
+## Assets at third-party sites
+
+- **Sites:** a site (`customer_site`) is a customer outlet, a customer site or customer premises.
+  - It has a unique code and a name, and is served by a branch.
+  - Optionally it has a customer (a third party), a sector, an address and contact, a point, and a map feature.
+  - Closing a site needs nothing placed there (409 `SITE_HAS_ASSETS`).
+- **Placing assets** at an active site:
+  - Each asset must be in use or in store, held by nobody, and free of other holds (a movement, count, booking,
+    disposal, another site).
+  - At a site of a sector, the asset must be of that sector (409 `SECTOR_MISMATCH`).
+  - It becomes WITH_THIRD_PARTY (event SENT_TO_THIRD_PARTY).
+  - The placement (`site_placement`: agreement reference, deposit) holds it against moves, custody, counts and exits.
+    An asset is at one site at a time. Views show only the placed assets the viewer reaches.
+- **Recovery:**
+  - It can be requested first, with a reason and a due date, or closed straight away.
+  - Then RECOVERED: back to a branch in reach (the site's by default) and a location there, in store (event
+    RETURNED_FROM_THIRD_PARTY).
+  - Or LOST: the asset is MISSING (event STATUS_CHANGED).
+- **Field audits** (`site_audit`):
+  - Record which of the site's placed assets were found. Those not listed count as not found.
+  - Each placement keeps its last audit and whether the asset was found.
+  - With a checklist, each found asset is inspected (context SITE_AUDIT).
+  - `GET /site-placements?notAuditedDays=90` lists what has gone unaudited.
+
+| Method | Path | Permission | What |
+|---|---|---|---|
+| GET | /sites, /sites/{id} | ASSET_VIEW | `?q=&status=&branchId=&sector=`; a site with its open placements, the number placed and its last audit. |
+| POST, PATCH | /sites[/{id}] | SITE_MANAGE | {code, name, branchId, thirdPartyId?, sectorCode?, address?, contactName?, contactPhone?, lat?, lng?, featureId?, note?}; PATCH with its version, `status` CLOSED. |
+| POST | /sites/{id}/placements | SITE_MANAGE | {assetIds, agreementRef?, deposit?}. |
+| GET, POST | /sites/{id}/audits | ASSET_VIEW / SITE_AUDIT | {lines: [{assetId, found?, note?}], lat?, lng?, note?, inspectionTemplateId?}. |
+| GET | /site-placements | ASSET_VIEW | `?status=&siteId=&notAuditedDays=&branchId=&sector=`. |
+| POST | /site-placements/{id}/recovery-request, /recover | SITE_MANAGE | {reason, dueDate?} / {outcome RECOVERED \| LOST, branchId?, locationId?, note?}. |
+
+SITE_MANAGE goes to Owner, Admin and Asset Manager. SITE_AUDIT goes to them and to Field Officers.
+
+## Biological assets (IAS 41)
+
+- **Groups:** a group (`bio_group`) is a flock, a herd, a pond, or a block of crops or trees.
+  - It is counted in a unit (head, bird, kg, tree) and kept by a branch, optionally at a location and in a sector.
+  - It opens with a quantity and, optionally, its value on the day it starts.
+  - Closing a group needs a quantity of 0.
+- **Movements** (`bio_movement`): BIRTH, PURCHASE, DEATH, SALE, CULL, HARVEST and TRANSFER_OUT are recorded by people.
+  - Purchases, sales, culls and harvests carry a unit price or an amount.
+  - A transfer to another group of the same unit makes its TRANSFER_IN, at the source's last value per unit.
+  - Taking more than the group holds is refused (409 `QUANTITY_INSUFFICIENT`).
+  - Each movement keeps the quantity after it.
+- **Counts** (`bio_count`) compare what was counted with the quantity held. A difference becomes a COUNT_ADJUST
+  movement.
+- **Valuations** (`bio_valuation`) give the price per unit and the costs to sell (%), on a date no earlier than the
+  last one.
+  - The fair value less costs to sell is quantity × price × (1 − costs %).
+  - The gain or loss is the change in value since the last valuation, less what came in at a price (purchases,
+    transfers in), plus what left at a value (sales, culls, harvests, transfers out). So births and deaths are part of
+    the gain or loss, as IAS 41 has it.
+- **The books:** each valuation is handed to every `BiologicalValueListener` in the same transaction. **Nothing
+  journals it yet:** the finance session is to implement the listener (biological assets and fair-value gain or loss
+  roles, and their mapping).
+- **Summary:** `GET /biological-groups/summary` reconciles each group's quantity over a period:
+  - opening, then what each kind of movement did, then closing;
+  - with the value at the start and the end, and the gain or loss of the valuations in the period.
+
+| Method | Path | Permission | What |
+|---|---|---|---|
+| GET | /biological-groups, /biological-groups/{id} | ASSET_VIEW | `?kind=&status=&branchId=&sector=`. |
+| GET | /biological-groups/summary | ASSET_VIEW | `?from=&to=&branchId=&sector=` (the year so far by default). |
+| POST, PATCH | /biological-groups[/{id}] | BIOLOGICAL_MANAGE | {code, name, kind, branchId, unit?, species?, locationId?, sectorCode?, startedOn?, openingQuantity?, openingValue?, note?}; PATCH with its version, `status` CLOSED. |
+| GET, POST | /biological-groups/{id}/movements | ASSET_VIEW / BIOLOGICAL_MANAGE | {kind, quantity, movedOn?, unitPrice?, amount?, counterparty?, reason?, toGroupId?}. |
+| GET, POST | /biological-groups/{id}/counts | ASSET_VIEW / BIOLOGICAL_MANAGE | {counted, countedOn?, note?}. |
+| GET, POST | /biological-groups/{id}/valuations | ASSET_VIEW / BIOLOGICAL_VALUE | {pricePerUnit, costToSellPercent?, valuedOn?, source?, note?}. |
+
+BIOLOGICAL_MANAGE goes to Owner, Admin, Asset Manager and Field Officer. BIOLOGICAL_VALUE goes to Owner, Admin and
+Finance.
+
+## Not built yet
+
+- The `SectorFeatures` gate on each block: they are all on until the core session's service lands.
+- Journalling biological valuations: the finance side implements `BiologicalValueListener`.
+- Mobile sync actions for these blocks (positions from scans, inspections and audits offline).

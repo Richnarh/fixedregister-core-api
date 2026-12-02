@@ -155,6 +155,22 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   their cost, one fallen back to email and one failed. The log's rows are records only: their addresses are made up
   and nothing is sent for them. The approvals waiting on the disposals, the maintenance notices and the overdue
   check-outs above also show in the bell.
+- **Map (Phase 9):** 150 assets placed around their branch's town (Accra, Tema, Kumasi, Takoradi), two land parcels
+  (Kumasi campus land, a Takoradi plot) with their areas, the Tema vehicle yard, the Tema radio mast and the head
+  office site.
+- **Inspections (Phase 9):** a room check, a health-and-safety inspection and a boundary walk; room checks of a
+  dozen assets (one in four failing on broken furniture), a failed safety inspection that reported a fault (an
+  extinguisher out of date), and a boundary walk of the Kumasi parcel under way.
+- **Bookings (Phase 9):** a wedding rental returned last week with a GHS 150 damage charge, a funeral rental out
+  now, a youth camp confirmed for next week (with a second request for the same days left unconfirmed), and a
+  cancelled booking.
+- **Customer sites (Phase 9):** three outlets (Adum Cold Store and Kejetia Mini Mart in Kumasi, Osu Corner Shop in
+  Accra) with assets placed under agreements; a quarterly audit of the Adum store with one asset not found; a
+  recovery asked for at Kejetia (the outlet closing); and one asset collected back from Osu.
+- **Biological assets (Phase 9):** the school farm at the Kumasi annex: two laying flocks, a goat herd and a
+  tilapia pond opened three months ago with their values; deaths, sales of spent hens, a purchase of pullets, a
+  transfer between the flocks, kidding, a partial fish harvest, a flock count that found fewer birds, and this
+  month's valuations at market prices less costs to sell.
 - **Transfers between organisations:** both organisations verified and in the directory. Harbourline
   (`owner@harbourline.test`, `admin@`, `manager@`, `finance@`, `port.officer@`; the same password) has two port
   offices and 100 assets. Ridgeview sold it two items (completed: scanned out and in), handed over two more (in

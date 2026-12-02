@@ -222,7 +222,7 @@ public class DisposalService {
         List<AssetLedger.AssetRef> assets = checkAssets(ids, d.getId());
         // the rows locked in a stable order: an exit, movement or another disposal on them waits, then sees this hold
         for (UUID a : ids.stream().sorted().toList()) {
-            AssetLedger.AssetRef ref = ledger.lock(a, ledger.find(a).version());
+            AssetLedger.AssetRef ref = ledger.lockCurrent(a);
             if (ref.custodianMembershipId() != null) {
                 throw new ApiError(HttpStatus.CONFLICT, (ref.code() == null ? ref.name() : ref.code()) + " is held by someone: take it back first.",
                         "ASSET_IN_CUSTODY");
@@ -368,7 +368,7 @@ public class DisposalService {
         // the rows locked in a stable order, then nothing may hold them but this disposal
         List<UUID> ordered = ids.stream().sorted().toList();
         for (UUID a : ordered) {
-            AssetLedger.AssetRef ref = ledger.lock(a, ledger.find(a).version());
+            AssetLedger.AssetRef ref = ledger.lockCurrent(a);
             if (ref.custodianMembershipId() != null) {
                 throw new ApiError(HttpStatus.CONFLICT, (ref.code() == null ? ref.name() : ref.code()) + " is held by someone: take it back first.",
                         "ASSET_IN_CUSTODY");

@@ -108,12 +108,22 @@ public class AssetLedger {
      * (holds, custody, status) cannot be raced by a second request on the same asset.
      */
     public AssetRef lock(UUID id, Long version) {
-        Asset a = reachableEntity(id);
-        cs.getEm().refresh(a, LockModeType.PESSIMISTIC_WRITE);
+        AssetRef a = lockCurrent(id);
         if (version == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Send the version you read.", "VERSION_REQUIRED");
-        if (version != a.getVersion()) {
+        if (version != a.version()) {
             throw new ApiError(HttpStatus.CONFLICT, "This asset was changed by someone else. Reload it and try again.", "VERSION_CONFLICT");
         }
+        return a;
+    }
+
+    /**
+     * The asset, reachable as {@link #reachable(UUID)}, with its row locked until the transaction ends, as it is now:
+     * for steps acting on a record of their own (a booking, a disposal, a placement), whose assets the client did not
+     * send a version of. 404 {@code ASSET_NOT_FOUND}.
+     */
+    public AssetRef lockCurrent(UUID id) {
+        Asset a = reachableEntity(id);
+        cs.getEm().refresh(a, LockModeType.PESSIMISTIC_WRITE);
         return ref(a);
     }
 

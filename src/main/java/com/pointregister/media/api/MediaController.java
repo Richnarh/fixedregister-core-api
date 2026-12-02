@@ -39,7 +39,9 @@ public class MediaController {
             // the evidence of the later phases: faults and work orders, contracts, transfers, value adjustments, disposals
             + " or @access.can('FAULT_REPORT') or @access.can('WORK_ORDER_CREATE') or @access.can('WORK_ORDER_EXECUTE')"
             + " or @access.can('VENDOR_CONTRACT_MANAGE') or @access.can('TRANSFER_CREATE') or @access.can('TRANSFER_ACCEPT')"
-            + " or @access.can('VALUE_ADJUST') or @access.can('DISPOSAL_REQUEST') or @access.can('DISPOSAL_EXECUTE')";
+            + " or @access.can('VALUE_ADJUST') or @access.can('DISPOSAL_REQUEST') or @access.can('DISPOSAL_EXECUTE')"
+            // Phase 9: inspection photos
+            + " or @access.can('INSPECTION_PERFORM')";
 
     private final MediaService media;
     private final com.pointregister.identity.application.UsageLimits limits;
