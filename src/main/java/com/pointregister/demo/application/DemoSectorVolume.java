@@ -328,7 +328,7 @@ class DemoSectorVolume {
                             c.run("cancelled", () -> {
                                 BookingService.BookingView b = book(customer, phone, purpose, assets, rate, s, e, r.nextBoolean());
                                 bookings.cancel(b.id(), new BookingService.Cancel(r.nextBoolean() ? "Event postponed" : "Customer found another supplier"));
-                                stamp(d, "UPDATE booking SET created_at = :made, confirmed_at = CASE WHEN confirmed_at IS NULL THEN NULL ELSE :made END, cancelled_at = :c WHERE id = :id", "made", made, "c", made.plusDays(1), "id", b.id());
+                                stamp(d, "UPDATE booking SET created_at = :made, confirmed_at = CASE WHEN confirmed_at IS NULL THEN NULL ELSE CAST(:made AS timestamptz) END, cancelled_at = :c WHERE id = :id", "made", made, "c", made.plusDays(1), "id", b.id());
                             });
                         }
                     } else if (s.isBefore(now)) {
