@@ -16,4 +16,12 @@ public interface BiologicalValueListener {
     }
 
     void valued(Valued v);
+
+    /** A movement at a price (a purchase, a sale, a cull or a harvest with its amount), in the recording transaction. */
+    record Moved(UUID organisationId, UUID groupId, String groupCode, UUID branchId, UUID movementId, String kind, LocalDate movedOn,
+                 BigDecimal amount, boolean in) {
+    }
+
+    default void moved(Moved m) {
+    }
 }

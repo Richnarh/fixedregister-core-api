@@ -317,6 +317,13 @@ public class BiologicalService {
         cs.save(m);
         cs.save(g);
         cs.flush();
+        // what was bought or sold goes to the books (transfers stay inside, openings are opening balances)
+        if (amount != null && amount.signum() > 0 && EnumSet.of(BioMovement.Kind.PURCHASE, BioMovement.Kind.SALE, BioMovement.Kind.CULL,
+                BioMovement.Kind.HARVEST).contains(kind)) {
+            BiologicalValueListener.Moved event = new BiologicalValueListener.Moved(g.getOrganisationId(), g.getId(), g.getCode(), g.getBranchId(),
+                    m.getId(), kind.name(), on, amount, BiologicalRules.IN.contains(kind));
+            for (BiologicalValueListener l : listeners) l.moved(event);
+        }
         return view(m);
     }
 

@@ -151,12 +151,12 @@ class DemoFinance {
             int n = 100;
             for (UUID b : d.branch.values()) centres.put(b, "CC" + (n++));
             c.run("ledger mapping", () -> ledger.save(new GeneralLedgerService.Mapping(null, "1600", "1690", "6100", "7200", "3100", "6150", "1290",
-                    "3000", centres, -1L)));
+                    "3000", "1700", "7300", centres, -1L)));
             if (ridgeview) {
                 UUID vehicles = d.leaves("GENERAL_BUSINESS").stream().filter(x -> x.code().equals("VEHICLES")).map(CategoryService.CategoryView::id)
                         .findFirst().orElse(null);
                 if (vehicles != null) c.run("ledger mapping", () -> ledger.save(new GeneralLedgerService.Mapping(vehicles, "1630", "1691", "6110",
-                        "7200", "3100", "6150", "1290", "3000", Map.of(), -1L)));
+                        "7200", "3100", "6150", "1290", "3000", null, null, Map.of(), -1L)));
             }
         });
     }

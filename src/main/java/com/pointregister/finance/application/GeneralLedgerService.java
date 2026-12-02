@@ -52,7 +52,7 @@ public class GeneralLedgerService {
     /** A mapping: no {@code categoryId} for the organisation's default. {@code version} -1 for a new one. */
     public record Mapping(UUID categoryId, String assetCost, String accumulatedDepreciation, String depreciationExpense, String disposalGainLoss,
                           String revaluationSurplus, String impairmentLoss, String proceedsClearing, String retainedEarnings,
-                          Map<UUID, String> costCentreByBranch, Long version) {
+                          String biologicalAssets, String fairValueGainLoss, Map<UUID, String> costCentreByBranch, Long version) {
     }
 
     public record LineView(UUID id, String sourceType, UUID sourceId, LocalDate lineDate, String accountRole, String account, BigDecimal debit,
@@ -105,6 +105,8 @@ public class GeneralLedgerService {
         m.setImpairmentLoss(code(in.impairmentLoss()));
         m.setProceedsClearing(code(in.proceedsClearing()));
         m.setRetainedEarnings(code(in.retainedEarnings()));
+        m.setBiologicalAssets(code(in.biologicalAssets()));
+        m.setFairValueGainLoss(code(in.fairValueGainLoss()));
         Map<String, String> centres = new TreeMap<>();
         if (in.costCentreByBranch() != null) in.costCentreByBranch().forEach((b, c) -> {
             if (b != null && code(c) != null) centres.put(b.toString(), code(c));
@@ -118,7 +120,8 @@ public class GeneralLedgerService {
                             WHEN 'ASSET_COST' THEN :assetCost WHEN 'ACCUMULATED_DEPRECIATION' THEN :accumulated
                             WHEN 'DEPRECIATION_EXPENSE' THEN :expense WHEN 'DISPOSAL_GAIN_LOSS' THEN :gainLoss
                             WHEN 'REVALUATION_SURPLUS' THEN :surplus WHEN 'IMPAIRMENT_LOSS' THEN :impairment
-                            WHEN 'PROCEEDS_CLEARING' THEN :clearing WHEN 'RETAINED_EARNINGS' THEN :retained END,
+                            WHEN 'PROCEEDS_CLEARING' THEN :clearing WHEN 'RETAINED_EARNINGS' THEN :retained
+                            WHEN 'BIOLOGICAL_ASSETS' THEN :biological WHEN 'FAIR_VALUE_GAIN_LOSS' THEN :fairValue END,
                             version = l.version + 1
                         WHERE l.account IS NULL AND l.export_id IS NULL AND l.deleted_at IS NULL
                           AND (CAST(:category AS uuid) IS NULL OR l.category_id = CAST(:category AS uuid))""")
@@ -126,6 +129,7 @@ public class GeneralLedgerService {
                 .param("expense", m.getDepreciationExpense()).param("gainLoss", m.getDisposalGainLoss())
                 .param("surplus", m.getRevaluationSurplus()).param("impairment", m.getImpairmentLoss())
                 .param("clearing", m.getProceedsClearing()).param("retained", m.getRetainedEarnings())
+                .param("biological", m.getBiologicalAssets()).param("fairValue", m.getFairValueGainLoss())
                 .param("category", m.getCategoryId() == null ? null : m.getCategoryId().toString()).update();
         return view(m);
     }
@@ -240,7 +244,8 @@ public class GeneralLedgerService {
         JsonNode n = JournalWriter.JSON.readTree(m.getCostCentreByBranch());
         n.properties().forEach(e -> centres.put(UUID.fromString(e.getKey()), e.getValue().asString()));
         return new Mapping(m.getCategoryId(), m.getAssetCost(), m.getAccumulatedDepreciation(), m.getDepreciationExpense(), m.getDisposalGainLoss(),
-                m.getRevaluationSurplus(), m.getImpairmentLoss(), m.getProceedsClearing(), m.getRetainedEarnings(), centres, m.getVersion());
+                m.getRevaluationSurplus(), m.getImpairmentLoss(), m.getProceedsClearing(), m.getRetainedEarnings(), m.getBiologicalAssets(),
+                m.getFairValueGainLoss(), centres, m.getVersion());
     }
 
     static LineView view(JournalLine l) {

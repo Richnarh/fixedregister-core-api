@@ -35,6 +35,30 @@ public class GlMapping extends OrganisationRecord {
     @Column(name = "revaluation_surplus")
     private String revaluationSurplus;
 
+    public static final String _biologicalAssets = "biologicalAssets";
+    @Column(name = "biological_assets")
+    private String biologicalAssets;
+
+    public static final String _fairValueGainLoss = "fairValueGainLoss";
+    @Column(name = "fair_value_gain_loss")
+    private String fairValueGainLoss;
+
+    public String getBiologicalAssets() {
+        return biologicalAssets;
+    }
+
+    public void setBiologicalAssets(String biologicalAssets) {
+        this.biologicalAssets = biologicalAssets;
+    }
+
+    public String getFairValueGainLoss() {
+        return fairValueGainLoss;
+    }
+
+    public void setFairValueGainLoss(String fairValueGainLoss) {
+        this.fairValueGainLoss = fairValueGainLoss;
+    }
+
     public static final String _impairmentLoss = "impairmentLoss";
     @Column(name = "impairment_loss")
     private String impairmentLoss;

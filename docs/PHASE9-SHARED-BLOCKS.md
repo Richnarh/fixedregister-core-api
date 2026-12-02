@@ -10,7 +10,7 @@ lands, and until then every block is on. My migrations are V61–V70.
 | Inspection checklists | `inspection` | V62 | Built |
 | Booking and rental calendar | `booking` | V63 | Built |
 | Assets at third-party sites | `site` | V64 | Built |
-| Biological asset counts | `biological` | V65 | Built (journal through a listener) |
+| Biological asset counts | `biological` | V65, V66 | Built |
 
 ## Map view
 
@@ -159,9 +159,14 @@ SITE_MANAGE goes to Owner, Admin and Asset Manager. SITE_AUDIT goes to them and 
   - The gain or loss is the change in value since the last valuation, less what came in at a price (purchases,
     transfers in), plus what left at a value (sales, culls, harvests, transfers out). So births and deaths are part of
     the gain or loss, as IAS 41 has it.
-- **The books:** each valuation is handed to every `BiologicalValueListener` in the same transaction. **Nothing
-  journals it yet:** the finance session is to implement the listener (biological assets and fair-value gain or loss
-  roles, and their mapping).
+- **The books** (V66): the general ledger mapping has two more accounts, `biologicalAssets` and `fairValueGainLoss`
+  (`PUT /finance/gl-mapping`). `BiologicalJournal` journals, in the same transaction:
+  - a valuation's gain: Dr biological assets, Cr fair value gain or loss (a loss the other way round);
+  - a purchase: Dr biological assets, Cr proceeds clearing;
+  - a sale, cull or harvest at a value: Dr proceeds clearing, Cr biological assets.
+
+  So the account follows the groups' carrying amount after their opening values. As for other assets, opening values
+  are not journalled. The default mapping gives the accounts, since groups have no category.
 - **Summary:** `GET /biological-groups/summary` reconciles each group's quantity over a period:
   - opening, then what each kind of movement did, then closing;
   - with the value at the start and the end, and the gain or loss of the valuations in the period.
@@ -181,5 +186,4 @@ Finance.
 ## Not built yet
 
 - The `SectorFeatures` gate on each block: they are all on until the core session's service lands.
-- Journalling biological valuations: the finance side implements `BiologicalValueListener`.
 - Mobile sync actions for these blocks (positions from scans, inspections and audits offline).

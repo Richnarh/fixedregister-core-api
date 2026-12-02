@@ -25,7 +25,9 @@ public class JournalWriter {
 
     /** The accounts of the mapping. */
     public enum Role { ASSET_COST, ACCUMULATED_DEPRECIATION, DEPRECIATION_EXPENSE, DISPOSAL_GAIN_LOSS, REVALUATION_SURPLUS, IMPAIRMENT_LOSS,
-        PROCEEDS_CLEARING, RETAINED_EARNINGS }
+        PROCEEDS_CLEARING, RETAINED_EARNINGS,
+        /** IAS 41: biological assets at fair value less costs to sell, and the gain or loss on that value. */
+        BIOLOGICAL_ASSETS, FAIR_VALUE_GAIN_LOSS }
 
     /** One line: a debit or a credit (one of them 0) on an account role, for an asset of a category at a branch. */
     public record Line(Role role, BigDecimal debit, BigDecimal credit, UUID assetId, UUID categoryId, UUID branchId, String reference,
@@ -106,6 +108,8 @@ public class JournalWriter {
             case IMPAIRMENT_LOSS -> m.getImpairmentLoss();
             case PROCEEDS_CLEARING -> m.getProceedsClearing();
             case RETAINED_EARNINGS -> m.getRetainedEarnings();
+            case BIOLOGICAL_ASSETS -> m.getBiologicalAssets();
+            case FAIR_VALUE_GAIN_LOSS -> m.getFairValueGainLoss();
         };
         return a == null || a.isBlank() ? null : a;
     }
