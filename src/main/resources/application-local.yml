@@ -41,5 +41,7 @@ pointregister:
 logging:
   level:
     com.pointregister: DEBUG
+    # the transaction manager logs every transaction it joins or opens at DEBUG: too much to read
+    com.pointregister.config.TenantTransactionManager: INFO
     # uncomment to see the SQL Hibernate sends (statements only, no values)
     # org.hibernate.SQL: DEBUG

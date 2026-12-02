@@ -26,6 +26,8 @@ logging:
   level:
     # DEBUG for our code, to follow a problem through
     com.pointregister: DEBUG
+    # the transaction manager logs every transaction it joins or opens at DEBUG: too much to read
+    com.pointregister.config.TenantTransactionManager: INFO
   logback:
     rollingpolicy:
       # a new file each day and at 100 MB, gzipped; kept 14 days, at most 2GB in all
