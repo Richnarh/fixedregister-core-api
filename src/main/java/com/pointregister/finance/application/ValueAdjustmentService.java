@@ -85,6 +85,8 @@ public class ValueAdjustmentService {
      */
     @Transactional
     public AdjustmentView adjust(UUID assetId, Adjustment in) {
+        // the asset first: another organisation's id is 404 whatever is sent
+        ledger.reachable(assetId);
         if (in.type() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the kind of adjustment.", "TYPE_REQUIRED");
         if (in.type() == ValueAdjustment.Type.OPENING_BALANCE) {
             throw new ApiError(HttpStatus.BAD_REQUEST, "Opening balances come from the opening balance import.", "OPENING_BALANCE_BY_IMPORT");

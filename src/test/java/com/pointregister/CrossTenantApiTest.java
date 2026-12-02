@@ -166,9 +166,10 @@ class CrossTenantApiTest {
         idsOfB.put("store-counts/id", api.post("/store-counts", tokenB, Map.of("storeId", storeB, "name", "Bravo count"))
                 .data().path("id").asString());
         idsOfB.put("fault-requests/id", api.post("/fault-requests", tokenB, Map.of("assetId", idsOfB.get("assets/id"),
-                "description", "Leg loose")).data().path("id").asString());
+                "description", "Leg loose", "usable", true)).data().path("id").asString());
         idsOfB.put("service-contracts/id", api.post("/service-contracts", tokenB, Map.of("vendorId", idsOfB.get("third-parties/id"),
-                "number", "BR-AMC-1", "scope", Map.of("branchIds", List.of(headB)), "startDate", "2026-01-01", "endDate", "2026-12-31"))
+                "number", "BR-AMC-1", "scope", Map.of("assetIds", List.of(idsOfB.get("assets/id"))), "startDate", "2026-01-01",
+                "endDate", "2026-12-31"))
                 .data().path("id").asString());
         idsOfB.put("maintenance/membershipId", memberB);
         idsOfB.put("maintenance/categoryId", idsOfB.get("categories/id"));
@@ -206,6 +207,7 @@ class CrossTenantApiTest {
         JsonNode paths = api.get("/v3/api-docs", null).body().path("paths");
         assertThat(paths.isObject()).isTrue();
         List<String> called = new ArrayList<>();
+        List<String> wrong = new ArrayList<>();
         for (Map.Entry<String, JsonNode> path : paths.properties()) {
             String template = path.getKey();
             // the platform console has its own sign-in and is not tenant data (PlatformConsoleTest covers it)
@@ -218,15 +220,23 @@ class CrossTenantApiTest {
                     || template.startsWith("/sectors/") || template.equals("/reports/{type}")) continue;
             for (Map.Entry<String, JsonNode> op : path.getValue().properties()) {
                 String method = op.getKey().toUpperCase(Locale.ROOT);
+                // a public page is addressed by its link's token, not an organisation's id: an unknown token is 404 on
+                // GET; a POST of this test's placeholder body is refused as unreadable (400) before the token is read
+                if (template.startsWith("/public/") && !"GET".equals(method)) continue;
+                // a device's code blocks answer only to that device's own session (401 DEVICE_UNKNOWN for any member's
+                // token, before an id is read): DELETE /devices/{id} is the member's and stays checked
+                if (template.startsWith("/devices/{id}/code-blocks")) continue;
                 String url = fill(template);
                 Map<String, Object> body = Set.of("POST", "PUT", "PATCH", "DELETE").contains(method)
                         ? Map.of("version", 0, "code", Totp.code("JBSWY3DPEHPK3PXP", Totp.step(Instant.now())),
                         "roleCode", "VIEWER", "name", "Hijacked") : null;
                 Response r = api.send(method, url, tokenA, body, null);
-                assertThat(r.status()).as(method + " " + template + " -> " + r.body()).isEqualTo(404);
+                if (r.status() != 404) wrong.add(method + " " + template + " -> " + r.status() + " " + r.error());
                 called.add(method + " " + template);
             }
         }
+        // every route that answered anything but 404, at once
+        assertThat(wrong).as("routes that did not answer 404 for B's ids").isEmpty();
         assertThat(called).hasSizeGreaterThanOrEqualTo(10);
         assertThat(snapshotOfB()).isEqualTo(before);
     }

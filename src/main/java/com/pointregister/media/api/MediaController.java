@@ -35,7 +35,11 @@ public class MediaController {
     /** Whoever adds files: to assets, or as evidence of a custody, condition, damage, exit or movement step. */
     private static final String UPLOADER = "@access.can('ASSET_CREATE') or @access.can('ASSET_EDIT') or @access.can('CUSTODY_MANAGE')"
             + " or @access.can('CONDITION_REPORT') or @access.can('EXIT_REQUEST') or @access.can('MOVEMENT_DISPATCH')"
-            + " or @access.can('MOVEMENT_RECEIVE')";
+            + " or @access.can('MOVEMENT_RECEIVE')"
+            // the evidence of the later phases: faults and work orders, contracts, transfers, value adjustments, disposals
+            + " or @access.can('FAULT_REPORT') or @access.can('WORK_ORDER_CREATE') or @access.can('WORK_ORDER_EXECUTE')"
+            + " or @access.can('VENDOR_CONTRACT_MANAGE') or @access.can('TRANSFER_CREATE') or @access.can('TRANSFER_ACCEPT')"
+            + " or @access.can('VALUE_ADJUST') or @access.can('DISPOSAL_REQUEST') or @access.can('DISPOSAL_EXECUTE')";
 
     private final MediaService media;
     private final com.pointregister.identity.application.UsageLimits limits;

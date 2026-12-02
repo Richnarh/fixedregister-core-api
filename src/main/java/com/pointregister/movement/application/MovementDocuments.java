@@ -56,8 +56,9 @@ public class MovementDocuments {
     /** Attaches an uploaded file as evidence: locked, it can no longer be changed or removed. */
     @Transactional
     public MediaService.MediaView attach(UUID id, UUID mediaId) {
-        if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the uploaded file.", "MEDIA_REQUIRED");
+        // the movement first: another organisation's id is 404 whatever is sent
         Movement m = movements.visible(id);
+        if (mediaId == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the uploaded file.", "MEDIA_REQUIRED");
         if (m.getStatus() == Movement.Status.CANCELLED) {
             throw new ApiError(HttpStatus.CONFLICT, "A cancelled movement takes no more files.", "MOVEMENT_STATUS");
         }

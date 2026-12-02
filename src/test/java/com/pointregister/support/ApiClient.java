@@ -54,6 +54,38 @@ public final class ApiClient {
         }
     }
 
+    /** A file the API answers with (a PDF, a workbook): its status, content type and bytes. */
+    public record FileResponse(int status, String contentType, byte[] bytes) {
+    }
+
+    public FileResponse file(String path, String token) {
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base + path)).header("X-Requested-With", "test").GET();
+            headers.forEach(b::header);
+            if (token != null) b.header("Authorization", "Bearer " + token);
+            HttpResponse<byte[]> r = http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
+            return new FileResponse(r.statusCode(), r.headers().firstValue("content-type").orElse(""), r.body());
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Puts bytes at a pre-signed upload link, as the browser does; the status. */
+    public static int upload(String url, String contentType, byte[] bytes) {
+        try {
+            return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).header("Content-Type", contentType)
+                    .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     public Response get(String path, String token) {
         return send("GET", path, token, null, null);
     }

@@ -23,7 +23,7 @@ class InventorySqlTest {
     void nowIsTheAssetTableWithoutDisposedAssets() {
         Map<String, Object> p = new LinkedHashMap<>();
         InventorySql.From f = InventorySql.source(org, null, InventorySql.Reach.everything(), p);
-        assertThat(f.sql()).contains("FROM asset a").contains("a.status <> 'DISPOSED'").doesNotContain("asset_event");
+        assertThat(f.sql()).contains("FROM asset a").contains("a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')").doesNotContain("asset_event");
         assertThat(f.reach()).isEmpty();
         assertThat(p).containsOnlyKeys("org");
     }
@@ -40,7 +40,7 @@ class InventorySqlTest {
         // the old value of that first change, typed; the asset's value now when nothing changed since
         assertThat(sql).contains("CASE WHEN x.branch_id_ch IS NULL THEN a.branch_id ELSE CAST(x.branch_id_ch->>0 AS uuid) END AS branch_id")
                 .contains("CAST(x.acquisition_cost_ch->>0 AS numeric) END AS cost")
-                .contains("e.occurred_at > :at").contains("a.created_at <= :at").contains("rebuilt.status <> 'DISPOSED'");
+                .contains("e.occurred_at > :at").contains("a.created_at <= :at").contains("rebuilt.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')");
         // no JDBC placeholder: the jsonb ? operator would be read as one
         assertThat(sql).doesNotContain(" ? ");
         assertThat(p).containsEntry("at", at);

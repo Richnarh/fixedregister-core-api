@@ -269,7 +269,8 @@ class ApiFlowTest {
         assertThat(api.get("/me", null).status()).isEqualTo(401);
         assertThat(api.get("/me", "not-a-token").status()).isEqualTo(401);
         assertThat(api.get("/reference/regions", null).data()).hasSize(16);
-        assertThat(api.get("/roles", tokenA).data()).hasSize(7);
+        // the seven of Phase 1 and the Technician (Phase 6)
+        assertThat(api.get("/roles", tokenA).data()).hasSize(8);
     }
 
     private static Map<String, Object> signup(String organisation, String email) {

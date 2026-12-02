@@ -70,7 +70,7 @@ class ExitRulesTest {
                 null, null, List.of(UUID.randomUUID()))))).isEqualTo("TYPE_REQUIRED");
         assertThat(code(() -> service.request(new ExitService.NewExit(asset, 0L, AssetExit.Type.SOLD, "Sold", null, null, null,
                 null, null, List.of())))).isEqualTo("EVIDENCE_REQUIRED");
-        assertThat(code(() -> service.decide(UUID.randomUUID(), new ExitService.Decision(null, null)))).isEqualTo("DECISION_REQUIRED");
+        // a decision reads its exit first (another organisation's id is 404 whatever is sent: CrossTenantApiTest)
         verify(ledger, never()).lock(any(), any());
     }
 }

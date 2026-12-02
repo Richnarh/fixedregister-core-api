@@ -101,6 +101,12 @@ class SecurityRoutesTest {
             "/platform/**",
             "/storage/local/object",
             "/reference/regions", "/sectors", "/sectors/*",
+            // a fault reported from an asset's QR code (off unless the organisation turns it on; the token is checked)
+            "/public/faults/*", "/public/faults/*/photos",
+            // the check of a transfer certificate's code (the number, date, both names and the count only)
+            "/public/verify/transfer/*",
+            // delivery reports of the SMS and email providers, signed with X-Signature (HMAC-SHA256)
+            "/webhooks/sms/*", "/webhooks/email/*",
             "/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
     /**
      * Every controller route the filter lets through without an access token, as "METHOD pattern". A wildcard entry
@@ -115,7 +121,9 @@ class SecurityRoutesTest {
             "POST /invitations/accept", "POST /invitations/preview",
             "POST /platform/auth/login", "POST /platform/auth/mfa/verify",
             "PUT /storage/local/object", "GET /storage/local/object",
-            "GET /reference/regions", "GET /sectors", "GET /sectors/{code}");
+            "GET /reference/regions", "GET /sectors", "GET /sectors/{code}",
+            "GET /public/faults/{token}", "POST /public/faults/{token}", "POST /public/faults/{token}/photos",
+            "GET /public/verify/transfer/{publicCode}", "POST /webhooks/{channel}/{provider}");
     /** Served outside the controllers (actuator, springdoc). */
     static final Set<String> NOT_CONTROLLERS = Set.of("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
 
@@ -308,14 +316,25 @@ class SecurityRoutesTest {
         // every entry matches a mapped route, so a stale entry cannot open a route added later under its name
         org.springframework.util.AntPathMatcher matcher = new org.springframework.util.AntPathMatcher();
         List<String> mapped = new ArrayList<>();
+        List<String> mappedPatterns = new ArrayList<>();
         mappings.getHandlerMethods().keySet().forEach(info -> {
             if (info.getPathPatternsCondition() != null) {
-                info.getPathPatternsCondition().getPatternValues().forEach(p -> mapped.add(p.replaceAll("\\{[^}]+}", "x")));
+                info.getPathPatternsCondition().getPatternValues().forEach(p -> {
+                    mapped.add(p.replaceAll("\\{[^}]+}", "x"));
+                    mappedPatterns.add(p.replaceAll("\\{[^}]+}", "*"));
+                });
             }
         });
         for (String entry : routes.getSimple()) {
             if (NOT_CONTROLLERS.contains(entry)) continue;
-            assertThat(mapped).as("a mapped route for public entry " + entry).anyMatch(path -> matcher.match(entry, path));
+            // the entry covers a route (/public/faults/* over /public/faults/{token}), or names some of a route's
+            // values (/webhooks/sms/* inside /webhooks/{channel}/{provider})
+            String sample = entry.replace("**", "x").replace("*", "x");
+            boolean found = false;
+            for (int i = 0; i < mapped.size() && !found; i++) {
+                found = matcher.match(entry, mapped.get(i)) || matcher.match(mappedPatterns.get(i), sample);
+            }
+            assertThat(found).as("a mapped route for public entry " + entry).isTrue();
         }
 
         // and, route by route and method by method, what the list opens

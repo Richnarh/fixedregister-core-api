@@ -97,6 +97,8 @@ public class ConditionService {
      */
     @Transactional
     public AssetService.AssetView move(UUID assetId, Move in) {
+        // the asset first: another organisation's id is 404 whatever is sent
+        ledger.reachable(assetId);
         if (in.locationId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose where the asset goes.", "LOCATION_REQUIRED");
         String note = CustodyRules.note(in.note());
         AssetLedger.AssetRef a = ledger.lock(assetId, in.version());
@@ -145,6 +147,7 @@ public class ConditionService {
      */
     @Transactional
     public DamageView reportDamage(UUID assetId, NewDamage in) {
+        ledger.reachable(assetId);
         if (in.cause() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose the cause of the damage.", "CAUSE_REQUIRED");
         if (in.severity() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose how bad the damage is.", "SEVERITY_REQUIRED");
         String description = ConditionRules.description(in.description());

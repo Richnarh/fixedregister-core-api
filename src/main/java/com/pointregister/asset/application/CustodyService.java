@@ -129,6 +129,8 @@ public class CustodyService {
     }
 
     private Result handOut(UUID assetId, HandOut in, CustodyAssignment.Kind kind) {
+        // the asset first: another organisation's id is 404 whatever is sent
+        ledger.reachable(assetId);
         if (in.membershipId() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Choose who receives the asset.", "MEMBER_REQUIRED");
         OffsetDateTime now = AppTime.now();
         OffsetDateTime due = kind == CustodyAssignment.Kind.CHECKOUT ? CustodyRules.dueAt(in.dueAt(), now) : null;

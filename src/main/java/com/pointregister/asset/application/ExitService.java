@@ -162,8 +162,9 @@ public class ExitService {
      */
     @Transactional
     public ExitView decide(UUID id, Decision in) {
-        if (in.approve() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Approve or reject.", "DECISION_REQUIRED");
+        // the exit first: another organisation's id is 404 whatever is sent
         AssetExit e = exit(id);
+        if (in.approve() == null) throw new ApiError(HttpStatus.BAD_REQUEST, "Approve or reject.", "DECISION_REQUIRED");
         requirePending(e);
         AssetLedger.AssetRef asset = ledger.find(e.getAssetId());
         ApprovalService.State state = approvals.decide(ApprovalRule.Subject.EXIT, e.getId(), in.approve(), in.note(),
