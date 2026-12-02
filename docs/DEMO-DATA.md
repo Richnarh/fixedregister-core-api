@@ -186,6 +186,11 @@ activity. Sign in as `owner@<sector>.pilot.test`, for example `owner@fleet.pilot
 `owner@public-sector.pilot.test` or `owner@rental-events.pilot.test`, with the demo password. Needs the platform
 connection (`platform.datasource.*`, set in the local profile); without it the pilots are left out.
 
+The Fleet pilot (`owner@fleet.pilot.test`) also has the Fleet pack's own features in use: eight drivers (one licence
+expired, one expiring within two weeks), two months of trips and fuel on up to twelve vehicles with rising odometers
+(so consumption, cost per km and the plans by kilometres have something to show), a trip under way, and three
+accidents with their damage reports (one with an injury, one with a third party).
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with
