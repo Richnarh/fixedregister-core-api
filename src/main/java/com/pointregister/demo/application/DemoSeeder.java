@@ -201,6 +201,7 @@ class DemoSeeder {
     }
 
     static void failed(String what, RuntimeException e) {
+        DemoReport.failed(what, e);
         if (e instanceof com.pointregister.exception.ApiError api) {
             log.error("Demo data: {} failed: {} {} {}", what, api.getDetails(), api.getMessage(), api.getData());
         }

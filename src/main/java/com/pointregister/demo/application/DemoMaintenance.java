@@ -137,7 +137,7 @@ class DemoMaintenance {
                     List.of(task("Change the engine oil and filter"), task("Check the brakes"), value("Tyre tread depth", "mm")),
                     part.containsKey("oil") ? List.of(new MaintenancePlanService.ExpectedPart(part.get("oil"), BigDecimal.ONE)) : List.of())));
             c.run("plan", () -> plans.create(plan("Generator 250-hour service", MaintenancePlan.PlanType.PREVENTIVE, null, generators, head, null,
-                    RUNNING_HOURS, new BigDecimal("250"), MaintenancePlan.Rule.METER, null, new BigDecimal("25"), null, d.membership("tema.technician"),
+                    RUNNING_HOURS, new BigDecimal("250"), MaintenancePlan.Rule.METER, null, new BigDecimal("25"), null, d.membership("manager"),
                     List.of(task("Change the oil and the fuel filter"), task("Test the automatic changeover"), value("Battery voltage", "V")), List.of())));
             c.run("plan", () -> plans.create(plan("Air conditioner quarterly service", MaintenancePlan.PlanType.PREVENTIVE, null, officeEquipment, head, 3,
                     null, null, MaintenancePlan.Rule.CALENDAR, AppTime.today().minusDays(85), null, vendor.get("cool"), null,

@@ -455,6 +455,7 @@ class DemoVolume {
                         "INV-" + serial, acquired.plusDays(7 + d.random.nextInt(30)), p.life(), attrs));
                 d.created.add(a);
             } catch (RuntimeException e) {
+                DemoReport.refused(d.name, "registration of " + name, e);
                 if (++failures <= 5) log.warn("Demo data: asset {} not registered: {}", name, e.getMessage());
             }
             if ((i + 1) % 500 == 0) log.info("Demo data: {}: {} of {} assets registered", d.name, i + 1, count);
@@ -658,6 +659,7 @@ class DemoVolume {
                 work.run();
                 c[0]++;
             } catch (RuntimeException e) {
+                DemoReport.refused(organisation, what, e);
                 if (++c[1] <= 3) log.warn("Demo data: {}: a {} was refused: {}", organisation, what, e.getMessage());
             }
         }

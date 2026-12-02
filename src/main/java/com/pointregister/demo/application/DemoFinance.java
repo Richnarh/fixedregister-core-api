@@ -85,7 +85,13 @@ class DemoFinance {
         disposals(d, c);
         d.as("finance", () -> {
             for (TaxPoolService.PoolView p : pools.pools()) {
-                if (p.assets() > 0) c.run("tax pool year", () -> pools.compute(p.id(), AppTime.today().getYear() - 1, new TaxPoolService.Compute(false, null)));
+                if (p.assets() == 0) continue;
+                // oldest first (a year with assets from before it needs that year computed), from 2016, the first year of the
+                // GRA rates (the Income Tax Act 2015); the demo's assets are younger
+                for (int year = Math.max(2016, AppTime.today().getYear() - 11); year < AppTime.today().getYear(); year++) {
+                    int y = year;
+                    c.run("tax pool year", () -> pools.compute(p.id(), y, new TaxPoolService.Compute(false, null)));
+                }
             }
             YearMonth first = cutOver().plusMonths(1);
             c.run("journal export", () -> ledger.export(new GeneralLedgerService.NewExport(first.atDay(1), first.atEndOfMonth())));

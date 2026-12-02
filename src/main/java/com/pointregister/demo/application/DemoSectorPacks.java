@@ -142,7 +142,8 @@ class DemoSectorPacks {
                 });
             }
             // the building services in the blocks, and some equipment in the let units
-            java.util.List<com.pointregister.asset.application.AssetService.AssetView> pool = d.created;
+            java.util.List<com.pointregister.asset.application.AssetService.AssetView> pool = d.live(d.created, a -> head.equals(a.branchId())
+                    && DemoContext.free(a), blocks.size() + 6);
             for (int i = 0; i < Math.min(pool.size(), blocks.size() + 6); i++) {
                 var a = pool.get(i);
                 UUID to = i < blocks.size() ? blocks.get(i) : letUnits.get(Math.min(letUnits.size() - 1, i - blocks.size()));

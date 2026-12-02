@@ -33,9 +33,16 @@ class DemoTransfers {
     private final TransferHandoverService handover;
     private final TransferReceiving receiving;
     private final TransferSettingsService transferSettings;
+    private final List<com.pointregister.asset.application.AssetHold> holds;
+    private final org.springframework.transaction.support.TransactionTemplate readTx;
 
     DemoTransfers(DemoOrganisations orgs, DemoVolume volume, TransferService transfers, TransferHandoverService handover,
-                  TransferReceiving receiving, TransferSettingsService transferSettings) {
+                  TransferReceiving receiving, TransferSettingsService transferSettings,
+                  List<com.pointregister.asset.application.AssetHold> holds,
+                  org.springframework.transaction.PlatformTransactionManager transactions) {
+        this.holds = holds;
+        this.readTx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        this.readTx.setReadOnly(true);
         this.orgs = orgs;
         this.volume = volume;
         this.transfers = transfers;
@@ -157,12 +164,19 @@ class DemoTransfers {
      * Assets of the branch that can leave, as they are now: in use or in store, held by nobody, cheap, and none the
      * other parts of the demo tell a story with (work orders, movements, exits).
      */
-    private static List<AssetService.AssetView> movable(DemoContext d, String branchKey, int max) {
+    private List<AssetService.AssetView> movable(DemoContext d, String branchKey, int max) {
         UUID branch = d.branch.get(branchKey);
         Set<String> story = Set.of("HP LaserJet printer", "Toyota Hilux pickup", "Diesel generator");
         List<AssetService.AssetView> candidates = d.created.stream().filter(a -> a.branchId().equals(branch)
                 && a.acquisitionCost() != null && a.acquisitionCost().compareTo(new BigDecimal("8000")) < 0
                 && story.stream().noneMatch(a.name()::startsWith)).toList();
-        return d.live(candidates, a -> DemoContext.free(a) && a.branchId().equals(branch), max);
+        return d.live(candidates, a -> DemoContext.free(a) && a.branchId().equals(branch) && unheld(a.id()), max);
+    }
+
+    /** Nothing holds it for the handover or for leaving the organisation; read in a transaction, where the organisation's rows show. */
+    private boolean unheld(UUID asset) {
+        return Boolean.TRUE.equals(readTx.execute(s -> holds.stream().allMatch(h ->
+                h.holds(List.of(asset), com.pointregister.asset.application.AssetHold.Purpose.MOVE).isEmpty()
+                        && h.holds(List.of(asset), com.pointregister.asset.application.AssetHold.Purpose.DISPOSE).isEmpty())));
     }
 }

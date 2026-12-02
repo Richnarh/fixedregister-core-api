@@ -1,0 +1,105 @@
+package com.pointregister.demo.application;
+
+import com.pointregister.notification.Mailer;
+import com.pointregister.support.TestDatabases;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockReset;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * The demo data, made end to end on a fresh database (small volumes): every part is made and no step is refused, as a
+ * person testing on a new machine would get it; then made again, as on the next start, adding nothing twice. The
+ * services' rules move on with each feature, and the demo, which carries on past a refusal, would otherwise go quietly
+ * empty (a work order started before it is assigned, a plan without its branch).
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class DemoSeedSmokeTest {
+    private static String dbUrl;
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        DemoReport.clear();
+        String url = TestDatabases.create("asset_demo_seed");
+        dbUrl = url;
+        registry.add("spring.datasource.url", () -> url);
+        registry.add("spring.datasource.username", () -> TestDatabases.APP_USER);
+        registry.add("spring.datasource.password", () -> TestDatabases.APP_PASSWORD);
+        registry.add("spring.flyway.user", () -> TestDatabases.OWNER_USER);
+        registry.add("spring.flyway.password", () -> TestDatabases.OWNER_PASSWORD);
+        registry.add("platform.datasource.url", () -> url);
+        registry.add("platform.datasource.username", () -> TestDatabases.PLATFORM_USER);
+        registry.add("platform.datasource.password", () -> TestDatabases.PLATFORM_PASSWORD);
+        registry.add("auth.refresh-cookie.secure", () -> "false");
+        registry.add("storage.signing-key", () -> "test-signing-key-test-signing-key");
+        // the demo, small: Ridgeview as built, each sector pack's pilot with a dozen assets, no load-test organisations
+        registry.add("pointregister.demo.enabled", () -> "true");
+        registry.add("pointregister.demo.ridgeview-extra-assets", () -> "0");
+        registry.add("pointregister.demo.pack-pilot-assets", () -> "12");
+        registry.add("pointregister.demo.load.organisations", () -> "0");
+    }
+
+    @MockitoBean(reset = MockReset.NONE)
+    Mailer mailer;
+
+    @Autowired
+    DemoSeeder seeder;
+
+    @Test
+    @Order(1)
+    void everyPartIsMadeAndNoStepIsRefused() throws SQLException {
+        // made when the application started
+        assertThat(DemoReport.problems()).as("the demo's refused steps and failed parts").isEmpty();
+        Map<String, Long> made = counts();
+        assertThat(made.get("organisations")).as("Ridgeview, the transfer partner and the sixteen pilots").isGreaterThanOrEqualTo(17);
+        // each pack pilot's own features have their data
+        assertThat(made.get("re_lease")).isPositive();
+        assertThat(made.get("fleet_driver")).isPositive();
+        assertThat(made.get("machine_part")).isPositive();
+        assertThat(made.get("plan_asset_state")).isPositive();
+        assertThat(made.get("downtime")).isPositive();
+    }
+
+    @Test
+    @Order(2)
+    void madeAgainItAddsNothingTwice() throws SQLException {
+        Map<String, Long> before = counts();
+        DemoReport.clear();
+        seeder.seed();
+        assertThat(DemoReport.problems()).as("the demo's refused steps and failed parts on the next start").isEmpty();
+        assertThat(counts()).isEqualTo(before);
+    }
+
+    /** Rows of the tables the demo fills, read as the superuser (every organisation). */
+    private static Map<String, Long> counts() throws SQLException {
+        Map<String, Long> out = new LinkedHashMap<>();
+        try (Connection c = TestDatabases.connectAsOwner(dbUrl); Statement s = c.createStatement()) {
+            for (String table : new String[]{"organisations:organisation", "assets:asset", "work_order", "re_lease", "fleet_driver", "machine_part",
+                    "plan_asset_state", "downtime", "meter_reading", "service_contract"}) {
+                String[] k = table.split(":");
+                String name = k.length == 2 ? k[1] : k[0];
+                try (ResultSet r = s.executeQuery("SELECT count(*) FROM " + name)) {
+                    r.next();
+                    out.put(k[0], r.getLong(1));
+                }
+            }
+        }
+        return out;
+    }
+}

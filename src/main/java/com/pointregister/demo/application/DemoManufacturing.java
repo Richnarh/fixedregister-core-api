@@ -97,7 +97,9 @@ class DemoManufacturing {
                     ObjectNode attrs = now.attributes() == null ? tools.jackson.databind.node.JsonNodeFactory.instance.objectNode()
                             : ((ObjectNode) now.attributes()).deepCopy();
                     if (categories.fields(a.sectorCode(), a.categoryId()).stream().anyMatch(f -> "criticality".equals(f.key()))) attrs.put("criticality", crit);
-                    if (hasCounter) attrs.put("production_line", "Line " + (1 + k % 4));
+                    if (categories.fields(a.sectorCode(), a.categoryId()).stream().anyMatch(f -> "production_line".equals(f.key()))) {
+                        attrs.put("production_line", "Line " + (1 + k % 4));
+                    }
                     assets.update(a.id(), new AssetService.AssetChange(now.version(), null, null, null, null, null, null, null, null, null, null,
                             null, null, null, null, null, null, attrs, null));
                 });
