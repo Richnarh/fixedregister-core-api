@@ -158,6 +158,45 @@ class CrossTenantApiTest {
         idsOfB.put("auth/id", sessionB);
         idsOfB.put("support-grants/id", api.post("/support-grants", tokenB, Map.of("durationHours", 2, "reason", "Help with import",
                 "access", "READ")).data().path("id").asString());
+        // B's maintenance records: a parts store, a part, a count of the store, a fault report and a service contract
+        String storeB = api.post("/stores", tokenB, Map.of("name", "Bravo Store", "branchId", headB)).data().path("id").asString();
+        idsOfB.put("stores/id", storeB);
+        idsOfB.put("parts/id", api.post("/parts", tokenB, Map.of("partNumber", "BR-001", "name", "Bravo filter", "unit", "each"))
+                .data().path("id").asString());
+        idsOfB.put("store-counts/id", api.post("/store-counts", tokenB, Map.of("storeId", storeB, "name", "Bravo count"))
+                .data().path("id").asString());
+        idsOfB.put("fault-requests/id", api.post("/fault-requests", tokenB, Map.of("assetId", idsOfB.get("assets/id"),
+                "description", "Leg loose")).data().path("id").asString());
+        idsOfB.put("service-contracts/id", api.post("/service-contracts", tokenB, Map.of("vendorId", idsOfB.get("third-parties/id"),
+                "number", "BR-AMC-1", "scope", Map.of("branchIds", List.of(headB)), "startDate", "2026-01-01", "endDate", "2026-12-31"))
+                .data().path("id").asString());
+        idsOfB.put("maintenance/membershipId", memberB);
+        idsOfB.put("maintenance/categoryId", idsOfB.get("categories/id"));
+        // a cost or labour line of B's work order: any id (the work order is B's, so A gets 404 first)
+        idsOfB.put("work-orders/lineId", UUID.randomUUID().toString());
+        // B's disposal draft of a third asset
+        String tableB = api.post("/assets", tokenB, Map.of("categoryId", desksB, "branchId", headB, "name", "Table 1"))
+                .data().path("id").asString();
+        idsOfB.put("disposals/id", api.post("/disposals", tokenB, Map.of("assetIds", List.of(tableB), "method", "SCRAP",
+                "reason", "Broken")).data().path("id").asString());
+        // B's reminder rule (also the id for a delivery's resend: B has no delivery A could reach), a tracked date field
+        idsOfB.put("organisation/id", api.post("/organisation/reminder-rules", tokenB, Map.of("kind", "*", "offsets", List.of(30)))
+                .data().path("id").asString());
+        JsonNode dateFields = api.get("/organisation/tracked-fields", tokenB).data();
+        idsOfB.put("organisation/fieldId", dateFields.isArray() && !dateFields.isEmpty() ? dateFields.get(0).path("id").asString()
+                : UUID.randomUUID().toString());
+        // ids of things B has none of yet, and names that are not ids: A must get 404 for each
+        idsOfB.put("org-transfers/fileId", UUID.randomUUID().toString());
+        idsOfB.put("notifications/id", UUID.randomUUID().toString());
+        idsOfB.put("tracked-dates/id", UUID.randomUUID().toString());
+        idsOfB.put("devices/id", UUID.randomUUID().toString());
+        idsOfB.put("devices/blockId", UUID.randomUUID().toString());
+        idsOfB.put("sync/id", UUID.randomUUID().toString());
+        idsOfB.put("public/token", "no-such-token");
+        idsOfB.put("public/publicCode", "NO-SUCH-CODE");
+        idsOfB.put("webhooks/channel", "fax");
+        idsOfB.put("webhooks/provider", "none");
+        idsOfB.put("reports/type", "no-such-report");
         assertThat(secret).isNotBlank();
     }
 
