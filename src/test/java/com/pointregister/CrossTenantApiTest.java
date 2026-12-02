@@ -89,7 +89,7 @@ class CrossTenantApiTest {
                 .data().get(0).path("id").asString();
 
         // B's own category and field, from its Education sector
-        api.post("/organisation/sectors", tokenB, Map.of("sectorCodes", List.of("EDUCATION")));
+        api.post("/organisation/sectors", tokenB, Map.of("sectorCodes", List.of("EDUCATION", "GENERAL_BUSINESS")));
         idsOfB.put("categories/id", api.get("/categories", tokenB).data().get(0).path("id").asString());
         idsOfB.put("fields/id", api.get("/fields", tokenB).data().get(0).path("id").asString());
         // B's asset: the first leaf category, so its fields are those of a real category

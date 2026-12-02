@@ -64,15 +64,26 @@ public class R__Sector_templates extends BaseJavaMigration {
     }
 
     private static void publish(Connection c, SectorTemplateFile.Template t) throws SQLException {
-        try (PreparedStatement s = c.prepareStatement("SELECT content_hash FROM sector_template WHERE sector_code = ? AND template_version = ?")) {
+        try (PreparedStatement s = c.prepareStatement("""
+                SELECT id, content_hash, CAST(extras AS text) FROM sector_template WHERE sector_code = ? AND template_version = ?""")) {
             s.setString(1, t.sector());
             s.setInt(2, t.version());
             try (ResultSet r = s.executeQuery()) {
                 if (r.next()) {
-                    String hash = r.getString(1);
-                    if (!t.hash().equals(hash)) {
-                        throw new IllegalStateException(t.path() + " is published already and changed since: put the change in v"
-                                + (t.version() + 1) + ".yaml instead");
+                    UUID published = (UUID) r.getObject(1);
+                    String hash = r.getString(2);
+                    if (t.hash().equals(hash)) return;
+                    // the file changed: what organisations copy (categories, fields, extras) must not have; the sector's
+                    // own details (name, description, release, features, order) may, and were brought up to date above
+                    if (!publishedContent(c, published, r.getString(3)).equals(content(t))) {
+                        throw new IllegalStateException(t.path() + " is published already and its categories, fields or extras changed: "
+                                + "put the change in v" + (t.version() + 1) + ".yaml instead");
+                    }
+                    try (PreparedStatement u = c.prepareStatement("UPDATE sector_template SET content_hash = ?, notes = ? WHERE id = ?")) {
+                        u.setString(1, t.hash());
+                        u.setString(2, t.notes());
+                        u.setObject(3, published);
+                        u.executeUpdate();
                     }
                     return;
                 }
@@ -126,6 +137,72 @@ public class R__Sector_templates extends BaseJavaMigration {
             }
             s.executeBatch();
         }
+    }
+
+    private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
+    /** JSON as text with every object's keys sorted, and numbers as plain decimals (1 and 1.0 alike). */
+    public static String canonical(tools.jackson.databind.JsonNode n) {
+        if (n == null || n.isNull() || n.isMissingNode()) return "null";
+        if (n.isObject()) {
+            List<String> keys = new ArrayList<>(n.propertyNames());
+            Collections.sort(keys);
+            StringBuilder b = new StringBuilder("{");
+            for (String k : keys) b.append(k).append(':').append(canonical(n.get(k))).append(',');
+            return b.append('}').toString();
+        }
+        if (n.isArray()) {
+            StringBuilder b = new StringBuilder("[");
+            for (tools.jackson.databind.JsonNode x : n) b.append(canonical(x)).append(',');
+            return b.append(']').toString();
+        }
+        if (n.isNumber()) return n.decimalValue().stripTrailingZeros().toPlainString();
+        return n.toString();
+    }
+
+    /** What organisations copy from a template, comparable: its categories, fields and extras, each in a fixed order. */
+    public static String content(SectorTemplateFile.Template t) {
+        List<String> out = new ArrayList<>();
+        for (SectorTemplateFile.Category cat : t.categories()) {
+            out.add("C|" + cat.code() + "|" + cat.parent() + "|" + cat.name() + "|" + cat.sortOrder());
+        }
+        for (SectorTemplateFile.Field f : t.fields()) {
+            out.add("F|" + f.key() + "|" + f.label() + "|" + f.type() + "|" + f.required() + "|" + canonical(JSON.readTree(JSON.writeValueAsString(f.options())))
+                    + "|" + f.unit() + "|" + canonical(JSON.readTree(JSON.writeValueAsString(f.validation()))) + "|" + f.help() + "|" + f.categories() + "|"
+                    + f.sortOrder() + "|" + f.tracked());
+        }
+        Collections.sort(out);
+        out.add("X|" + canonical(JSON.readTree(t.extrasJson())));
+        return String.join(System.lineSeparator(), out);
+    }
+
+    /** The same, read from the catalogue's rows of a published version (JSON compared as trees: jsonb keeps no key order). */
+    public static String publishedContent(Connection c, UUID template, String extras) throws SQLException {
+        List<String> out = new ArrayList<>();
+        try (PreparedStatement s = c.prepareStatement("SELECT code, parent_code, name, sort_order FROM template_category WHERE template_id = ?")) {
+            s.setObject(1, template);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) out.add("C|" + r.getString(1) + "|" + r.getString(2) + "|" + r.getString(3) + "|" + r.getInt(4));
+            }
+        }
+        try (PreparedStatement s = c.prepareStatement("""
+                SELECT field_key, label, field_type, required, CAST(options AS text), unit, CAST(validation AS text), help_text,
+                       category_codes, sort_order, tracked
+                FROM template_field WHERE template_id = ?""")) {
+            s.setObject(1, template);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) {
+                    java.sql.Array codes = r.getArray(9);
+                    List<Object> list = codes == null ? List.of() : Arrays.asList((Object[]) codes.getArray());
+                    out.add("F|" + r.getString(1) + "|" + r.getString(2) + "|" + r.getString(3) + "|" + r.getBoolean(4) + "|"
+                            + canonical(JSON.readTree(r.getString(5))) + "|" + r.getString(6) + "|" + canonical(JSON.readTree(r.getString(7))) + "|" + r.getString(8)
+                            + "|" + list + "|" + r.getInt(10) + "|" + r.getBoolean(11));
+                }
+            }
+        }
+        Collections.sort(out);
+        out.add("X|" + canonical(JSON.readTree(extras == null ? "{}" : extras)));
+        return String.join(System.lineSeparator(), out);
     }
 
     private static void makeLatestCurrent(Connection c, String sector) throws SQLException {

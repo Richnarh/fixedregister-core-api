@@ -100,6 +100,32 @@ class SectorTemplatesTest {
     }
 
     @Test
+    void aPublishedVersionMayChangeItsSectorsDetailsButNotWhatOrganisationsCopy() {
+        String base = """
+                sector: FLEET
+                name: Fleet
+                description: Vehicles
+                release: PILOT
+                version: 1
+                features: [FUEL_LOG]
+                categories: [{code: CARS, name: Cars}]
+                fields: [{key: plate, label: Plate, type: TEXT, validation: {maxLength: 20, pattern: "^[A-Z]"}}]
+                """;
+        String content = db.migration.R__Sector_templates.content(SectorTemplateFile.parse("templates/fleet/v1.yaml", base));
+        // going live, a new feature, a new description: the same content (no new version needed)
+        String details = base.replace("release: PILOT", "release: LIVE").replace("[FUEL_LOG]", "[FUEL_LOG, INSPECTIONS]")
+                .replace("description: Vehicles", "description: Cars and trucks");
+        assertThat(db.migration.R__Sector_templates.content(SectorTemplateFile.parse("templates/fleet/v1.yaml", details))).isEqualTo(content);
+        // a field changed: not the same
+        String field = base.replace("maxLength: 20", "maxLength: 30");
+        assertThat(db.migration.R__Sector_templates.content(SectorTemplateFile.parse("templates/fleet/v1.yaml", field))).isNotEqualTo(content);
+        // JSON compares whatever the key order (jsonb keeps its own) and 20 as 20.0
+        var json = tools.jackson.databind.json.JsonMapper.builder().build();
+        assertThat(db.migration.R__Sector_templates.canonical(json.readTree("{\"b\": 20.0, \"a\": [1, {\"y\": 1, \"x\": 2}]}")))
+                .isEqualTo(db.migration.R__Sector_templates.canonical(json.readTree("{\"a\": [1, {\"x\": 2, \"y\": 1}], \"b\": 20}")));
+    }
+
+    @Test
     void theHashIgnoresWindowsLineEnds() {
         assertThat(SectorTemplateFile.hash("a: 1\r\nb: 2\r\n")).isEqualTo(SectorTemplateFile.hash("a: 1\nb: 2\n"));
         assertThat(SectorTemplateFile.hash("a: 1\n")).isNotEqualTo(SectorTemplateFile.hash("a: 2\n"));

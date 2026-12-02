@@ -5,7 +5,7 @@ sortOrder: 180
 release: PILOT
 version: 1
 notes: First release
-features: [RACK_POSITIONS, CUSTOMER_EQUIPMENT, END_OF_LIFE, THIRD_PARTY_SITES, MAP]
+features: [RACK_POSITIONS, CUSTOMER_EQUIPMENT, END_OF_LIFE, THIRD_PARTY_SITES, INSPECTIONS, MAP]
 codePattern: "TEL-{CAT}-{SEQ:6}"
 categories:
   - code: SITES

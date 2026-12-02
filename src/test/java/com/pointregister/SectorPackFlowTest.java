@@ -48,6 +48,23 @@ class SectorPackFlowTest extends FlowTestSupport {
             String org = ok(api.get("/organisation", m.token())).data().path("id").asString();
             TestDatabases.exec(dbUrl, "INSERT INTO sector_pilot (id, organisation_id, sector_code) VALUES (gen_random_uuid(), '" + org + "', 'FLEET')");
         }
+        // what the catalogue holds of every published pack reads back as its file says: a later change to a file's
+        // sector details (features, release) is then told apart from a change to what organisations copy
+        try (java.sql.Connection c = TestDatabases.connectAsOwner(dbUrl)) {
+            for (var t : com.pointregister.catalogue.application.SectorTemplateFiles.load()) {
+                try (var s = c.prepareStatement("SELECT id, CAST(extras AS text) FROM sector_template WHERE sector_code = ? AND template_version = ?")) {
+                    s.setString(1, t.sector());
+                    s.setInt(2, t.version());
+                    try (var r = s.executeQuery()) {
+                        assertThat(r.next()).as(t.path()).isTrue();
+                        assertThat(db.migration.R__Sector_templates.publishedContent(c, (java.util.UUID) r.getObject(1), r.getString(2)))
+                                .as(t.path()).isEqualTo(db.migration.R__Sector_templates.content(t));
+                    }
+                }
+            }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
         JsonNode available = ok(api.get("/organisation/sectors/available", pilot.token())).data();
         assertThat(available.toString()).contains("FLEET").contains("PILOT").contains("FUEL_LOG");
     }
