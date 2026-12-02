@@ -235,6 +235,12 @@ completion targets; two months of breakdowns repaired by them (two per device, u
 down); and a calibration with its certificate for every other device (up to 80) with their certificates. Uptime by department, the calibration schedule and vendor service levels all
 have data.
 
+The Manufacturing pilot (`owner@manufacturing.pilot.test`) has its machines classed A (one in five), B and C on four
+production lines; a plant spares store with forty parts (some below their minimum); a parts list of three to six lines
+on every machine; a 50,000-cycle lubrication plan per production category and a month of daily counter readings on
+every machine with a counter (so the plans have raised work orders); and two months of breakdowns, more on the A
+machines, with parts issued from the store, three A machines still down.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

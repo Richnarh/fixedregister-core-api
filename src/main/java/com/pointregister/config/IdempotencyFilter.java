@@ -54,7 +54,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     /** Creates under a record (a group's movements, counts and valuations; a site's placements and audits). */
     static final java.util.List<java.util.regex.Pattern> CREATE_PATTERNS = java.util.List.of(
             java.util.regex.Pattern.compile("^/biological-groups/[0-9a-fA-F-]{36}/(movements|counts|valuations)$"),
-            java.util.regex.Pattern.compile("^/sites/[0-9a-fA-F-]{36}/(placements|audits)$"));
+            java.util.regex.Pattern.compile("^/sites/[0-9a-fA-F-]{36}/(placements|audits)$"),
+            java.util.regex.Pattern.compile("^/machines/[0-9a-fA-F-]{36}/parts$"));
 
     static boolean creates(String path) {
         return CREATE_ENDPOINTS.contains(path) || CREATE_PATTERNS.stream().anyMatch(p -> p.matcher(path).matches());

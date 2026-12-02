@@ -52,7 +52,7 @@ public class HealthcareController {
     @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
     @Operation(summary = "The calibration schedule (?state=OVERDUE|DUE_SOON|OK|NOT_PLANNED&dueWithin=days&branchId=&sector=&department=): each "
             + "device's last calibration, next due (from its calibration plan, else its Calibration due field), the last work order and "
-            + "certificate (GET /media/{id}/download-url), an open one; counts by state")
+            + "certificate (GET /media/{id}/download-url), an open one; counts by state (after dueWithin and department)")
     public ResponseEntity<ApiResponse<HealthcareService.Calibration>> calibration(
             @RequestParam(required = false) HealthcareRules.@Nullable CalibrationState state,
             @RequestParam(required = false) @Nullable Integer dueWithin,
@@ -60,6 +60,14 @@ public class HealthcareController {
             @RequestParam(required = false) @Nullable String department) {
         return ResponseEntity.ok(ApiResponse.success("Calibration schedule retrieved successfully", HttpStatus.OK,
                 healthcare.calibration(state, dueWithin, branchId, sector, department)));
+    }
+
+    @GetMapping("/healthcare/departments")
+    @PreAuthorize("@access.can('MAINTENANCE_VIEW')")
+    @Operation(summary = "The departments of the devices in scope (?branchId=&sector=), with how many devices each, for the filters")
+    public ResponseEntity<ApiResponse<java.util.List<HealthcareService.DepartmentCount>>> departments(
+            @RequestParam(required = false) @Nullable UUID branchId, @RequestParam(required = false) @Nullable String sector) {
+        return ResponseEntity.ok(ApiResponse.success("Departments retrieved successfully", HttpStatus.OK, healthcare.departments(branchId, sector)));
     }
 
     @GetMapping("/healthcare/vendors")

@@ -107,7 +107,13 @@ class HealthcareFlowTest extends FlowTestSupport {
         assertThat(done.path("lastWorkOrderNumber").asString()).isNotBlank();
         assertThat(done.path("certificateMediaId").asString()).isNotBlank();
         assertThat(ok(api.get("/healthcare/calibration?state=OVERDUE", owner.token())).data().path("devices").size()).isEqualTo(1);
-        assertThat(ok(api.get("/healthcare/calibration?dueWithin=30", owner.token())).data().path("devices").size()).isEqualTo(2);
+        JsonNode soon = ok(api.get("/healthcare/calibration?dueWithin=30", owner.token())).data();
+        assertThat(soon.path("devices").size()).isEqualTo(2);
+        // the counts follow the filter: the analyser (not planned) is left out
+        assertThat(soon.path("notPlanned").asInt()).isZero();
+        assertThat(soon.path("overdue").asInt() + soon.path("dueSoon").asInt()).isEqualTo(2);
+        JsonNode departments = ok(api.get("/healthcare/departments", owner.token())).data();
+        assertThat(departments.toString()).contains("\"department\":\"ICU\"").contains("Laboratory").contains("Emergency");
     }
 
     @Test
@@ -139,7 +145,9 @@ class HealthcareFlowTest extends FlowTestSupport {
         // an asset manager of the north clinic sees none of the head office's devices
         assertThat(ok(api.get("/healthcare/uptime", elsewhere.token())).data().path("deviceCount").asInt()).isZero();
         assertThat(ok(api.get("/healthcare/calibration", elsewhere.token())).data().path("devices").size()).isZero();
-        assertThat(ok(api.get("/healthcare/vendors", elsewhere.token())).data().path("vendors").toString()).doesNotContain("\"workOrders\":3");
+        // nor the head office's vendor: its contract covers no device the north clinic reaches
+        assertThat(ok(api.get("/healthcare/vendors", elsewhere.token())).data().path("vendors").toString()).doesNotContain("MedTech");
+        assertThat(ok(api.get("/healthcare/vendors?sector=GENERAL_BUSINESS", owner.token())).data().path("vendors").size()).isZero();
     }
 
     private String workOrder(String asset, String type, String title, boolean outOfService) {

@@ -203,12 +203,12 @@ public class HealthcareService {
                 });
         List<CalibrationLine> mine = all.stream()
                 .filter(x -> department == null || department.isBlank() || x.department().equalsIgnoreCase(department.strip()))
+                .filter(x -> dueWithin == null || (x.daysLeft() != null && x.daysLeft() <= dueWithin))
                 .toList();
         int[] counts = new int[4];
         mine.forEach(x -> counts[x.state().ordinal()]++);
         List<CalibrationLine> shown = mine.stream()
                 .filter(x -> state == null || x.state() == state)
-                .filter(x -> dueWithin == null || (x.daysLeft() != null && x.daysLeft() <= dueWithin))
                 .sorted(Comparator.comparing(CalibrationLine::nextDue, Comparator.nullsLast(Comparator.naturalOrder()))
                         .thenComparing(CalibrationLine::code, Comparator.nullsLast(Comparator.naturalOrder())))
                 .toList();
@@ -228,6 +228,7 @@ public class HealthcareService {
         LocalDate[] period = HealthcareRules.period(fromIn, toIn, AppTime.today());
         Map<String, Object> p = new HashMap<>();
         String where = scope(branchId, sector, p);
+        Map<String, Object> scopeParams = new HashMap<>(p);
         OffsetDateTime start = period[0].atStartOfDay(AppTime.ZONE).toOffsetDateTime();
         OffsetDateTime end = period[1].plusDays(1).atStartOfDay(AppTime.ZONE).toOffsetDateTime();
         OffsetDateTime now = AppTime.now();
@@ -256,8 +257,16 @@ public class HealthcareService {
                         HealthcareRules.round(r.get(10) == null ? 0 : ((Number) r.get(10)).doubleValue()))));
         cs.sql("""
                         SELECT v.id AS vid, v.name AS vname, count(*) AS n, min(k.end_date) AS ends FROM service_contract k JOIN third_party v ON v.id = k.vendor_id
-                        WHERE k.deleted_at IS NULL AND k.active AND k.start_date <= :today AND k.end_date >= :today GROUP BY v.id, v.name ORDER BY v.name""")
-                .param("today", AppTime.today())
+                        WHERE k.deleted_at IS NULL AND k.active AND k.start_date <= :today AND k.end_date >= :today
+                          AND EXISTS (SELECT 1 FROM asset a WHERE a.deleted_at IS NULL AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')
+                              AND (k.scope -> 'assetIds' @> jsonb_build_array(CAST(a.id AS text))
+                                   OR EXISTS (SELECT 1 FROM asset_category c JOIN asset_category up ON c.path <@ up.path
+                                              WHERE c.id = a.category_id AND k.scope -> 'categoryIds' @> jsonb_build_array(CAST(up.id AS text))))
+                              AND (COALESCE(jsonb_array_length(k.scope -> 'branchIds'), 0) = 0
+                                   OR EXISTS (SELECT 1 FROM branch b JOIN branch up ON b.path <@ up.path
+                                              WHERE b.id = a.branch_id AND k.scope -> 'branchIds' @> jsonb_build_array(CAST(up.id AS text))))
+                        """ + where + ") GROUP BY v.id, v.name ORDER BY v.name")
+                .params(contractParams(scopeParams))
                 .list(r -> {
                     UUID id = (UUID) r.get(0);
                     VendorLevel l = levels.get(id);
@@ -271,6 +280,31 @@ public class HealthcareService {
                     return null;
                 });
         return new VendorLevels(period[0], period[1], List.copyOf(levels.values()));
+    }
+
+    /** The vendors query's parameters and today's date, for the contracts in force (those covering a device in scope). */
+    private static Map<String, Object> contractParams(Map<String, Object> p) {
+        Map<String, Object> q = new HashMap<>(p);
+        q.put("today", AppTime.today());
+        return q;
+    }
+
+    /**
+     * {@code GET /healthcare/departments}: the departments of the devices in scope (the Department field's values in use,
+     * "Not set" when some have none), with how many devices each, for the filters.
+     */
+    public List<DepartmentCount> departments(UUID branchId, String sector) {
+        if (!features.enabled("UPTIME_BY_DEPARTMENT") && !features.enabled("CALIBRATION")) require("UPTIME_BY_DEPARTMENT", "Departments");
+        Map<String, Object> p = new HashMap<>();
+        String where = scope(branchId, sector, p);
+        Map<String, Integer> counts = new TreeMap<>();
+        cs.sql("SELECT a.attributes ->> 'department' AS dept, count(*) AS n FROM asset a WHERE a.deleted_at IS NULL"
+                        + " AND a.status NOT IN ('DISPOSED', 'TRANSFERRED_OUT')" + where + " GROUP BY 1").params(p)
+                .list(r -> counts.merge(HealthcareRules.department(r.getString(0)), ((Number) r.get(1)).intValue(), Integer::sum));
+        return counts.entrySet().stream().map(e -> new DepartmentCount(e.getKey(), e.getValue())).toList();
+    }
+
+    public record DepartmentCount(String department, int devices) {
     }
 
     /** {@code GET /healthcare/vendors/work-orders}: a vendor's work orders on the devices over the period, newest first, with their SLA results. */
