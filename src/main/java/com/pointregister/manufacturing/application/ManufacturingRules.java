@@ -73,11 +73,20 @@ public final class ManufacturingRules {
         return today.plusDays(Math.min(days, 3650));
     }
 
-    /** A quantity fitted: more than zero (400 {@code QUANTITY_INVALID}); one by default. */
+    /** The largest quantity the column holds (numeric(14, 3)). */
+    public static final BigDecimal MAX_QUANTITY = new BigDecimal("99999999999.999");
+
+    /**
+     * A quantity fitted, to three decimals: more than zero once rounded and within {@link #MAX_QUANTITY} (400
+     * {@code QUANTITY_INVALID}); one by default.
+     */
     public static BigDecimal quantity(BigDecimal q) {
         if (q == null) return BigDecimal.ONE;
-        if (q.signum() <= 0) throw new ApiError(HttpStatus.BAD_REQUEST, "The quantity is more than zero.", "QUANTITY_INVALID");
-        return q.setScale(3, RoundingMode.HALF_UP);
+        BigDecimal rounded = q.setScale(3, RoundingMode.HALF_UP);
+        if (rounded.signum() <= 0 || rounded.compareTo(MAX_QUANTITY) > 0) {
+            throw new ApiError(HttpStatus.BAD_REQUEST, "The quantity is more than zero and at most 99,999,999,999.999.", "QUANTITY_INVALID");
+        }
+        return rounded;
     }
 
     public static String text(String value, int max, String code) {

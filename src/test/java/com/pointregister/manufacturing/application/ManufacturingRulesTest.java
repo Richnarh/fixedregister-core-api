@@ -52,6 +52,10 @@ class ManufacturingRulesTest {
     void quantitiesTextAndThePeriod() {
         assertThat(ManufacturingRules.quantity(null)).isEqualByComparingTo("1");
         assertThatThrownBy(() -> ManufacturingRules.quantity(BigDecimal.ZERO)).isInstanceOf(ApiError.class);
+        // rounds to zero at three decimals, or more than the column holds: refused, never a database error
+        assertThatThrownBy(() -> ManufacturingRules.quantity(new BigDecimal("0.0004"))).isInstanceOf(ApiError.class);
+        assertThatThrownBy(() -> ManufacturingRules.quantity(new BigDecimal("100000000000"))).isInstanceOf(ApiError.class);
+        assertThat(ManufacturingRules.quantity(new BigDecimal("0.0005"))).isEqualByComparingTo("0.001");
         assertThat(ManufacturingRules.text("  Main drive ", 80, "X")).isEqualTo("Main drive");
         assertThatThrownBy(() -> ManufacturingRules.text("x".repeat(81), 80, "TEXT_TOO_LONG")).isInstanceOf(ApiError.class);
         assertThatThrownBy(() -> ManufacturingRules.period(today, today.minusDays(1), today)).isInstanceOf(ApiError.class);
