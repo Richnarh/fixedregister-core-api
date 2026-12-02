@@ -53,17 +53,19 @@ class DemoSectorVolume {
     private final AssetLedger ledger;
     private final SiteService sites;
     private final BiologicalService bio;
+    private final AssetService assets;
     private final CrudService cs;
     private final TransactionTemplate tx;
 
     DemoSectorVolume(GeoService geo, InspectionService inspections, BookingService bookings, AssetLedger ledger, SiteService sites,
-                     BiologicalService bio, CrudService cs, PlatformTransactionManager transactions) {
+                     BiologicalService bio, AssetService assets, CrudService cs, PlatformTransactionManager transactions) {
         this.geo = geo;
         this.inspections = inspections;
         this.bookings = bookings;
         this.ledger = ledger;
         this.sites = sites;
         this.bio = bio;
+        this.assets = assets;
         this.cs = cs;
         this.tx = new TransactionTemplate(transactions);
     }
@@ -146,7 +148,9 @@ class DemoSectorVolume {
      * up to three audits each with a few assets not found, recoveries asked for, some assets back and two lost.
      */
     void sites(DemoContext d, Random r) {
-        if (exists(d, "SELECT count(*) > 0 FROM customer_site WHERE organisation_id = :org AND code = 'ACC-OUT-101'")) return;
+        // the placements have a guard of their own: a light demo made the sites once with nothing to place
+        if (exists(d, "SELECT count(*) > 0 FROM site_placement WHERE organisation_id = :org AND agreement_ref = 'AGR-2026-101'")) return;
+        boolean sitesMade = exists(d, "SELECT count(*) > 0 FROM customer_site WHERE organisation_id = :org AND code = 'ACC-OUT-101'");
         DemoVolume.Counter c = new DemoVolume.Counter(d.name + " sites (volume)");
         String[] kinds = {"Cold Store", "Mini Mart", "Pharmacy", "Chop Bar", "Barbering Salon", "Provision Shop", "Filling Station Shop"};
         String[] places = {"Adum", "Bantama", "Asafo", "Suame", "Osu", "Labone", "Madina", "Community 1", "Community 9", "Market Circle", "Anaji",
@@ -156,10 +160,20 @@ class DemoSectorVolume {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         d.as("manager", () -> {
             List<AssetService.AssetView> free = new ArrayList<>(d.live(spare(d), DemoContext::free, 400).stream()
-                    .filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()).limit(130).toList());
+                    .filter(a -> ledger.holdsOf(List.of(a.id()), AssetHold.Purpose.MOVE).isEmpty()).limit(110).toList());
+            // too few spare assets (a light demo): coolers and freezers of the outlets' own
+            if (free.size() < 110) free.addAll(register(d, r, c, "OFFICE_EQUIPMENT", new String[]{"Beverage cooler", "Chest freezer",
+                    "Display chiller", "Ice cream freezer"}, 110 - free.size(), 2800, 9500, "OUT"));
             List<SiteService.SiteView> made = new ArrayList<>();
             int n = 0;
-            for (int k = 0; k < 30; k++) {
+            if (sitesMade) {
+                // the volume's sites from an earlier run, in the order they were made (by the number in their code)
+                List<UUID> ids = system(d, () -> cs.sql("""
+                                SELECT id FROM customer_site WHERE organisation_id = :org AND deleted_at IS NULL AND code ~ '^[A-Z]{3}-OUT-1[0-3][0-9]$'
+                                ORDER BY substring(code from 9)""").param("org", d.org).list(x -> (UUID) x.get(0)));
+                for (UUID id : ids) made.add(sites.site(id));
+            }
+            for (int k = 0; k < 30 && !sitesMade; k++) {
                 String key = TOWNS.get(k % TOWNS.size());
                 UUID branch = d.branch.get(key);
                 double[] t = DemoSectorBlocks.TOWNS.get(key);
@@ -177,6 +191,7 @@ class DemoSectorVolume {
             for (SiteService.SiteView s : made) {
                 int index = n++;
                 // the last two sites closed (nothing was placed there)
+                if (s.status() != CustomerSite.Status.ACTIVE) continue;
                 if (index >= made.size() - 2) {
                     c.run("site closed", () -> sites.updateSite(s.id(), new SiteService.SiteIn(s.version(), null, null, null, null, null, null, null, null,
                             null, null, null, "Outlet stopped trading", CustomerSite.Status.CLOSED, null, null, null)));
@@ -268,10 +283,14 @@ class DemoSectorVolume {
                     .toList();
             // only assets no other booking promises in the whole span
             List<UUID> ids = pool.stream().map(AssetService.AssetView::id).limit(120).toList();
-            if (ids.isEmpty()) return;
             Set<UUID> open = new HashSet<>();
-            for (BookingService.Availability a : bookings.availability(ids, first, last.plusDays(10), null)) if (a.free()) open.add(a.assetId());
-            List<AssetService.AssetView> usable = pool.stream().filter(a -> open.contains(a.id())).limit(48).toList();
+            if (!ids.isEmpty()) {
+                for (BookingService.Availability a : bookings.availability(ids, first, last.plusDays(10), null)) if (a.free()) open.add(a.assetId());
+            }
+            List<AssetService.AssetView> usable = new ArrayList<>(pool.stream().filter(a -> open.contains(a.id())).limit(48).toList());
+            // too few spare assets (a light demo): an event-hire kit of its own
+            if (usable.size() < 48) usable.addAll(register(d, r, c, "FURNITURE", new String[]{"Banquet chairs (set of 50)", "Round banquet table",
+                    "Tent canopy 10 x 20 m", "Stage platform", "Wedding arch"}, 48 - usable.size(), 1500, 12000, "HIRE"));
             int out = 0;
             for (int kit = 0; kit * 3 < usable.size() && kit < 16; kit++) {
                 List<AssetService.AssetView> assets = usable.subList(kit * 3, Math.min(usable.size(), kit * 3 + 1 + kit % 3));
@@ -635,6 +654,38 @@ class DemoSectorVolume {
     }
 
     // ---- helpers
+
+    /**
+     * Assets the volume registers for itself when the register has too few spare ones: in store at the five towns'
+     * branches, bought in the past two years, of a General Business category.
+     */
+    private List<AssetService.AssetView> register(DemoContext d, Random r, DemoVolume.Counter c, String categoryCode, String[] names, int count,
+                                                  int costLow, int costHigh, String series) {
+        UUID category = d.leaves("GENERAL_BUSINESS").stream().filter(x -> x.code().equals(categoryCode)).map(x -> x.id()).findFirst().orElse(null);
+        if (category == null || count <= 0) return List.of();
+        List<AssetService.AssetView> out = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String key = TOWNS.get(i % TOWNS.size());
+            UUID branch = d.branch.get(key);
+            if (branch == null) continue;
+            int serial = 500 + i;
+            String name = names[i % names.length] + " " + series + "-" + (100 + i);
+            LocalDate bought = LocalDate.now(ZONE).minusDays(150 + r.nextInt(570));
+            BigDecimal cost = new BigDecimal(costLow + r.nextInt(costHigh - costLow) + ".00");
+            c.run("asset registered", () -> {
+                AssetService.AssetView a = assets.create(new AssetService.NewAsset(category, branch, null, null, null, null, name, "Demo asset",
+                        com.pointregister.asset.domain.Asset.Status.IN_STORE, com.pointregister.asset.domain.Asset.Condition.GOOD,
+                        com.pointregister.asset.domain.Asset.Condition.GOOD, bought, cost, "GHS", "Melcom Ltd", "INV-" + series + "-" + serial,
+                        bought.plusDays(7), null, d.attributes("GENERAL_BUSINESS", category, serial)));
+                out.add(a);
+                d.created.add(a);
+                double[] town = DemoSectorBlocks.TOWNS.getOrDefault(key, DemoSectorBlocks.ACCRA);
+                geo.setPosition(a.id(), new GeoService.PositionIn(dec(town[0] + (r.nextDouble() - 0.5) * 0.03), dec(town[1] + (r.nextDouble() - 0.5) * 0.03),
+                        new BigDecimal(10)));
+            });
+        }
+        return out;
+    }
 
     /** The assets after the first 120: those are the hand-made story assets other demo parts pick from. */
     private static List<AssetService.AssetView> spare(DemoContext d) {

@@ -172,7 +172,9 @@ Their emails are verified and none has two-factor sign-in, so they sign in at on
   transfer between the flocks, kidding, a partial fish harvest, a flock count that found fewer birds, and this
   month's valuations at market prices less costs to sell.
 - **More of the Phase 9 blocks (volume, for testing):** added once on top of the above, with dates spread over the
-  past months:
+  past months. It leaves the first 120 assets to the other parts. When too few others are free (for example with
+  `DEMO_RIDGEVIEW_EXTRA_ASSETS=0`), it registers its own assets: about 110 coolers and freezers for the outlets, and
+  up to 48 event-hire items for the rentals:
   - **Map:** every asset placed around its branch's town. Each town also gets four land parcels (`ACC/LC/0101` and
     on), a car park and a loading yard, a radio mast, two outlets, a training centre and two boreholes: some fifty
     features in all.
