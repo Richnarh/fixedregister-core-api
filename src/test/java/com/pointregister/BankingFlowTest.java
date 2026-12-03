@@ -141,4 +141,24 @@ class BankingFlowTest extends FlowTestSupport {
         assertThat(api.get("/banking/licences", plain.token()).error()).isEqualTo("FEATURE_NOT_ENABLED");
         assertThat(api.get("/banking/data-wipes", plain.token()).error()).isEqualTo("FEATURE_NOT_ENABLED");
     }
+
+    @Test
+    @Order(6)
+    void withoutTheFeatureNothingIsHeldAndARefusalIsNotReplayed() {
+        String phone = asset(owner, category(owner, "BANKING", "MOBILE_DEVICES"), head, "Samsung Galaxy A55", "7000", "2025-02-01", 36,
+                map("serial_number", "IMEI-351000077", "data_classification", "Customer data", "encryption", true)).path("id").asString();
+        // a refusal is not kept: the same key with a corrected request runs again
+        var keyed = api.withHeader("Idempotency-Key", java.util.UUID.randomUUID().toString());
+        Map<String, Object> wipe = map("assetId", phone, "method", "PURGE");
+        assertThat(keyed.post("/banking/data-wipes", owner.token(), wipe).error()).isEqualTo("PERFORMED_BY_REQUIRED");
+        assertThat(keyed.post("/banking/data-wipes", owner.token(), wipe).raw().headers().firstValue("Idempotency-Replayed")).isEmpty();
+        // the Banking sector lapses: a wipe can no longer be recorded, so the phone is not held either
+        String org = ok(api.get("/organisation", owner.token())).data().path("id").asString();
+        TestDatabases.exec(dbUrl, "UPDATE organisation_sector SET status = 'CANCELLED' WHERE organisation_id = '" + org + "' AND sector_code = 'BANKING'");
+        assertThat(api.post("/banking/data-wipes", owner.token(), map("assetId", phone, "method", "PURGE", "performedBy", "IT")).error())
+                .isEqualTo("FEATURE_NOT_ENABLED");
+        ok(api.post("/asset-exits", owner.token(), map("assetId", phone, "version", version("/assets/" + phone, owner),
+                "type", "SOLD", "reason", "Replaced", "proceeds", 300, "currency", "GHS", "counterparty", "Staff member",
+                "mediaIds", List.of(document(owner)))));
+    }
 }

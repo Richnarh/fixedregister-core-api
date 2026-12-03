@@ -62,9 +62,12 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         return CREATE_ENDPOINTS.contains(path) || CREATE_PATTERNS.stream().anyMatch(p -> p.matcher(path).matches());
     }
 
-    /** Responses worth replaying: success, and errors the same request always gets again. */
+    /**
+     * Responses worth replaying: success only. A refusal (400, 404) may not hold on a retry (a file confirmed since, a
+     * clock put right), so a retry with the same key runs again.
+     */
     static boolean replayable(int status) {
-        return (status >= 200 && status < 300) || status == 400 || status == 404 || status == 422;
+        return status >= 200 && status < 300;
     }
 
     @Override
