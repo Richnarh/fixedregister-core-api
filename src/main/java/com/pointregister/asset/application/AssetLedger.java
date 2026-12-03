@@ -147,7 +147,8 @@ public class AssetLedger {
         if (found.isEmpty()) return;
         AssetHold.Held first = found.getFirst();
         String what = first.kind().toLowerCase(Locale.ROOT).replace('_', ' ');
-        String message = found.size() == 1
+        String message = found.size() == 1 && first.message() != null ? first.message()
+                : found.size() == 1
                 ? "This asset is held by " + what + (first.reference() == null ? "" : " " + first.reference()) + " until it closes."
                 : found.size() + " of these assets are held by open movements, stock-takes or exits.";
         List<Map<String, Object>> data = found.stream().map(h -> {

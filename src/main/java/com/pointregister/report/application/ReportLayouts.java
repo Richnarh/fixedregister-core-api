@@ -170,6 +170,14 @@ public final class ReportLayouts {
     /** The disposal certificate's assets and their share of the proceeds. */
     public static final Layout DISPOSAL_CERTIFICATE = portrait("disposal_certificate", t("#", 4), t("Code", 15), t("Asset", 35),
             t("Serial number", 18), n("Proceeds", 14));
+    /** The Banking pack's CISD inventory: information assets, software licences, data wipes; and the data-wipe certificate. */
+    public static final Layout BANK_CISD_ASSETS = landscape("bank_cisd_assets", t("Code", 11), t("Device", 16), t("Kind", 10), t("Branch", 10),
+            t("Custodian", 12), t("Hostname", 10), t("IP address", 9), t("Data held", 9), t("Encrypted", 6), t("Support ends", 7));
+    public static final Layout BANK_CISD_LICENCES = landscape("bank_cisd_licences", t("Licence", 26), t("Reference", 18), n("Seats", 8),
+            n("In use", 8), n("Free", 8), t("Expires", 12), t("State", 10), t("Branch", 10));
+    public static final Layout BANK_CISD_WIPES = landscape("bank_cisd_wipes", t("Certificate", 14), t("Date", 10), t("Code", 12), t("Device", 24),
+            t("Method", 10), t("Performed by", 18), t("Verified", 12));
+    public static final Layout BANK_WIPE_CERTIFICATE = portrait("bank_wipe_certificate", t("Item", 32), t("Detail", 68));
 
     private ReportLayouts() {
     }

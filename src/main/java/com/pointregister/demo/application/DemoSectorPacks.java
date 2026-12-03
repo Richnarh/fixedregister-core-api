@@ -48,18 +48,20 @@ class DemoSectorPacks {
     private final DemoHealthcare healthcare;
     private final DemoManufacturing manufacturing;
     private final DemoMining mining;
+    private final DemoBanking banking;
     private final int assets;
 
     DemoSectorPacks(DemoOrganisations orgs, DemoVolume volume, PlatformDb platform, com.pointregister.fleet.application.FleetService fleet,
                     com.pointregister.realestate.application.RealEstateService estate,
                     com.pointregister.location.application.LocationService locations, com.pointregister.asset.application.ConditionService condition,
-                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
+                    DemoHealthcare healthcare, DemoManufacturing manufacturing, DemoMining mining, DemoBanking banking, @Value("${pointregister.demo.pack-pilot-assets:120}") int assets) {
         this.estate = estate;
         this.locations = locations;
         this.condition = condition;
         this.healthcare = healthcare;
         this.manufacturing = manufacturing;
         this.mining = mining;
+        this.banking = banking;
         this.orgs = orgs;
         this.fleet = fleet;
         this.volume = volume;
@@ -84,6 +86,7 @@ class DemoSectorPacks {
         DemoSeeder.part("the Healthcare pilot's departments, repairs, calibrations and vendors", () -> healthcare.build(PILOTS[2][1]));
         DemoSeeder.part("the Manufacturing pilot's classes, parts lists, counters and breakdowns", () -> manufacturing.build(PILOTS[3][1]));
         DemoSeeder.part("the Mining pilot's engine hours, components, breakdowns and moves between pits", () -> mining.build(PILOTS[4][1]));
+        DemoSeeder.part("the Banking pilot's IT estate, licences and data wipes", () -> banking.build(PILOTS[5][1]));
     }
 
     /**

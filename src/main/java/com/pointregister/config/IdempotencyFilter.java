@@ -45,7 +45,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
      * (recovery codes, authenticator keys, tokens) must never be listed. Add new create endpoints here.
      */
     static final java.util.Set<String> CREATE_ENDPOINTS = java.util.Set.of("/branches", "/invitations", "/organisation/verification",
-            "/organisation/sectors", "/categories", "/fields", "/fleet/drivers", "/fleet/fuel", "/fleet/trips", "/fleet/accidents", "/real-estate/leases", "/real-estate/documents", "/manufacturing/cycles",
+            "/organisation/sectors", "/categories", "/fields", "/fleet/drivers", "/fleet/fuel", "/fleet/trips", "/fleet/accidents", "/real-estate/leases", "/real-estate/documents", "/manufacturing/cycles", "/banking/data-wipes",
             "/locations", "/assets", "/imports",
             "/media", "/saved-views", "/evidence-rules", "/approval-rules", "/asset-exits", "/movements", "/third-parties", "/stocktakes",
             "/org-transfers", "/maintenance-plans", "/work-orders", "/fault-requests", "/stores", "/parts", "/part-movements", "/service-contracts", "/organisation/reminder-rules", "/disposals", "/store-counts", "/map/features", "/inspection-templates", "/inspections", "/bookings", "/sites", "/biological-groups",
@@ -55,7 +55,8 @@ public class IdempotencyFilter extends OncePerRequestFilter {
     static final java.util.List<java.util.regex.Pattern> CREATE_PATTERNS = java.util.List.of(
             java.util.regex.Pattern.compile("^/biological-groups/[0-9a-fA-F-]{36}/(movements|counts|valuations)$"),
             java.util.regex.Pattern.compile("^/sites/[0-9a-fA-F-]{36}/(placements|audits)$"),
-            java.util.regex.Pattern.compile("^/machines/[0-9a-fA-F-]{36}/parts$"));
+            java.util.regex.Pattern.compile("^/machines/[0-9a-fA-F-]{36}/parts$"),
+            java.util.regex.Pattern.compile("^/banking/licences/[0-9a-fA-F-]{36}/seats$"));
 
     static boolean creates(String path) {
         return CREATE_ENDPOINTS.contains(path) || CREATE_PATTERNS.stream().anyMatch(p -> p.matcher(path).matches());

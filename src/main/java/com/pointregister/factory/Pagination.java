@@ -153,6 +153,21 @@ public class Pagination<T> {
         return new PagedResult<>(List.copyOf(content), page.page(), page.pageSize(), page.count(), page.totalPages());
     }
 
+    /**
+     * A page of a list already in memory and in order: for a view worked out in Java (flags, groupings) over a bounded
+     * set of rows. Same shape as the database pages.
+     */
+    public static <R> PagedResult<R> page(List<R> all, Pageable pageable) {
+        if (pageable == null || pageable.getPageNumber() < 0 || pageable.getPageSize() < 1) {
+            throw new IllegalArgumentException("Page number must be >= 0 and pageSize must be positive");
+        }
+        int size = pageable.getPageSize();
+        int from = (int) Math.min((long) pageable.getPageNumber() * size, all.size());
+        int to = Math.min(from + size, all.size());
+        int pages = (all.size() + size - 1) / size;
+        return new PagedResult<>(List.copyOf(all.subList(from, to)), pageable.getPageNumber(), size, all.size(), pages);
+    }
+
     public <R> PagedResult<R> map(PagedResult<T> pagedResult, Function<T, R> mapper) {
         List<R> mappedContent = pagedResult.pageResult().stream()
                 .map(mapper)

@@ -247,6 +247,14 @@ near or past their expected life and some rebuilt once before; two months of bre
 machines still down; and moves on the lowbed from the head office pit to the north pit, some received (one machine
 driven the last stretch) and some still on the road.
 
+The Banking pilot (`owner@banking.pilot.test`) has an IT estate across its three branches: 36 laptops and desktops with
+their holders (a few unencrypted with customer data, a few out of support, three with no holder), six core banking and
+branch servers, nine firewalls and switches (one given a server's address), fourteen phones, eight printers and ten
+ATMs; eight software licences (Microsoft 365, the core banking system, antivirus, the database, backups, Acrobat,
+FortiCare, Bloomberg) with their seats given to devices and people, one expiring within the month and one expired;
+and eight old laptops wiped (overwritten, purged or shredded) with their certificates and evidence. The CISD report
+has all of it.
+
 ### Load-test organisations
 
 `DEMO_LOAD_ORGS` organisations (3 by default) named after made-up Ghanaian businesses with "(Load test)", each with

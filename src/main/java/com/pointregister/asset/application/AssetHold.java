@@ -29,7 +29,10 @@ public interface AssetHold {
      * One hold: the asset, what holds it ({@code MOVEMENT}, {@code EXIT}, {@code STOCKTAKE} ...), that record's id,
      * and a reference people recognise (a movement number, a stock-take name).
      */
-    record Held(UUID assetId, String kind, UUID refId, String reference) {
+    record Held(UUID assetId, String kind, UUID refId, String reference, String message) {
+        public Held(UUID assetId, String kind, UUID refId, String reference) {
+            this(assetId, kind, refId, reference, null);
+        }
     }
 
     /** The holds this module has on any of these assets that block the purpose; empty when none does. */
